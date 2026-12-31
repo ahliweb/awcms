@@ -464,11 +464,6 @@ export const crmLeadsModule = defineModule({
       reason: CRM_LEADS_PRIVILEGE_REASON
     },
     {
-      table: "awcms_crm_lead_merges",
-      appMay: ["SELECT", "INSERT", "UPDATE"],
-      reason: CRM_LEADS_PRIVILEGE_REASON
-    },
-    {
       table: "awcms_crm_extension_fields",
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason:

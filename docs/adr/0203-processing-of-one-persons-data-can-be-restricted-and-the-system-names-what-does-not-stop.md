@@ -2,18 +2,22 @@
 
 # ADR-0203 — Processing of one person's data can be restricted, and the system names what does not stop
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-30)
 - **Date:** 2026-12-27
-- **Decision maker:** the owner decided three points on 27 December 2026 (section 7). The ADR as a whole is not yet accepted.
+- **Decision maker:** the owner decided three points on 27 December 2026 (section 7). More points followed on 30 December 2026 (sections 5a and 7). The owner accepted the ADR as a whole on 30 December 2026.
 - **Related:** Issues #2403, #960, #2404 and #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md); [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md) P14.
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
 `sql/1250`), the purge of Telegram, push, WhatsApp and email rows (#2463, step 2;
-`sql/1280`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
+`sql/1280`), form drafts, invitations and registration requests (#2463,
+step 4; `sql/1290` and `sql/1300`), subscriptions, erasure notices, commission requests and
+leads (#2463, step 5; `sql/1310` and `sql/1311`), data-subject request records
+(#2463; `sql/1320`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
 user list and the workforce list (slice 3 of #2403; reading the requests is recorded as a
-sensitive read). **Not built:** payroll (section 5), the other purges
-(#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
+sensitive read). **Not built:** payroll (section 5) and the repeat after a
+restore (#2437). The purges that stay without the question are out of scope (section 7
+point 9). None of these is a safeguard until it is
 built.
 
 ## Context
@@ -56,23 +60,29 @@ per request:
 
 ### 2. What asks, and what does not
 
-| Processing                                   | Module                                   | First version                               |
-| -------------------------------------------- | ---------------------------------------- | ------------------------------------------- |
-| Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated  |
-| Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960      |
-| Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                |
-| Commission: post, approve, release, pay      | `hr_commission`                          | **Asks**, and the step waits (section 5a)   |
-| Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept |
-| Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                |
-| Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes     |
-| Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                |
-| Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
-| Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
-| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | **Asks**, in the database (section 6)       |
-| Purge of Telegram, push and WhatsApp rows    | the delivery modules                     | **Asks**: a restricted person is skipped    |
-| Purge of email messages and attempts         | `email`                                  | **Asks**, matched by address (section 7)    |
-| Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
-| Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
+| Processing                                   | Module                                   | First version                                       |
+| -------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
+| Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated          |
+| Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960              |
+| Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                        |
+| Commission: post, approve, release, pay      | `hr_commission`                          | **Asks**, and the step waits (section 5a)           |
+| Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept         |
+| Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                        |
+| Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes             |
+| Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                        |
+| Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                        |
+| Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped            |
+| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | **Asks**, in the database (section 6)               |
+| Purge of Telegram, push and WhatsApp rows    | the delivery modules                     | **Asks**: a restricted person is skipped            |
+| Purge of email messages and attempts         | `email`                                  | **Asks**, matched by address (section 7)            |
+| Purge of visits and aged comments            | `visitor_analytics`, `comments`          | **Asks** where the row names an account (section 6) |
+| Purge of drafts, invitations and sign-ups    | `form_drafts`, `identity_access`         | **Asks**, by account or address (sections 6, 7)     |
+| Purge of subscriptions, erasure notices      | `newsletter`, `data_lifecycle`           | **Asks**, by address or account (section 6)         |
+| Purge of commission requests                 | `hr_commission`                          | **Asks**, by employment (section 6)                 |
+| Purge of leads and follow-up tasks           | `crm_leads`, `crm_follow_up`             | **Asks** where the lead is linked (section 6)       |
+| Purge of data-subject request records        | `data_lifecycle`                         | **Asks**, by account (section 6)                    |
+| Other retention purges                       | every module                             | Do not ask: out of scope (section 7 point 9)        |
+| Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                                 |
 
 Also not covered: colleagues can still open and export the data; backups; data already
 with a provider; WhatsApp to a bare number, which names no person.
@@ -167,6 +177,64 @@ changes and the caller retries.
     the statement fails, that tenant loses nothing and the run reports it.
   - Every pass that tells, proposes or erases takes the shared form of the retention lock of
     the tenant before it reads, so recording a request (section 3) waits for it.
+- **Visits and comments (#2463, step 3):** a row is tied to a person only through the account
+  it names. No row is matched by an address, a cookie or a network hash.
+  - `analytics:purge` and `POST /api/v1/analytics/retention/purge` keep the visit events and
+    sessions of a restricted account: nothing of them is deleted, cleared or anonymized. A
+    session and its events count together, whichever of the two names the account.
+  - `comments:retention` keeps the author fields of the aged comments of a restricted
+    registered author.
+  - The question is part of each statement, before its `LIMIT`. When it cannot be answered,
+    the visit pass of that tenant deletes and changes nothing, and no comment is anonymized.
+    The abuse-report passes of `comments:retention` run first, in their own transactions,
+    and stay done.
+  - A row the erasure the person asked for has already marked `[erased]` is not held: the
+    session, the event or the comment follows the normal age passes.
+  - There is no database floor for these tables: the condition is in the job's statements
+    only.
+  - Not covered: anonymous visits and comments, the daily visit totals, reply subscriptions
+    (they hold a keyed hash and an encrypted address), abuse reports and abuse telemetry.
+    The public visit beacon records no account today, so the visits it collects are tied to
+    nobody and are purged by age.
+- **Form drafts, invitations and registration requests (#2463, step 4):** a row is tied to a
+  person through the account it names: the account that created a draft, the account that
+  accepted an invitation, the account created from a registration request. The account that
+  only reviewed or sent one is not a tie. An invitation or a request without an account is
+  tied by its address (section 7 point 7).
+  - `form-drafts:purge` keeps the old drafts of a restricted account. They are still marked
+    `expired` when due, which deletes nothing.
+  - `data-lifecycle:archive-purge` keeps the accepted invitation and the approved
+    registration request of a restricted account, and the invitations and requests without
+    an account that are matched by address.
+  - The question is part of each statement, before its `LIMIT`. When it cannot be answered,
+    nothing is deleted.
+  - An invitation or a request of an account whose erasure has completed is not held. The
+    request ledger answers this, not the erased columns.
+  - There is no database floor for these tables: the condition is in the job's statements
+    only.
+- **Records, commission requests and leads (#2463, step 5):** each deletion asks by the tie the
+  row already has.
+  - Newsletter subscribers (unconfirmed, or unsubscribed for a year): by address, as in
+    section 7 point 6.
+  - Erasure notices: by the profile or the account they name. A completed erasure of that
+    account lets the row go.
+  - Data-subject request records (`sql/1320`): by the account they are about (section 7
+    point 8). A record of an account whose erasure has completed is not held.
+  - Settled commission intake requests: by the profile of the employment.
+  - Lead retention (`sql/1311`: the sweep and the notice before it) and closed follow-up tasks:
+    by the profile the lead is linked to (ADR-0188). A merge keeps the link on the lead it was
+    made for, so:
+    - follow-up tasks are held in both directions, one step each way;
+    - the sweep and the notice hold a lead that was merged into a linked one, and the
+      surviving lead when only the absorbed one is linked (`sql/1321`, section 7 point 11).
+  - A held lead gets no notice. Once the restriction is refused, closed or lifted, an overdue
+    lead can be erased by the next sweep before any notice goes out. Removing the link of a
+    lead releases the hold too.
+  - Each question is part of the statement that picks the rows, before its `LIMIT`. When it
+    cannot be answered, nothing is deleted. There is no database floor for these.
+  - Out of scope: a lead without a link and every other row that is not tied to a person
+    without a new identity rule (section 7 point 9), and records of authority and of who acted
+    (point 10).
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume
@@ -217,6 +285,61 @@ The owner chose one more answer on 30 December 2026, in a choice dialogue, for e
      needs that evidence places a legal hold.
    - The worker role gets four columns of the profile identifiers, and a RESTRICTIVE policy
      shows it email rows only (`sql/1280`).
+
+The owner chose one more answer on 30 December 2026, in a choice dialogue, for invitations
+and registration requests without an account (#2463):
+
+7. **They are matched by address too.** An invitation nobody accepted (pending, expired or
+   revoked) and a registration request without an account (pending or rejected) stay when
+   `login_identifier` equals a login identifier or an email identifier of a person whose
+   restriction is `requested` or `applied`. The comparison, the soft-deleted identifiers and
+   `[erased]` are as in point 6. The condition is part of the `DELETE`, before its `LIMIT`,
+   and of the dry-run count; when it cannot be answered, nothing is deleted.
+   - Limit: a row for an address the person no longer has is not found and is purged by age.
+   - Limit: a row for a shared address is kept longer, whoever else uses it.
+   - Rows of an account are not matched by address: the account on the row decides, and a
+     completed erasure still lets them go.
+   - The worker role gets one more column, the invited address (`sql/1300`).
+
+The owner chose two more answers on 30 December 2026, in choice dialogues, to finish #2463:
+
+8. **Data-subject request records wait too.** The table is archived in order of age, so one
+   held record would have held back every younger one, of everybody. The archive now marks
+   each row it has written (`archived_at`, `sql/1320`) instead of remembering one point in
+   time:
+   - the archive pass takes the rows that may go and have no mark, and the purge deletes
+     marked rows only, so a row that was never archived is never purged;
+   - a held record, or one that still waits for a decision, is skipped by itself and is
+     archived by the first run after it may go;
+   - the mark is set by primary key in the transaction that records the manifest. A failure
+     before it means the row is written to the archive again, not lost;
+   - the question is part of the statement that picks, marks and counts; when it cannot be
+     answered, nothing is archived or deleted;
+   - a database floor keeps `awcms_worker` from deleting a record without the mark or one
+     that still waits for a decision. The guard of retention proposals now fires only for
+     the columns it judges, so the mark does not reach it;
+   - an account keeps its records for the person they are about, not for the person who
+     asked or decided. A record archived before this change is written once more.
+9. **Rows that are not tied to a person without a new identity rule are out of scope.** This
+   covers rows that hold only a phone number, or a hash or encrypted copy of a number or an
+   address (WhatsApp messages without a profile, service windows, webhook receipts, media
+   requests, reply subscriptions, abuse reports and telemetry, website form submissions),
+   email provider events and test-send recipients, anonymous visits and comments and the
+   daily visit totals, contacts and conversations of a chat channel without a profile, leads
+   and tasks without a link, mail and addresses a person no longer has, and technical logs
+   and queues. They are deleted by age as before. **Workaround:** a legal hold keeps such
+   rows. It covers a whole table, not one person, and has to be released by hand.
+10. **Delegated access grants, workflow instances and their history are out of scope for
+    another reason.** They name accounts, so they can be tied to a person, but they are
+    records of authority and of who acted, not data about that person. They are deleted by
+    age as before. **Workaround:** a legal hold on the lifecycle descriptor of the table
+    keeps them. A table without a lifecycle descriptor needs a tenant-wide legal hold.
+11. **The surviving lead of a merge waits too.** The sweep and its notice read the merge
+    records: while a merge is not reverted, a linked restricted person on the absorbed lead
+    also holds the survivor (`sql/1321`). A reverted merge holds nothing. Two leads absorbed
+    into one survivor do not hold each other: a link on one of them holds that lead and the
+    survivor, not the other. The decisions of 30 December 2026 are recorded on
+    [#2463](https://github.com/ahliweb/awcms/issues/2463#issuecomment-8214125660).
 
 ## Consequences
 

@@ -27,6 +27,7 @@ import {
   checkDefinerOwnerRolesNoLogin,
   checkWorkerCredentialColumnsUnreadable
 } from "../scripts/security-readiness";
+import { PAYROLL_REQUIRED_TABLE_FINGERPRINTS } from "../src/modules/_shared/payroll-data-boundary";
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const migration = readFileSync(
@@ -59,6 +60,24 @@ describe("credential column list (static)", () => {
     ]) {
       expect(CREDENTIAL_COLUMNS).toContain(column);
     }
+  });
+
+  // The scan over all tables needs a migrated database. The columns of the payroll
+  // tables are pinned in code, so a new one is asked for here already.
+  test("every credential-looking column of a payroll table is a declared credential", () => {
+    const looking = Object.entries(PAYROLL_REQUIRED_TABLE_FINGERPRINTS).flatMap(
+      ([table, { columns }]) =>
+        columns
+          .map((column) => column.split(":")[0]!)
+          .filter((column) => CREDENTIAL_LOOKING_COLUMN_PATTERN.test(column))
+          .map((column) => `${table}.${column}`)
+    );
+
+    expect(looking).toContain("awcms_hr_payout_accounts.account_ciphertext");
+    expect(looking).toContain("awcms_hr_payout_accounts.account_hash");
+    expect(
+      looking.filter((column) => !CREDENTIAL_COLUMNS.includes(column))
+    ).toEqual([]);
   });
 
   test("no exception or lookalike is also declared a credential", () => {
@@ -259,11 +278,17 @@ describe("sql/304 (static)", () => {
     }
   });
 
-  test("every column list in the migration, with what sql/1210 and sql/1230 add, equals the pinned WORKER_COLUMN_GRANTS list", () => {
+  test("every column list in the migration, with what sql/1210, sql/1230, sql/1290, sql/1300 and sql/1310 add, equals the pinned WORKER_COLUMN_GRANTS list", () => {
     // Issue #2434: the columns that say whether an old row is still in force.
     const added = [
       "1210_awcms_age_purge_spares_live_rows.sql",
-      "1230_awcms_newsletter_period_and_removal.sql"
+      "1230_awcms_newsletter_period_and_removal.sql",
+      // Issue #2463: the account that accepted an invitation.
+      "1290_awcms_invitation_purge_reads_the_accepting_account.sql",
+      // Issue #2463: the invited address of an invitation nobody accepted.
+      "1300_awcms_invitation_purge_reads_the_invited_address.sql",
+      // Issue #2463: the address of a newsletter subscriber.
+      "1310_awcms_record_purges_read_who_a_row_is_about.sql"
     ]
       .map((file) => readFileSync(path.join(repoRoot, "sql", file), "utf8"))
       .join("\n");

@@ -2,7 +2,9 @@
  * erasure-replay.ts — `bun run erasures:replay` (ADR-0202, Issue #2404).
  *
  * After a restore, and before the database serves anybody, repeats the erasures
- * of the list that `deploy/backup/export-erasures.sh` wrote beside the backups.
+ * and the final revocations of access (ADR-0208) of the list, and takes away the
+ * passwords and second factors that were changed since (ADR-0209). The list is what
+ * `deploy/backup/export-erasures.sh` wrote beside the backups.
  * A dry run unless `--apply` is given. The output holds counts and line numbers
  * of the list, never an id, a number or a hash.
  *
@@ -32,6 +34,8 @@ import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
   ERASURE_KINDS,
   ErasureListError,
+  isCredentialChangeKind,
+  isRevocationKind,
   parseErasureList
 } from "../src/lib/retention/erasure-list";
 import {
@@ -292,6 +296,23 @@ async function openOutboundHold(ownerSql: Bun.SQL): Promise<Date | null> {
   return hold.since;
 }
 
+/**
+ * Whether the backup was taken before sql/1370 ran. The restored database then
+ * got that migration after the restore, so its own ledger tells.
+ */
+async function changesUnrecordedAfter(
+  sql: Bun.SQL,
+  backupTakenAt: Date
+): Promise<boolean> {
+  const [row] = (await sql`
+    SELECT executed_at <= ${backupTakenAt} AS recorded
+    FROM awcms_schema_migrations
+    WHERE migration_name = '1370_awcms_executed_erasures_credential_changes.sql'
+  `) as { recorded: boolean }[];
+
+  return !row?.recorded;
+}
+
 /** Holds of the restored database: one placed after the backup is missing. */
 async function countHolds(
   sql: Bun.SQL,
@@ -358,6 +379,27 @@ async function main(): Promise<number> {
     );
   }
 
+  if (!list.entries.some((entry) => isRevocationKind(entry.kind))) {
+    console.log(
+      "WARNING: the list holds no revocation of access. A list written before sql/1330 never does: review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
+  if (!list.entries.some((entry) => isCredentialChangeKind(entry.kind))) {
+    console.log(
+      "NOTE: the list holds no change of a password or second factor. A list written before sql/1370 never does: then review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
+  // Changes made between the backup and sql/1370 are in no list.
+  const unrecorded = await changesUnrecordedAfter(sql, backupTakenAt);
+
+  if (unrecorded) {
+    console.log(
+      "WARNING: the backup is older than sql/1370, so the list cannot name every changed password or second factor. Review them by hand (restore drill, section 5, step 8). Counted as open on every run."
+    );
+  }
+
   const holdSince = ownerSql && (await openOutboundHold(ownerSql));
   const report = await replayErasures({
     sql,
@@ -369,6 +411,12 @@ async function main(): Promise<number> {
 
   for (const note of report.notes) console.log(note);
 
+  if (list.entries.some((entry) => entry.kind === "mfa_changed")) {
+    console.log(
+      "NOTE: a person whose second factor changed gets no session until a new one is set up at the next sign-in. The app needs AUTH_MFA_ENABLED=true for that (restore drill, section 5, step 7)."
+    );
+  }
+
   const total: Record<string, number> = {};
 
   for (const kind of ERASURE_KINDS) {
@@ -377,8 +425,16 @@ async function main(): Promise<number> {
 
       if (!count) return [];
       total[outcome] = (total[outcome] ?? 0) + count;
+      const revokes = isRevocationKind(kind) || isCredentialChangeKind(kind);
+      const done = revokes ? "revoked" : "erased";
       const label =
-        !args.apply && outcome === "erased" ? "would_erase" : outcome;
+        outcome !== "erased"
+          ? outcome
+          : args.apply
+            ? done
+            : revokes
+              ? "would_revoke"
+              : "would_erase";
 
       return [`${label}=${count}`];
     });
@@ -388,12 +444,14 @@ async function main(): Promise<number> {
 
   if (report.unlisted > 0) {
     console.log(
-      `${report.unlisted} erased entries could NOT be written back to the ledger. Keep this list and run again.`
+      `${report.unlisted} repeated entries could NOT be written back to the ledger. Keep this list and run again.`
     );
   }
   if (total.failed || report.unlisted > 0) return 1;
 
-  const open = OPEN_OUTCOMES.reduce((sum, o) => sum + (total[o] ?? 0), 0);
+  const open =
+    OPEN_OUTCOMES.reduce((sum, o) => sum + (total[o] ?? 0), 0) +
+    (unrecorded ? 1 : 0);
 
   console.log(`open: ${open}`);
 

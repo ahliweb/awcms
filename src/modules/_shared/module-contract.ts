@@ -1412,6 +1412,16 @@ export type LifecycleArchivePolicy = {
   format?: LifecycleArchiveFormat;
   port?: LifecycleArchivePortKind;
   rationale: string;
+  /**
+   * A nullable `timestamptz` column of the table that records that a row has
+   * been archived (Issue #2463). The archive pass then picks every row that may
+   * go and has no mark, instead of resuming after a point in time, and the purge
+   * deletes marked rows only. So a row that may not go yet is skipped by itself:
+   * it holds nothing else back and is archived once it may go. Required when an
+   * archivable table asks about a person, and the job role needs `UPDATE` on the
+   * column. Without it the archive stops at the oldest row that may not go.
+   */
+  archivedColumn?: string;
 };
 
 export type LifecycleDeletionPolicy = {
@@ -1483,9 +1493,20 @@ export type LifecycleRowCondition =
   /**
    * The person the row is about has no request to restrict processing that waits
    * or is in force (ADR-0203). `personVia` is the table that names the person in
-   * its `profile_id`. A row whose person is not found there stays.
+   * its `profile_id`, or `awcms_tenant_users`, which names it through its
+   * identity. A row whose person is not found there stays; a row whose column
+   * may be empty needs an `isNull` group beside it. With `awcms_identities` or
+   * `awcms_tenant_users`, a row of an account whose erasure has run may go.
    */
-  | { personVia: string; match: Readonly<Record<string, string>> };
+  | { personVia: string; match: Readonly<Record<string, string>> }
+  /**
+   * For a row that names no account: the address in this column of the row is
+   * no login or email identifier of a person with such a request. Trimmed and
+   * in lower case; `[erased]` never matches. A changed address is missed and a
+   * shared address keeps the row (ADR-0203). A NULL address counts as not
+   * restricted, so the column must be NOT NULL.
+   */
+  | { personByAddress: string };
 
 /**
  * Which rows of a `generic` table may be purged once they are old enough
@@ -2223,11 +2244,26 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  *
+ * `4.39.0` (Issue #2463, ADR-0203): added the optional
+ * `LifecycleArchivePolicy.archivedColumn`, a mark per archived row. MINOR:
+ * additive, and without it a table is archived as before.
+ *
+ * `4.38.0` (Issue #2463, ADR-0203): `purgeableRows` accepts the condition
+ * `personByAddress`. MINOR: every existing condition means what it meant.
+ *
+ * `4.37.0` (Issue #2463, ADR-0203): `personVia` accepts `awcms_tenant_users`,
+ * and with it or `awcms_identities` a completed erasure lets the row go. MINOR:
+ * no existing descriptor names either table.
+ *
  * `4.36.0` (Issue #2407, ADR-0142 amendment): added the optional
  * `SubjectDataDescriptor.releasableColumns`. MINOR: additive, and omitting it
  * keeps a redacted column withheld from every export.
+ *
+ * `4.40.0` (Issue #2322, ADR-0206): added the optional
+ * `ModuleInboxConversationSource.channelProviders`. MINOR: additive, and
+ * omitting it lets the source name no channel account.
  */
-export const MODULE_CONTRACT_VERSION = "4.36.0";
+export const MODULE_CONTRACT_VERSION = "4.40.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

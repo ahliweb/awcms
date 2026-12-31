@@ -4,8 +4,8 @@
 
 > **Status:** the automated, synthetic half is built (Issue #968, owner decision
 > K13 of 22 Nov 2026). The **payroll half is not**: `hr_payroll`
-> has its first tables (#957), but nothing writes a run yet and there is no payslip or
-> payout account to check, so its checks are listed as `deferred` in every report (section 6). A rehearsal that
+> has its first tables (#957), but nothing writes a run yet, there is no payslip, and the checks
+> of the payout accounts (#959) are not written, so its checks are listed as `deferred` in every report (section 6). A rehearsal that
 > includes payroll is a condition for enabling the module, not for building it. The drill
 > **against a production deployment is the operator's** (section 5), not
 > automated here.
@@ -216,7 +216,9 @@ backup, encryption or role set-up). The drill never targets production itself.
    purpose (#2417): leave those rows out.
 4. **Migrate forward:** `bun run db:migrate` against the restored database to
    prove the current release applies on the restored data
-   ([`production-preflight-runbook.md`](production-preflight-runbook.md)).
+   ([`production-preflight-runbook.md`](production-preflight-runbook.md)). When
+   `sql/1372` stops on accounts that share an address, `bun run
+identity:principals:preflight` names them; decide as was done in production.
 5. **Compare** with what production holds at the backup's instant, where you
    can: row counts for the domain tables (`awcms_booking_reservations`,
    `awcms_booking_resource_allocations`, `awcms_hr_attendance_events`, the
@@ -230,8 +232,9 @@ pg_class WHERE relrowsecurity` for FORCE.
    back from the same point in time, `drift` 0. After any restore also run
    `bun run security:readiness` with the production environment (not a local
    `.env`).
-7. **Replay the erasures.** A backup still holds people who were erased after it was made.
-   Before the restored database serves anybody, erase them again (ADR-0202):
+7. **Replay the erasures and revocations.** A backup still holds people who were erased
+   after it was made, and access that was revoked. Before the restored database serves
+   anybody, erase and revoke again (ADR-0202, ADR-0208, ADR-0209):
    - stop the scheduled `export-erasures.sh` until this step has ended with exit code `0`,
      or with exit code `2` and the copies described below: the restored ledger holds only
      what the backup held;
@@ -278,15 +281,108 @@ pg_class WHERE relrowsecurity` for FORCE.
      `data-lifecycle:account-erasure-notices:queue` after the release and before the
      approval; it finds no address any more and sends nothing to that person;
 
-   - repeat by hand what is counted as `manual` (a WhatsApp erasure with no hash). Keep the
+   - role grants, business-scope assignments, machine credentials and delegated access
+     grants revoked after the backup are on the same list and are revoked again (kinds
+     ending in `_revoked`, ADR-0208). A scope assignment counted as `would_widen` is the
+     person's last scope limit in the restored database and is left in place. Check what
+     limit they have now: grant it first, then revoke the old one, or deactivate the
+     person. The dry run
+     undoes each entry on its own, so where both of a person's two scope limits were
+     revoked it says `would_revoke=2`, while `--apply` gives `revoked=1 would_widen=1`.
+     When the replay says that a tenant has no active user with the owner role,
+     because its successor was granted after the backup, grant it again as the database
+     owner and write it in the drill log:
+
+     ```sql
+     BEGIN;
+     SELECT set_config('app.current_tenant_id', '<tenant id>', true);
+     WITH granted AS (
+       INSERT INTO awcms_access_policies
+         (tenant_id, tenant_user_id, role_id, scope_id, reason)
+       SELECT tenant_id, '<tenant user id>', id, tenant_id, 'owner granted after a restore'
+       FROM awcms_roles
+       WHERE tenant_id = '<tenant id>' AND role_code = 'owner'
+         AND is_system AND deleted_at IS NULL
+       RETURNING id, tenant_id
+     )
+     INSERT INTO awcms_access_policy_events (tenant_id, policy_id, event_type, reason)
+     SELECT tenant_id, id, 'granted', 'owner granted after a restore' FROM granted;
+     COMMIT;
+     ```
+
+   - a password or second factor changed after the backup is on the list too
+     (`password_changed`, `mfa_changed`, ADR-0209). The replay takes the old password away
+     in every tenant, and after an MFA change also the factor and its recovery codes. The
+     person uses "forgot password". After an MFA change the next sign-in also asks for a new
+     factor before it issues a session, whatever the tenant's MFA policy says (see "Getting
+     back in" below). The message leaves only when
+     `email:dispatch` runs, so apply the suppressions of step 8 first. For an account
+     without a working mailbox, print a one-time link on the server and hand it over in
+     person or over another channel you trust. Do not keep the output:
+
+     ```bash
+     bun run identity:reset-link --tenant=<tenant_code> --user=<tenant_user_id>
+     ```
+
+     Run it with the environment of the application. The audit log records it
+     (`password_reset_link_issued`). Not possible for an account that is not active or that
+     the tenant lets sign in through single sign-on only;
+
+     **Getting back in after an MFA change.** The application must run with
+     `AUTH_MFA_ENABLED=true` and its MFA keys set; with MFA switched off the
+     sign-in is refused (403 `MFA_DISABLED`; the sign-in page shows its general refusal).
+     - **Password sign-in:** sign in at `/login` with the new password. The page shows the QR
+       code, then the recovery codes. The old authenticator entry and the old recovery codes
+       do not work.
+     - **Single sign-on:** the callback answers 401 `MFA_ENROLLMENT_REQUIRED` with
+       `mfaEnrollmentToken`. An API client finishes with
+       `POST /api/v1/auth/mfa/totp/enroll/start` and `.../enroll/verify`, header
+       `X-AWCMS-MFA-Enrollment-Token`. There is no browser page for this step today: the
+       browser shows the JSON.
+     - **Single sign-on, and also in another tenant:** one tenant's identity provider is
+       not enough. `enroll/start` answers `PASSWORD_REQUIRED` without `currentPassword`, so
+       the person resets the password first ("forgot password" or `identity:reset-link`)
+       and sends the new one. Where this tenant has password sign-in turned off (403
+       `REAUTHENTICATION_REQUIRED`), they sign in by password in a tenant that allows it and
+       enroll there, or an administrator puts the identity on the break-glass list.
+     - **Single sign-on only, in a browser:** let a tenant administrator add the identity to
+       the break-glass list (`PATCH /api/v1/auth/sso-policy`, `breakGlassIdentityIds`; send
+       the whole list), then "forgot password" and the password sign-in above, then take the
+       identity off the list again. Where that administrator is locked out too, a tenant
+       without password sign-in has at least one break-glass owner: that owner gets back in
+       by password first.
+     - The requirement comes from the replay. Without step 7 nothing asks for a new factor
+       and the restored one still works, so finish step 7 before the database serves anybody;
+
+   - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
+     `password_changed` or `mfa_changed` entry whose person the restored database does not
+     have under that id. That person was added after the backup, or the backup is older than
+     `sql/1372`. In the second case the account may still have the old password. List the
+     accounts linked after the backup, with a role that row-level
+     security does not filter (the role the backup uses):
+
+     ```sql
+     SELECT i.tenant_id, u.id AS tenant_user_id
+     FROM awcms_principals p
+     JOIN awcms_identities i ON i.principal_id = p.id
+     JOIN awcms_tenant_users u
+       ON u.tenant_id = i.tenant_id AND u.identity_id = i.id
+     WHERE p.created_at > '<time of the backup>' AND p.password_hash IS NULL;
+     ```
+
+     No row: nothing to do. For each row, use the manual way of step 8. For WhatsApp, keep the
      old keys in `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 explains a rotated key);
+
    - check every `unknown_tenant` and `unconfirmed` line. They stay open on every run by
      their nature, so the check, not the exit code, closes them; write its result in the
      drill log (line number and finding, no number or id of a person). The line number is
      that of the decrypted list:
      - `unknown_tenant`: a tenant created after the backup is not in the restore, so nothing
-       of it is there to erase. Confirm that from the operator's records. Any other unknown
-       tenant means the list or the backup is not the one you meant;
+       of it is there to erase. Confirm that from the operator's records. For the kinds
+       `password_changed` and `mfa_changed` the person may also be in a tenant that the
+       restore does have, with the old password: look for the `id` of the entry in
+       `awcms_principals`, and when it is there use the manual way of step 8. Any other
+       unknown tenant means the list or the backup is not the one you meant;
      - `unconfirmed`: a WhatsApp erasure dated before the backup that the restored ledger
        does not name. Count the rows of `awcms_whatsapp_messages` of that tenant whose
        `recipient_hash` is one of the entry's `recipient_hashes` and that were created before
@@ -308,8 +404,8 @@ pg_class WHERE relrowsecurity` for FORCE.
    ```
 
    The restore also brings back consents that were withdrawn, suppressions, newsletter
-   unsubscribes, revoked access and changed passwords and second factors. No list holds
-   them. Where the database that is about to be overwritten can still be read, run these
+   unsubscribes, deactivations, removed group memberships and role permissions, other
+   revoked access and used MFA recovery codes. The list of step 7 does not hold them. Where the database that is about to be overwritten can still be read, run these
    read-only queries on it BEFORE the restore, with the role the backup uses, and apply the
    same changes afterwards:
 
@@ -328,11 +424,6 @@ pg_class WHERE relrowsecurity` for FORCE.
     WHERE unsubscribed_at > :since OR suppressed_at > :since;
    SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
-   SELECT id FROM awcms_principals WHERE updated_at > :since;
-   SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
-    WHERE disabled_at > :since;
-   SELECT principal_id, id FROM awcms_principal_mfa_factors
-    WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
     WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_email_suppression_list
@@ -342,14 +433,23 @@ pg_class WHERE relrowsecurity` for FORCE.
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
     WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_bindings WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
+   -- For a list written before sql/1330 only (the replay warns when a list holds no
+   -- revocation). A newer list repeats these in step 7.
    SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_delegated_access_grants
     WHERE revoked_at > :since;
-   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
-   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_business_scope_assignments
     WHERE revoked_at > :since;
+   -- For a backup or a list from before sql/1370 (the replay warns).
+   SELECT id FROM awcms_principals WHERE updated_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
+    WHERE disabled_at > :since;
+   SELECT principal_id, id FROM awcms_principal_mfa_factors
+    WHERE updated_at > :since;
+   -- For every list.
    SELECT tenant_id, id FROM awcms_channel_provider_connections
     WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_channel_accounts WHERE updated_at > :since;
@@ -364,21 +464,35 @@ pg_class WHERE relrowsecurity` for FORCE.
    The queries do not cover removed push subscriptions, comment reply unsubscribes,
    channel account disconnections, or anything that was deleted rather than marked.
 
-   An account whose password, MFA or passkey changed after the backup has to set it up
-   again (owner decision; the function for it is planned in #2437). The manual way today:
+   Step 7 takes away the passwords and second factors that were changed. The manual way,
+   for a backup or a list from before `sql/1370` (the replay warns and counts it as open)
+   or an account that the replay could not reach:
 
-   - **Password.** No function forces a reset. Set the tenant user to `inactive`
+   - **Password.** Set the tenant user to `inactive`
      (`PATCH /api/v1/users/{id}`) and end the sessions
      (`POST /api/v1/users/{id}/sessions/revoke-all`). When the person is ready, set
      `active` and have them use "forgot password" at once: until the new password is set,
      the old one works again. It needs `email:dispatch`, which under the hold sends password
      resets only, and only once step 7 has completed. Apply the suppressions first.
      Where the password was changed because it may have been known to someone else, keep
-     the account `inactive` until the person is there to set a new one, or until the
-     function of #2437 exists. After activation, read the sign-in audit of the account
+     the account `inactive` until the person is there to set a new one. After activation, read the sign-in audit of the account
      (`awcms_audit_events`, actions `login_succeeded` and `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` removes the factor (permission
-     `identity_access.mfa_admin.reset`, not for one's own account); the person enrols again.
+     `identity_access.mfa_admin.reset`, not for one's own account). The reset alone does not
+     make anybody enrol again where the tenant's MFA policy does not ask for it. To require it,
+     as the database owner, after the reset:
+
+     ```sql
+     UPDATE awcms_principals
+        SET mfa_reenrollment_required_at = now(),
+            credential_epoch = credential_epoch + 1,
+            selection_token_hash = NULL,
+            selection_token_expires_at = NULL
+      WHERE id = '<principal id>';
+     ```
+
+     The new `credential_epoch` ends the person's sessions in every tenant.
+
    - **MFA recovery codes.** A code used after the backup works again. The queries above
      name the accounts where the database about to be overwritten can be read. Reset the
      MFA of each (above), so that the person enrols again and gets new codes.

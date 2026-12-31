@@ -1,6 +1,7 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { listConversations } from "../../../../../modules/omnichannel-inbox/application/conversation-directory";
+import { knownSourceKinds } from "../../../../../modules/omnichannel-inbox/application/inbox-sources";
 import {
   disabledResponse,
   visibilityFor
@@ -26,7 +27,10 @@ export const GET = defineTenantRoute<ListConversationsQuery>({
 
     if (disabled) return disabled;
 
-    const query = validateListConversationsQuery(url.searchParams);
+    const query = validateListConversationsQuery(
+      url.searchParams,
+      knownSourceKinds()
+    );
 
     return query.valid
       ? query.value

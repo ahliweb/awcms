@@ -25,7 +25,9 @@ nothing and `bun run omnichannel-inbox:sla` is inert.
   runs the consumer on `WORKER_DATABASE_URL`. `sql/382` gives that role
   column-level INSERT/UPDATE on exactly the columns the projector writes, an
   append-only INSERT on the activity history, and a read of the SLA policy
-  terms. It cannot read or write the assignee or the response stamps.
+  terms. It cannot read or write the assignee. It may move the response stamps only
+  to what a stored reply event of another module's source says (`sql/1360`),
+  never on a `telegram` or `website` conversation.
   Triggers in `sql/384` narrow the VALUES too, so a leaked worker credential
   can write only what the projector writes: the business scope must be the
   channel account's; the status moves only to `open` (reopening active
@@ -190,6 +192,10 @@ never tenant-authored).
   telling a forged write from a real one would need the event itself, which a
   grant or a row trigger cannot see without re-running the projector in SQL.
   Accepted as the residual; the worker credential is an operator secret.
+- For a conversation of another module's source, the same credential can also
+  make it look answered: the role may append to the event log, and the guard of
+  `sql/1360` checks that a reply event is stored, not who stored it. The event
+  stays in the log. `telegram` and `website` conversations are not affected.
 
 ## Screens (Issue #1164, UP-14)
 
@@ -262,13 +268,13 @@ The cost of the counts follows the active work (`awcms_inbox_conversations_activ
 
 The projector consumer emits ONE body-free event, `awcms.omnichannel_inbox.conversation.contact_replied` (version 1.0), when it applies a verified inbound for the first time, so that `crm_follow_up` can stop the staff cadence of the lead linked to that contact. The inbox reads no `crm_*` table and learns no lead: the event costs one outbox row where nothing consumes it (ADR-0013: a System module emits, a domain module consumes). Payload: ids only, `sourceKind`, `channelAccountId`, `contactRef` (the opaque reference the source event already carries), `sourceEventId` (the inbound envelope event it was derived from; the consumer orders by THAT event's `event_sequence`) and `inboundAt`; never a body, a name, a Telegram id or a contact value. Never on a rebuild or a replay; never for a staff response, an outbound echo or a notice.
 
-**Status: emitted (slice S2).** The ONE call site is the projector consumer in `module.ts`, right after `projectEvent` (`application/contact-replied-emitter.ts`). A rebuild (`rebuildProjection`) and the SLA sweep call `projectEvent` directly and never reach it, so replaying history emits nothing; the effect ledger (`runtime_effect_once`) makes a redelivered or operator-replayed delivery a no-op. The emitter reads the envelope with the projection's own reader, so only a verified inbound counts: a membership update, a consent change, a website withdrawal, a staff response, an outbound echo and a notice never produce it. **A website submission is not emitted either**: the payload contract requires a `channelAccountId` (a link binds a lead, an ACCOUNT and a contact, ADR-0148 section 6) and a submission names none; it is one message and the lead it creates is created BY it. The event's aggregate is the conversation, its `causationId` is the inbound event, and it is appended in the consumer's own transaction as `awcms_worker` (the right exists since `sql/022`, verified by a test as that role): an append that fails rolls the projection back and the delivery is retried, so no conversation exists without its event. With the inbox switched off, or the module off for the tenant, the consumer returns before projecting and nothing is emitted. Where the deployment has no consumer of the event, it costs one outbox row, bounded by the event log's retention.
+**Status: emitted (slice S2).** The ONE call site is the projector consumer in `module.ts`, right after `projectEvent` (`application/contact-replied-emitter.ts`). A rebuild (`rebuildProjection`) calls `projectEvent` directly and the SLA sweep applies customer states only, so neither reaches it, so replaying history emits nothing; the effect ledger (`runtime_effect_once`) makes a redelivered or operator-replayed delivery a no-op. The emitter reads the envelope with the projection's own reader, so only a verified inbound counts: a membership update, a consent change, a website withdrawal, a staff response, an outbound echo and a notice never produce it. **A website submission is not emitted either**: the payload contract requires a `channelAccountId` (a link binds a lead, an ACCOUNT and a contact, ADR-0148 section 6) and a submission names none; it is one message and the lead it creates is created BY it. The event's aggregate is the conversation, its `causationId` is the inbound event, and it is appended in the consumer's own transaction as `awcms_worker` (the right exists since `sql/022`, verified by a test as that role): an append that fails rolls the projection back and the delivery is retried, so no conversation exists without its event. With the inbox switched off, or the module off for the tenant, the consumer returns before projecting and nothing is emitted. Where the deployment has no consumer of the event, it costs one outbox row, bounded by the event log's retention.
 
 ## Sources other modules own (Issue #2322, ADR-0206 `Proposed`)
 
-Slice 1 of 2: the contract and the schema. **The projector does not consume these events yet**, so a published event is recorded and projects nothing.
+A module of the app can show its own work queue in the inbox. `application/source-event-projector.ts` projects its events into body-free conversation rows; the rules are in ADR-0206, "Slice 2".
 
-A module of the app declares a source in its own `module.ts` (`inboxConversationSources`: `sourceKey`, `label`, `description`), lists `domain_event_runtime` in `dependencies` and the events it sends in `events.publishes`, and appends them with `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) in the transaction of its own change, serialised per contact across all four types; they are read only with `readInboxSourceEvent`:
+A module of the app declares a source in its own `module.ts` (`inboxConversationSources`: `sourceKey`, `label`, `description`, optional `channelProviders`), lists `domain_event_runtime` in `dependencies` and the events it sends in `events.publishes`, and appends them with `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) in the transaction of its own change, serialised per contact across all four types; they are read only with `readInboxSourceEvent`:
 
 | Event (version 1.0)                       | Payload besides `contractVersion`, `privacyClass`, `sourceKey`             |
 | ----------------------------------------- | -------------------------------------------------------------------------- |
@@ -277,7 +283,12 @@ A module of the app declares a source in its own `module.ts` (`inboxConversation
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-The payloads are closed: the outbox refuses any other field. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; it adds no grant.
+The payloads are closed: the outbox refuses any other field. An instant is written as `Date.toISOString()` writes it. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; `sql/1360` grants the projector `contact_ref` and the response stamps, which its guard trigger moves only with a real reply event. `sql/1371` keeps the declaring module in `source_module`: the customer-state sweep of the SLA job applies only events of that module.
+
+- **Channel account.** An interaction may name one only of a provider listed in the source's `channelProviders`; otherwise it is not projected. Without one the conversation is tenant-wide.
+- **Reply.** It moves the response stamps and ends a wait that began at or before it. It writes no history entry.
+- **Consent and erasure** reach every conversation of the contact and are applied even while the source module is off; interactions and replies are not.
+- **`contact_replied`** is emitted for a neutral conversation with an account, naming `contact_ref`.
 
 ## Follow-ups
 

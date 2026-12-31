@@ -3,8 +3,8 @@
  * PostgreSQL as the least-privilege runtime role (Issue #957, ADR-0136 Amendment A1;
  * docs/awcms/hr-payroll.md section 7.4).
  *
- * No route does any of this yet (Issue #960), so the tests write the SQL a handler
- * would. They prove SOD25 to SOD27 and the one thing that matters to the employee:
+ * A route asks for a reversal and finalizes it (Issue #960). None writes its lines,
+ * calculates it or sets a claim off yet, so the tests write the SQL a handler would. They prove SOD25 to SOD27 and the one thing that matters to the employee:
  * the same money is paid once, and at most half of a payment is taken back.
  *
  * Every person, amount and clause is invented. Gated on `DATABASE_URL`.
@@ -87,7 +87,7 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
   let february: string;
   let employee: string;
 
-  /** What the migrations grant, before the tests add the rights of Issue #960. */
+  /** What the migrations grant, before the tests add the rights of later slices. */
   let shipped: Row[] = [];
 
   beforeAll(async () => {
@@ -191,10 +191,11 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
         INSERT INTO awcms_hr_payroll_run_lines
           (tenant_id, run_id, employment_id, element_kind, element_code, amount,
            basis, worked_minutes, units, deduction_type_id, evidence_ref,
-           compensation_id, reverses_line_id)
+           compensation_id, rule_version_id, reverses_line_id)
         SELECT tenant_id, ${reversal}::uuid, employment_id, element_kind,
                element_code, -amount, basis, worked_minutes, units,
-               deduction_type_id, evidence_ref, compensation_id, id
+               deduction_type_id, evidence_ref, compensation_id,
+               rule_version_id, id
         FROM awcms_hr_payroll_run_lines
         WHERE tenant_id = ${TENANT} AND run_id = ${original}
           AND removed_at IS NULL`;
@@ -646,6 +647,47 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
         net(right, removed, "-1000"),
         /not a claim on the employee/
       );
+    });
+
+    test("the database refuses a cancel of a reversal by the payee or the original payer, and a payment by who canceled one (sql/1400)", async () => {
+      const erin = await seedLogin(TENANT);
+      const hers = await seedEmployment(TENANT, { profileId: erin.profileId });
+      const original = await runOf(["1000"], "paid");
+      const paysErin = await createRun(TENANT, alice.userId, february, {
+        kind: "off_cycle"
+      });
+      await addLine(TENANT, alice.userId, paysErin, hers, { amount: "10" });
+      await advance(paysErin, "paid");
+
+      // Carol paid both originals; Erin is paid by the second one.
+      const ofCarols = await askReversal(dave.userId, original);
+      const ofErins = await askReversal(dave.userId, paysErin, {
+        period: february
+      });
+
+      await assertRejected(
+        move(TENANT, carol.userId, ofCarols, cancel()),
+        /the person who paid the original run does not cancel/
+      );
+      await assertRejected(
+        move(TENANT, erin.userId, ofErins, cancel()),
+        /a person the original run pays does not cancel/
+      );
+      await move(TENANT, dave.userId, ofCarols, cancel());
+
+      const unpaid = await runOf(["10"], "finalized", {
+        period: february,
+        kind: "off_cycle"
+      });
+      const ofUnpaid = await askReversal(dave.userId, unpaid, {
+        period: february
+      });
+      await move(TENANT, dave.userId, ofUnpaid, cancel());
+      await assertRejected(
+        move(TENANT, dave.userId, unpaid, PAY),
+        /canceled a reversal of this run/
+      );
+      await move(TENANT, carol.userId, unpaid, PAY);
     });
 
     test("a run is reversed once; a reversal and an unfinished run never; a cancelled reversal leaves the way free", async () => {

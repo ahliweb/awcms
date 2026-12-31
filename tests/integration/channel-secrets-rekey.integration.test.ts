@@ -279,17 +279,18 @@ suite("#2352: channel-accounts:secrets:rekey as its own role", () => {
         limit: 3
       });
 
-      // Eight of the fixture plus the late one; one was active already; one is lost.
+      // Every purpose and the late row are rekeyed; one row was active already
+      // and one is lost.
       expect(first).toEqual({
-        total: 11,
-        rekeyed: 9,
+        total: 12,
+        rekeyed: 10,
         alreadyActive: 1,
         undecryptable: 1,
         remaining: 0
       });
       expect(await rekeyChannelSecretsForTenant(jobSql!, T2, ROTATED)).toEqual({
-        total: 8,
-        rekeyed: 8,
+        total: 9,
+        rekeyed: 9,
         alreadyActive: 0,
         undecryptable: 0,
         remaining: 0

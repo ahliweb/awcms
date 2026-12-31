@@ -303,5 +303,20 @@ export const seoDistributionModule = defineModule({
           "An observation of missing pages. The cursor is the last time the page was asked for, so a page people still ask for stays."
       }
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_seo_tenant_settings",
+        reason:
+          "sql/057: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the administrator settings save in application/seo-config-directory.ts. Grows only with the number of tenants."
+      },
+      {
+        table: "awcms_seo_redirect_settings",
+        reason:
+          "sql/060: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the administrator settings save in application/redirect-settings-directory.ts. Grows only with the number of tenants."
+      }
+    ]
+  }
 });

@@ -234,13 +234,14 @@ Tenant, office, tenant settings, and the one-time setup wizard.
 
 **Responses**
 
-| Status | Description                                                                               | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | Office created.                                                                           | object                                 |
-| 400    | Validation error.                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | officeCode is already taken by a live office in this tenant (OFFICE_CODE_ALREADY_EXISTS). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | Office created.                                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | officeCode is already taken by a live office in this tenant (OFFICE_CODE_ALREADY_EXISTS).                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/offices/{id}` — Fetch one office.
 
@@ -277,13 +278,14 @@ Tenant, office, tenant settings, and the one-time setup wizard.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Office updated.             | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Office updated.                                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/offices/{id}` — Soft-delete an office (audited, restorable).
 
@@ -303,13 +305,14 @@ Sets deleted_at/deleted_by/delete_reason; the office code is freed for reuse and
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Office soft-deleted.        | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Office soft-deleted.                                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/offices/{id}/restore` — Restore a soft-deleted office (audited).
 
@@ -327,13 +330,14 @@ Clears the delete stamps and records restored_at/restored_by. 404 when the id is
 
 **Responses**
 
-| Status | Description                                                               | Schema                                 |
-| ------ | ------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Office restored.                                                          | object                                 |
-| 401    | Missing or invalid session.                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | A live office already uses this office code (OFFICE_CODE_ALREADY_EXISTS). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Office restored.                                                                                               | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | A live office already uses this office code (OFFICE_CODE_ALREADY_EXISTS).                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/settings` — Current tenant's settings.
 
@@ -1246,6 +1250,8 @@ Turnstile-gated with its own action, so a token solved on any other form cannot 
 - **operationId**: `postAuthLogin`
 - **Security**: none (public endpoint)
 
+Where the tenant's MFA policy asks for a factor the account does not have, or a restore from backup took away a second factor changed after the backup (ADR-0209), a correct password answers 401 `MFA_ENROLLMENT_REQUIRED` with `mfaEnrollmentToken` in place of a session. The second case applies whatever the MFA policy says.
+
 **Parameters**
 
 | Name                | In     | Required | Type          | Description |
@@ -1261,6 +1267,7 @@ Turnstile-gated with its own action, so a token solved on any other form cannot 
 | 200    | Session issued.                                                                                                                                                                                                                                                                                           | object                                 |
 | 400    | Validation error.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | `PASSWORD_LOGIN_DISABLED`, or `MFA_DISABLED` - a new second factor is required after a restore (ADR-0209) and enrollment is not enabled on this deployment.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
 | 429    | Too many login attempts from this source.                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
 | 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before any password is checked, identically for a known and an unknown identifier, and never counted as a failed attempt), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
@@ -1802,33 +1809,33 @@ ADR-0088. Issues a session in the target tenant and revokes the source session �
 
 **Responses**
 
-| Status | Description                                                                                                                                                     | Schema                                 |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Session issued in the target tenant; the source session is revoked.                                                                                             | object                                 |
-| 400    | Validation error.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | `SESSION_NOT_SWITCHABLE` (the session was not issued by a global credential), `TENANT_UNAVAILABLE`, or `PASSWORD_LOGIN_DISABLED`.                               | [`ApiError`](#standard-error-envelope) |
-| 404    | `MEMBERSHIP_NOT_FOUND` — one shape for "you do not belong there", so this endpoint cannot be used to ask whether somebody belongs to a tenant the caller names. | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many attempts from this source.                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                  | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Session issued in the target tenant; the source session is revoked.                                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 403    | `SESSION_NOT_SWITCHABLE` (the session was not issued by a global credential), `TENANT_UNAVAILABLE`, `PASSWORD_LOGIN_DISABLED`, or `MFA_DISABLED` (a new second factor is required after a restore, ADR-0209, and enrollment is not enabled). | [`ApiError`](#standard-error-envelope) |
+| 404    | `MEMBERSHIP_NOT_FOUND` — one shape for "you do not belong there", so this endpoint cannot be used to ask whether somebody belongs to a tenant the caller names.                                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many attempts from this source.                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/session/tenant` — Exchange a tenant-selection token for a session in a named tenant.
 
 - **operationId**: `postAuthSessionTenant`
 - **Security**: none (public endpoint)
 
-ADR-0088. Spends the single-use selection token returned by a `POST /api/v1/auth/login` that carried NO tenant header, and issues a session in the tenant named in the body. The token lives at most 120 seconds, is spent whether or not the exchange succeeds, and can never authenticate any other endpoint — the authorization chokepoint refuses its hash namespace outright. Every gate login applies once a tenant is known applies here too, including the target tenant's MFA policy.
+ADR-0088. Spends the single-use selection token returned by a `POST /api/v1/auth/login` that carried NO tenant header, and issues a session in the tenant named in the body. The token lives at most 120 seconds, is spent whether or not the exchange succeeds, and can never authenticate any other endpoint — the authorization chokepoint refuses its hash namespace outright. Every gate login applies once a tenant is known applies here too, including the target tenant's MFA policy and the new second factor a restore from backup asks for (ADR-0209).
 
 **Request body** (required): object
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Session issued in the selected tenant.                                                                                                                                                                     | object                                 |
-| 400    | Validation error.                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | One shape for every refusal an attacker could probe — unknown, expired or already-spent token, no membership, inactive identity — plus the MFA continuations `MFA_REQUIRED` and `MFA_ENROLLMENT_REQUIRED`. | [`ApiError`](#standard-error-envelope) |
-| 403    | The tenant is suspended (`TENANT_UNAVAILABLE`) or disables password sign-in for this identity (`PASSWORD_LOGIN_DISABLED`). Reachable only with a genuine token, so it discloses nothing.                   | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many attempts from this source.                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                               | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Session issued in the selected tenant.                                                                                                                                                                                                                                                    | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | One shape for every refusal an attacker could probe — unknown, expired or already-spent token, no membership, inactive identity — plus the MFA continuations `MFA_REQUIRED` and `MFA_ENROLLMENT_REQUIRED`.                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | The tenant is suspended (`TENANT_UNAVAILABLE`), disables password sign-in for this identity (`PASSWORD_LOGIN_DISABLED`), or a new second factor is required after a restore and enrollment is not enabled (`MFA_DISABLED`). Reachable only with a genuine token, so it discloses nothing. | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many attempts from this source.                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/auth/sessions` — List the caller's own live sessions (self-service, no permission).
 
@@ -2073,6 +2080,8 @@ A field with a wrong value is refused with 400 and named in the answer. A field 
 
 - **operationId**: `getAuthSsoCallback`
 - **Security**: none (public endpoint)
+
+An account with an active factor gets 401 `MFA_REQUIRED`. After a restore from backup, an account whose second factor changed after the backup (ADR-0209) gets 401 `MFA_ENROLLMENT_REQUIRED` with `mfaEnrollmentToken`: enroll with `enroll/start` and `enroll/verify`, which answers with an `sso` session. No password is needed, except where the person also has an identity in another tenant: then `enroll/start` asks for `currentPassword`, which needs a password reset first. Where enrollment is not enabled, 403 `MFA_DISABLED`.
 
 **Parameters**
 
@@ -3197,12 +3206,13 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Profile created.            | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Profile created.                                                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/profiles/{id}` — Fetch one profile.
 
@@ -3239,13 +3249,14 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Profile updated.            | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Profile updated.                                                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/profiles/{id}` — Soft delete a profile.
 
@@ -3262,13 +3273,14 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Profile soft-deleted.       | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Profile soft-deleted.                                                                                          | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/profiles/{id}/identifiers` — Attach a typed identifier (email/phone/national_id/tax_id/...) to a profile.
 
@@ -3295,6 +3307,7 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 | 403    | Access denied by RBAC/ABAC.                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 409    | An identifier of this type with the same value already exists for this tenant.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                          | [`ApiError`](#standard-error-envelope) |
 | 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose profile identifier key rings are missing, malformed or overlapping. Nothing is stored. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/profiles/{id}/links` — List cross-module entity links for a profile (e.g. employee, vendor, customer).
@@ -9206,13 +9219,14 @@ Gated by seo_distribution.config.update. High-risk mutation — rewrites the pub
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The saved SEO defaults, or a replay of a prior identical request.               | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The saved SEO defaults, or a replay of a prior identical request.                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/not-found` — List the privacy-minimized 404 governance dashboard
 
@@ -9255,13 +9269,14 @@ Mark an observation resolved, optionally attaching a same-tenant suggested redir
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | The resolved observation.   | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The resolved observation.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/seo/not-found/{id}` — Dismiss a 404 observation
 
@@ -9279,13 +9294,14 @@ Hard-delete an observation the operator does not want to track. Audited. Gated b
 
 **Responses**
 
-| Status | Description                    | Schema                                 |
-| ------ | ------------------------------ | -------------------------------------- |
-| 200    | The observation was dismissed. | object                                 |
-| 400    | Validation error.              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.            | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The observation was dismissed.                                                                                 | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/redirects` — List/search/filter redirect rules
 
@@ -9331,13 +9347,14 @@ High-risk: requires an Idempotency-Key, audited. A field of the wrong type is re
 
 **Responses**
 
-| Status | Description                                                                                               | Schema                                 |
-| ------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Redirect rule created (or an idempotent replay).                                                          | object                                 |
-| 400    | Validation error.                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | Source/scope conflict, redirect loop, over-long chain, or idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect rule created (or an idempotent replay).                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Source/scope conflict, redirect loop, over-long chain, or idempotency-key reuse with a different payload.      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/redirects/{id}` — Read one redirect rule
 
@@ -9379,14 +9396,15 @@ Replace the mutable fields (source path is immutable). Re-validates the target t
 
 **Responses**
 
-| Status | Description                                         | Schema                                 |
-| ------ | --------------------------------------------------- | -------------------------------------- |
-| 200    | Redirect rule updated.                              | object                                 |
-| 400    | Validation error.                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                         | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                 | [`ApiError`](#standard-error-envelope) |
-| 409    | Source conflict, redirect loop, or over-long chain. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect rule updated.                                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Source conflict, redirect loop, or over-long chain.                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/seo/redirects/{id}` — Soft-delete a redirect rule
 
@@ -9406,13 +9424,14 @@ Soft delete (a non-empty reason is required). Restore/purge via the lifecycle en
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Redirect rule soft-deleted. | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect rule soft-deleted.                                                                                    | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/{id}/lifecycle` — Transition a redirect rule's state / delete lifecycle
 
@@ -9433,14 +9452,15 @@ activate | deactivate | archive | restore | purge. Idempotency-keyed, audited. p
 
 **Responses**
 
-| Status | Description                                     | Schema                                 |
-| ------ | ----------------------------------------------- | -------------------------------------- |
-| 200    | The lifecycle transition result.                | object                                 |
-| 400    | Validation error.                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                             | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lifecycle transition result.                                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-key reuse with a different payload.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/capture-url-change` — Capture a URL change into a redirect proposal/rule
 
@@ -9460,13 +9480,14 @@ Turn an old→new public path change into an audited redirect PROPOSAL (inactive
 
 **Responses**
 
-| Status | Description                                                                       | Schema                                 |
-| ------ | --------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The capture outcome (skipped/proposed/created).                                   | object                                 |
-| 400    | Validation error.                                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict/loop/chain rejection, or idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The capture outcome (skipped/proposed/created).                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict/loop/chain rejection, or idempotency-key reuse with a different payload.                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/import` — Bulk-import redirect rules (with dry run)
 
@@ -9486,13 +9507,14 @@ Validate + safety-check up to 200 rules. dryRun: true returns a per-item report 
 
 **Responses**
 
-| Status | Description                                     | Schema                                 |
-| ------ | ----------------------------------------------- | -------------------------------------- |
-| 200    | The import report.                              | object                                 |
-| 400    | Validation error.                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                     | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The import report.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-key reuse with a different payload.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/redirects/settings` — Read this tenant's redirect governance policy
 
@@ -9534,13 +9556,14 @@ High-risk (the legacy-blog toggle changes public routing intent): requires an Id
 
 **Responses**
 
-| Status | Description                                        | Schema                                 |
-| ------ | -------------------------------------------------- | -------------------------------------- |
-| 200    | Redirect policy updated (or an idempotent replay). | object                                 |
-| 400    | Validation error.                                  | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                        | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                        | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-key reuse with a different payload.    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect policy updated (or an idempotent replay).                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-key reuse with a different payload.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/validate` — Validate a redirect rule (dry run) + preview its chain
 
@@ -9559,12 +9582,13 @@ Read-only: normalize + validate a proposed rule (frozen open-redirect guard), pr
 
 **Responses**
 
-| Status | Description                            | Schema                                 |
-| ------ | -------------------------------------- | -------------------------------------- |
-| 200    | The validation + chain-preview result. | object                                 |
-| 400    | Validation error.                      | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.            | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.            | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The validation + chain-preview result.                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ## Form Drafts
 
@@ -10576,14 +10600,15 @@ Requires `comments.moderation.archive`. Only an APPROVED comment can be archived
 
 **Responses**
 
-| Status | Description                                                                                | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | The comment was archived.                                                                  | object                                 |
-| 400    | Validation error.                                                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key conflict, or the comment is not approved and therefore cannot be archived. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The comment was archived.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key conflict, or the comment is not approved and therefore cannot be archived.                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments/admin/{id}/delete` — Soft delete a comment as a moderator.
 
@@ -10641,6 +10666,7 @@ This is the only moderator transition with no way back through the API: `deleted
 | 403    | Access denied by RBAC/ABAC.                                                                                                   | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                           | [`ApiError`](#standard-error-envelope) |
 | 409    | Either the Idempotency-Key was reused with a different request, or the action is not legal from the comment's current status. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments/admin/{id}/restore` — Return a rejected, spam, or archived comment to review.
 
@@ -10660,14 +10686,15 @@ Requires `comments.moderation.restore`. Moves the comment back to `pending` for 
 
 **Responses**
 
-| Status | Description                                                                                  | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The comment was returned to pending.                                                         | object                                 |
-| 400    | Validation error.                                                                            | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                          | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key conflict, or the comment's current status cannot transition back to pending. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The comment was returned to pending.                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key conflict, or the comment's current status cannot transition back to pending.                   | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments/admin/bulk-moderate` — Apply one moderation action to many comments.
 
@@ -10686,13 +10713,14 @@ Guarded by the same permission the single-comment action requires. Each comment 
 
 **Responses**
 
-| Status | Description                                              | Schema                                 |
-| ------ | -------------------------------------------------------- | -------------------------------------- |
-| 200    | Per-comment outcomes.                                    | object                                 |
-| 400    | Validation error.                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Per-comment outcomes.                                                                                          | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request.                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/comments/admin/queue` — Read the moderation queue.
 
@@ -10751,13 +10779,14 @@ Requires `comments.settings.update`. A partial body is merged over the current s
 
 **Responses**
 
-| Status | Description                                              | Schema                                 |
-| ------ | -------------------------------------------------------- | -------------------------------------- |
-| 200    | The saved configuration.                                 | object                                 |
-| 400    | Validation error.                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The saved configuration.                                                                                       | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request.                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ## Push Delivery
 
@@ -16466,7 +16495,7 @@ Gated by `hr_payroll.compensation.read`. The only operation that returns the pay
 - **operationId**: `hrPayrollCompensationApprove`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.compensation.approve` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16478,15 +16507,15 @@ Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the 
 
 **Responses**
 
-| Status | Description                                                                                                                                         | Schema                                 |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The masked receipt.                                                                                                                                 | object                                 |
-| 400    | Validation error.                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE, COMPENSATION_DATE_PASSED, EMPLOYMENT_NOT_ELIGIBLE or PERIOD_LOCKED.                               | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                      | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                   | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE, COMPENSATION_DATE_PASSED, EMPLOYMENT_NOT_ELIGIBLE or PERIOD_LOCKED.                                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/compensation/{id}/reject` — Reject or withdraw a compensation version
 
@@ -16570,7 +16599,7 @@ Gated by `hr_payroll.deduction_types.create`. The tenant writes the legal ground
 - **operationId**: `hrPayrollDeductionTypePublish`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A run line may use the version from then on. Refused for the person who drafted it, also under another login, and while another version of the code is in force. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). A run line may use the version from then on. Refused for the person who drafted it, also under another login, and while another version of the code is in force. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16582,22 +16611,22 @@ Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled fact
 
 **Responses**
 
-| Status | Description                                                                                                                                  | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The published version.                                                                                                                       | object                                 |
-| 400    | Validation error.                                                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, DEDUCTION_TYPE_INVALID_STATE or DEDUCTION_TYPE_ALREADY_PUBLISHED.                                                      | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                               | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The published version.                                                                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, DEDUCTION_TYPE_INVALID_STATE or DEDUCTION_TYPE_ALREADY_PUBLISHED.                                                                        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                 | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/deduction-types/{id}/retire` — Withdraw a deduction type
 
 - **operationId**: `hrPayrollDeductionTypeRetire`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A draft or a published version, for good. No new line can use it, and a run with such a line cannot be approved any more; an approved run is not touched. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). A draft or a published version, for good. No new line can use it, and a run with such a line cannot be approved any more; an approved run is not touched. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16609,15 +16638,394 @@ Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled fact
 
 **Responses**
 
+| Status | Description                                                                                                                       | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The withdrawn version.                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or DEDUCTION_TYPE_INVALID_STATE.                                                                             | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                    | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/pay-rule-sets` — List pay rule sets
+
+- **operationId**: `hrPayrollPayRuleSetsList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.read`. A set is a code and the date that picks a version, newest first, keyset paginated (`cursor`). The terms are in its versions. No person and no amount of pay. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `cursor`           | query  | no       | string |             |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of pay rule sets.                                                              | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/pay-rule-sets` — Create a pay rule set
+
+- **operationId**: `hrPayrollPayRuleSetCreate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. Neither the code nor the selection basis ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPayRuleSetInput`](#schema-hrpayrollpayrulesetinput)
+
+**Responses**
+
 | Status | Description                                                                                                    | Schema                                 |
 | ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The withdrawn version.                                                                                         | object                                 |
+| 201    | The set.                                                                                                       | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED.  | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or DEDUCTION_TYPE_INVALID_STATE.                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PAY_RULE_SET_CODE_TAKEN or PAY_RULE_LIMIT_REACHED.                                       | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions` — List the versions of a pay rule set
+
+- **operationId**: `hrPayrollPayRuleVersionsList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.read`. Drafts and published versions, newest first, keyset paginated (`cursor`), without their parameters: read one version for those. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `cursor`           | query  | no       | string        |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of versions.                                                                   | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/pay-rule-sets/{id}/versions` — Draft a pay rule version
+
+- **operationId**: `hrPayrollPayRuleVersionCreate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.create`. The terms a tenant relies on, with a citation; the software does not judge them. They are stored only when the calculation can read them. No run can use the version until somebody else publishes it. A set has at most 500 versions. Requires an Idempotency-Key. Audited without the terms. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPayRuleDraftInput`](#schema-hrpayrollpayruledraftinput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The draft.                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}` — Read a pay rule version
+
+- **operationId**: `hrPayrollPayRuleVersionGet`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.read`. With its parameters. An edit and a publication have to name its `revision`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `versionId`        | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The version.                                                                          | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}` — Edit a draft pay rule version
+
+- **operationId**: `hrPayrollPayRuleVersionUpdate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.create`. Replaces all terms of a draft. Only the person who drafted it does that, and `revision` is the one that was read. A published version never changes: draft a new one. Requires an Idempotency-Key. Audited without the terms. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `versionId`        | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPayRuleEditInput`](#schema-hrpayrollpayruleeditinput)
+
+**Responses**
+
+| Status | Description                                                                                                                | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The edited draft.                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or EDIT_FOREIGN_DRAFT_FORBIDDEN.      | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one). | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.             | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/affected-runs` — List the finalized runs a pay rule version affects
+
+- **operationId**: `hrPayrollPayRuleVersionAffectedRuns`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor): it shows payroll runs. Of a draft: the runs that are finalized or paid now, not reversed, and whose period reaches the start of the version or lies after it. Its publication has to decide on each. A run is listed because of its period, also when its amounts would not change. `effectiveTo` does not shorten the list: when a version ends no earlier one comes back, so the periods after it are left without a rule. The last day of a period that counts depends on the `selectionBasis` of the set: `work_period`, the end of the period; `due_date`, the later of that end and the pay date; `contribution_month`, the last day of the month of that later date. Of a published version: what was decided. No person who is paid and no amount. `affectedRuns` holds at most 200; `affectedRunCount` counts all, and a draft that affects more cannot be published. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `versionId`        | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                                                     | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The affected runs or the decisions.                                                                             | object                                 |
+| 400    | Validation error.                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or MFA_ENROLMENT_REQUIRED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                             | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/publish` — Publish a pay rule version
+
+- **operationId**: `hrPayrollPayRuleVersionPublish`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Puts a draft into force. The body names the `revision` that was read and exactly one decision, with a reason, for each run that `affected-runs` lists. A run that is finalized after the publication is not covered by it. A decision is a record: it starts no reversal. Refused for the person who drafted or last edited the version, also under another login. The database compares the decisions with the runs under the lock of a finalization. Requires an Idempotency-Key. Audited without the terms and the reasons. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `versionId`        | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPayRulePublicationInput`](#schema-hrpayrollpayrulepublicationinput)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                                     | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The published version.                                                                                                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN.                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`). | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/payout-accounts` — List payout accounts, masked
+
+- **operationId**: `hrPayrollPayoutAccountList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payout_accounts.read`. Newest first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The account number is masked: at most its last four characters. Sent with `Cache-Control: private, no-store`. It needs no key, so it also answers while the payout account keys are missing. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type                                    | Description |
+| ------------------ | ------ | -------- | --------------------------------------- | ----------- |
+| `employmentId`     | query  | no       | string (uuid)                           |             |
+| `status`           | query  | no       | enum(`proposed`, `approved`, `retired`) |             |
+| `cursor`           | query  | no       | string                                  |             |
+| `X-Correlation-ID` | header | no       | string                                  |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of accounts, masked.                                                           | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/payout-accounts` — Add a payout account as a proposal
+
+- **operationId**: `hrPayrollPayoutAccountAdd`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payout_accounts.update`. Nobody is paid to the account until somebody else approves it. The answer is `202` and always the same: it does not say whether the account was new, already on the employment, or used by another employment. The audit trail does. Only status and body are the same: the time to answer is not made equal, and whoever may read the list sees whether a row appeared. An open proposal of the employment is retired when it is for another account or has another bank or holder, also when the account sent is the one in force. An account that is in force is not added again, also not with another bank or holder: retire it first to correct one. Refused for your own employment. Requires an Idempotency-Key. Audited without the number. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPayoutAccountInput`](#schema-hrpayrollpayoutaccountinput)
+
+**Responses**
+
+| Status | Description                                                                                                         | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 202    | The request was taken. Never an id.                                                                                 | object                                 |
+| 400    | VALIDATION_ERROR or IDEMPOTENCY_REQUIRED. No message repeats a value.                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAYOUT_ACCOUNT_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | EMPLOYMENT_NOT_FOUND.                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or EMPLOYMENT_NOT_ELIGIBLE (the employment is deleted).                                        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.      | [`ApiError`](#standard-error-envelope) |
+| 503    | PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.       | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/payout-accounts/{id}/approve` — Approve a payout account
+
+- **operationId**: `hrPayrollPayoutAccountApprove`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, so an approval does not prove that the number is the one on the paper form. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                     | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_PAYOUT_ACCOUNT_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PAYOUT_ACCOUNT_INVALID_STATE or EMPLOYMENT_NOT_ELIGIBLE.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                  | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/payout-accounts/{id}/retire` — Retire a payout account
+
+- **operationId**: `hrPayrollPayoutAccountRetire`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payout_accounts.update`. Retires the account in force, or withdraws a proposal, for good. The row stays. One person can do it: it sends no money anywhere, but the employment may then have no account in force. Refused for the person it pays. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPayoutAccountReasonInput`](#schema-hrpayrollpayoutaccountreasoninput)
+
+**Responses**
+
+| Status | Description                                                                                                         | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAYOUT_ACCOUNT_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or PAYOUT_ACCOUNT_INVALID_STATE.                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.      | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/payout-accounts/{id}/reveal` — Reveal one account number
+
+- **operationId**: `hrPayrollPayoutAccountReveal`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payout_accounts.reveal` (high-risk, implied by no other permission, needs an enrolled second factor). The only operation that returns an account number. It needs a recent step-up (403 `STEP_UP_REQUIRED`), checked before anything is looked up or decrypted. One login can reveal 10 numbers in 60 minutes; after that the answer is 429 with `Retry-After`. Each reveal writes one audit row at warning severity with who, which account and the reason, never the number; if it cannot be written, nothing is returned. A stored number that cannot be opened answers 500 `DECRYPTION_FAILED` and is audited. Sent with `Cache-Control: no-store`. An Idempotency-Key is ignored: nothing of the answer is stored. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Request body** (required): [`HrPayrollPayoutAccountReasonInput`](#schema-hrpayrollpayoutaccountreasoninput)
+
+**Responses**
+
+| Status | Description                                                                                                                       | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The account number in clear. Do not store it.                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                    | [`ApiError`](#standard-error-envelope) |
+| 500    | DECRYPTION_FAILED. The same answer for every reason.                                                                              | [`ApiError`](#standard-error-envelope) |
+| 503    | PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.                     | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/payout-accounts/rekey` — Move stored payout accounts to the active keys
+
+- **operationId**: `hrPayrollPayoutAccountRekey`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payout_accounts.update`. Moves the next batch of at most 200 accounts of this tenant, retired ones included, to the first key of `HR_PAYOUT_ENCRYPTION_KEYS` and `HR_PAYOUT_HASH_KEYS`. Send `next` as `after` until it is `null`. An old key may be removed only when `remaining` is 0 in every tenant and no retained backup needs it. A suspended tenant and one with the module disabled are refused, so their rows need the old key until they are active again and moved. Never reuse a key id for another key. `duplicate` counts rows left as they are because another live row of the employment has the same account: retire one of the two and call again. The answer and the audit row carry counts only. No Idempotency-Key: a second call finds the rows already moved. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Request body** (optional): [`HrPayrollPayoutAccountRekeyInput`](#schema-hrpayrollpayoutaccountrekeyinput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | What this call did.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| 503    | PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.  | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/periods` — List payroll periods
 
@@ -16668,6 +17076,33 @@ Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is 
 | 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
 | 409    | IDEMPOTENCY_CONFLICT or PERIOD_CONFLICT.                                                                       | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/periods/{id}/lock` — Lock a payroll period
+
+- **operationId**: `hrPayrollPeriodLock`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.periods.lock` (high-risk). Closes the period for good; there is no unlock. Only an open period that has ended in the time zone of the tenant, when every earlier period is locked or voided and every run in it is paid, reversed or cancelled, or is a finalized reversal. In strict mode refused for a person who prepared, approved, finalized or paid a run of the period. A person with an enrolled factor needs a recent step-up (403 `STEP_UP_REQUIRED`); enrolment itself is not required. Requires an Idempotency-Key. Audited as critical. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                                      | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The locked period.                                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, STEP_UP_REQUIRED or PERIOD_LOCK_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PERIOD_INVALID_STATE, PERIOD_NOT_ENDED, EARLIER_PERIOD_OPEN or PERIOD_HAS_OPEN_RUNS.                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                   | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/periods/{id}/void` — Void a mistyped payroll period
 
@@ -16722,6 +17157,34 @@ Gated by `hr_payroll.runs.read`. Newest first, keyset paginated (`cursor`), opti
 | 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
 | 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/hr-payroll/runs` — Create a draft payroll run
+
+- **operationId**: `hrPayrollRunCreate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.create`. An empty draft in an open period, of kind `regular` or `off_cycle`; nothing calculates it yet. `warnings` holds `OTHER_RUN_IN_PERIOD` when another run of the period could pay the same people and one of the two is `off_cycle`: the database refuses that between regular runs only. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollRunInput`](#schema-hrpayrollruninput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The masked receipt.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
+| 404    | PERIOD_NOT_FOUND.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or PERIOD_NOT_OPEN.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/hr-payroll/runs/{id}` — Read one payroll run
 
 - **operationId**: `hrPayrollRunGet`
@@ -16745,6 +17208,118 @@ Gated by `hr_payroll.runs.read`. State, counts and totals; no person. Recorded a
 | 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
 | 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/runs/{id}/approve` — Approve a calculated payroll run
+
+- **operationId**: `hrPayrollRunApprove`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.approve` (high-risk). Approves the calculation named by `calculationRevision`. In both segregation modes refused for whoever calculated the run or wrote or removed one of its lines, for a person it pays, and on a reversal for whoever asked for it or paid the original, also under another login of the same person. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited with the digest of what was approved, without an amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollRunStepInput`](#schema-hrpayrollrunstepinput)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                        | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                                                                                                                | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN, RUN_PREPARER_FORBIDDEN, REVERSAL_REQUESTER_FORBIDDEN or ORIGINAL_PAYER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION, DEDUCTION_TYPE_WITHDRAWN or RUN_DEDUCTIONS_NOT_ALLOWED.                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/runs/{id}/cancel` — Cancel a payroll run
+
+- **operationId**: `hrPayrollRunCancel`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.cancel` (high-risk). A draft, calculated or approved run, for good; a finalized one is reversed instead. A person the run pays may cancel it, unless it is a reversal: canceling a reversal is refused for a person the original run pays (403 `OWN_PAY_FORBIDDEN`) and for the person who paid it (403 `ORIGINAL_PAYER_FORBIDDEN`), who may still finalize it. Canceling a reversal is audited as critical. Requires an Idempotency-Key and a `reasonCode`. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollRunCancelInput`](#schema-hrpayrollruncancelinput)
+
+**Responses**
+
+| Status | Description                                                                                                                          | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAY_FORBIDDEN or ORIGINAL_PAYER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or RUN_INVALID_STATE.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                       | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/runs/{id}/events` — List the steps of a payroll run
+
+- **operationId**: `hrPayrollRunEventsList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.read`. Who took which step, when, for which calculation and in which segregation mode, in the order they were taken, keyset paginated (`cursor`). No amount and no employee who is paid. Recorded as a sensitive read of the run. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `cursor`           | query  | no       | string        |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of events.                                                                     | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/runs/{id}/finalize` — Finalize an approved payroll run or reversal
+
+- **operationId**: `hrPayrollRunFinalize`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.finalise` (high-risk). Names the `calculationRevision` that was read. Finalizing a reversal also turns the run it undoes into `reversed`; the person who asked for the reversal may do it. Refused for a person the run pays and, when the run is `strict`, for whoever prepared it. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited, and the reversed run has a `critical` row of its own. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollRunStepInput`](#schema-hrpayrollrunstepinput)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN or RUN_PREPARER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE or RUN_CHANGED_AFTER_CALCULATION.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/runs/{id}/lines` — List the lines of a payroll run
 
@@ -16770,6 +17345,64 @@ Gated by `hr_payroll.run_lines.read`, its own permission: following a run does n
 | 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
 | 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/runs/{id}/pay` — Record that a payroll run was paid
+
+- **operationId**: `hrPayrollRunPay`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and moves no money. Names the `calculationRevision` that was read. In both modes refused for whoever approved the run and for a person it pays; when the run is `strict` also for whoever prepared or finalized it. Also refused for whoever canceled a reversal of the run (403 `REVERSAL_CANCELER_FORBIDDEN`). Refused with 409 while a reversal of the run is open, and for a reversal, which is not paid. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollRunStepInput`](#schema-hrpayrollrunstepinput)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                                              | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                                                                                                                                      | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN, RUN_PREPARER_FORBIDDEN, RUN_APPROVER_FORBIDDEN, RUN_FINALIZER_FORBIDDEN or REVERSAL_CANCELER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION or RUN_REVERSAL_OPEN.                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/runs/{id}/reversal` — Request the reversal of a payroll run
+
+- **operationId**: `hrPayrollRunReversalRequest`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.reverse` (high-risk). Creates an empty draft of kind `reversal` for a finalized or paid run, in the open period `periodId`: the period of the original or a later one. Without an open period the request is refused; create the next period first. Somebody else calculates it and somebody else approves it; the original is `reversed` when it is finalized. Nothing calculates it yet. Refused for whoever paid the original and for a person it pays. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key and a `reasonCode`, which is kept in the audit row only. Audited as critical. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollRunReversalInput`](#schema-hrpayrollrunreversalinput)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                  | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The masked receipt of the reversal.                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN or ORIGINAL_PAYER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND or PERIOD_NOT_FOUND.                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVERSAL_OPEN, PERIOD_NOT_OPEN or PERIOD_BEFORE_ORIGINAL.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                               | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/sod-policy` — Read the segregation-of-duties mode
 
@@ -17721,6 +18354,8 @@ A top-level browser navigation that carries the signed-in session; it is authori
 
 It does NOT exchange the code: that is provider I/O and must not run inside this transaction. It leaves a durable hand-off (a `pending` connection holding the authorisation code as ciphertext) for the connector's job. Neither the code nor the state is echoed in the response, the audit row or any log. A provider-side denial answers `403 AUTHORIZATION_DENIED`.
 
+A browser page load (`Sec-Fetch-Mode: navigate` with `Sec-Fetch-Dest: document`) gets `303` to `/admin/channel-accounts?connect=` with `pending`, `denied`, `invalid` or `unavailable` instead of any of the JSON answers. Nothing else is in the address. Every other caller gets JSON.
+
 **Parameters**
 
 | Name    | In    | Required | Type   | Description |
@@ -17731,13 +18366,14 @@ It does NOT exchange the code: that is provider I/O and must not run inside this
 
 **Responses**
 
-| Status | Description                                                | Schema                                 |
-| ------ | ---------------------------------------------------------- | -------------------------------------- |
-| 200    | The hand-off was recorded.                                 | object                                 |
-| 400    | `STATE_INVALID`.                                           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The hand-off was recorded.                                                                                                                                 | object                                 |
+| 303    | A browser page load: redirect to the channel accounts screen with one result code. Sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |                                        |
+| 400    | `STATE_INVALID`.                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/channel-accounts/connections/oauth/start` — Begin an OAuth 2.0 authorisation for a provider.
 
@@ -17763,6 +18399,60 @@ Creates a single-use `state` (256 random bits, stored only as a SHA-256, bound t
 | 422    | `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `AUTH_MODE_INVALID`, `PROVIDER_ADAPTER_UNAVAILABLE`, `SCOPES_NOT_PERMITTED` or `SCOPE_UNRESOLVED`. A `businessScope` the caller does not hold (or an omitted one, for a scope-confined caller) is `403 ACCESS_DENIED`. | [`ApiError`](#standard-error-envelope) |
 | 429    | `TOO_MANY_PENDING`.                                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/channel-accounts/provider-apps/{provider}` — Store or replace the tenant's own provider app (WRITE-ONLY).
+
+- **operationId**: `writeChannelProviderApp`
+- **Security**: bearerAuth + tenantHeader
+
+Stores the public app id and, as envelope-encrypted ciphertext in the channel secret vault (purpose `provider_app_secret`), the app secret of the tenant's own app for Instagram, Facebook or TikTok (Issue #2358, ADR-0205). YouTube uses the app of the deployment and has no entry here. There is no GET: the secret is read by the token jobs only, and neither the response, the audit row, the stored idempotency response nor any log carries it. Storing an app switches no provider on, and no connector uses it yet.
+
+HIGH-RISK: `channel_accounts.provider_apps.configure` declares `requiresMfaEnrolment` (`403 MFA_ENROLMENT_REQUIRED` without a factor); a person with a factor must also present a fresh step-up (`403 STEP_UP_REQUIRED`); the app is tenant-wide, so the permission must come from a tenant-wide grant and the caller must not be confined to business scopes (`403 ACCESS_DENIED`); `Idempotency-Key` is required; the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Stored.                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                     | [`ApiError`](#standard-error-envelope) |
+
+### `DELETE /api/v1/channel-accounts/provider-apps/{provider}` — Remove the tenant's own provider app and erase its secret.
+
+- **operationId**: `removeChannelProviderApp`
+- **Security**: bearerAuth + tenantHeader
+
+Deletes the app of this provider and hard-deletes the ciphertext of its secret. It needs no key ring. Guarded like the write: `channel_accounts.provider_apps.configure` with MFA enrolment, a tenant-wide caller, a conditional step-up, `Idempotency-Key` and a `warning` audit row. `404` when the tenant has no app for the provider. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential. It also works while channel accounts are switched off for the deployment.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Removed.                                                                                                       | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/channel-accounts/providers` — The provider capability matrix v1, as the code enforces it.
 
@@ -18204,16 +18894,16 @@ Requires `omnichannel_inbox.conversations.read`. A scope-confined caller (any ac
 
 **Parameters**
 
-| Name               | In     | Required | Type                                          | Description                              |
-| ------------------ | ------ | -------- | --------------------------------------------- | ---------------------------------------- |
-| `X-Correlation-ID` | header | no       | string                                        |                                          |
-| `status`           | query  | no       | enum(`open`, `pending`, `resolved`, `closed`) |                                          |
-| `assignee`         | query  | no       | string                                        | `me`, `unassigned`, or a tenant user id. |
-| `slaState`         | query  | no       | enum(`breached`)                              |                                          |
-| `tagId`            | query  | no       | string (uuid)                                 |                                          |
-| `sourceKind`       | query  | no       | enum(`telegram`, `website`)                   |                                          |
-| `limit`            | query  | no       | integer                                       |                                          |
-| `cursor`           | query  | no       | string                                        |                                          |
+| Name               | In     | Required | Type                                          | Description                                                                              |
+| ------------------ | ------ | -------- | --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string                                        |                                                                                          |
+| `status`           | query  | no       | enum(`open`, `pending`, `resolved`, `closed`) |                                                                                          |
+| `assignee`         | query  | no       | string                                        | `me`, `unassigned`, or a tenant user id.                                                 |
+| `slaState`         | query  | no       | enum(`breached`)                              |                                                                                          |
+| `tagId`            | query  | no       | string (uuid)                                 |                                                                                          |
+| `sourceKind`       | query  | no       | string                                        | `telegram`, `website` or the key of a source a module of this build declares (ADR-0206). |
+| `limit`            | query  | no       | integer                                       |                                                                                          |
+| `cursor`           | query  | no       | string                                        |                                                                                          |
 
 **Responses**
 
@@ -22356,16 +23046,16 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CreateChannelAccountRequest
 
-| Field             | Type                                                   | Required | Nullable | Description                                                                |
-| ----------------- | ------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------------------- |
-| `provider`        | string                                                 | yes      | no       |                                                                            |
-| `accountKind`     | string                                                 | yes      | no       |                                                                            |
-| `authMode`        | [`ChannelAuthMode`](#schema-channelauthmode)           | yes      | no       |                                                                            |
-| `externalId`      | string                                                 | yes      | no       |                                                                            |
-| `displayName`     | string                                                 | yes      | no       |                                                                            |
-| `businessScope`   | [`ChannelBusinessScope`](#schema-channelbusinessscope) | no       | no       |                                                                            |
-| `connectionId`    | string (uuid)                                          | no       | no       | Required for `oauth2` accounts, refused for the other modes.               |
-| `parentAccountId` | string (uuid)                                          | no       | no       | Required for a child kind (a phone number's WABA, a sender's ESP account). |
+| Field             | Type                                                   | Required | Nullable | Description                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provider`        | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `accountKind`     | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `authMode`        | [`ChannelAuthMode`](#schema-channelauthmode)           | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `externalId`      | string                                                 | no       | no       | Required, except for an `oauth2` registration whose `connectionId` holds a grant that names a subject: left out, the subject is used. Sent, it must match. Leave it out entirely; `null` is refused. Left out on a connection without a subject: `400 VALIDATION_ERROR`. |
+| `displayName`     | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `businessScope`   | [`ChannelBusinessScope`](#schema-channelbusinessscope) | no       | no       |                                                                                                                                                                                                                                                                          |
+| `connectionId`    | string (uuid)                                          | no       | no       | Required for `oauth2` accounts, refused for the other modes.                                                                                                                                                                                                             |
+| `parentAccountId` | string (uuid)                                          | no       | no       | Required for a child kind (a phone number's WABA, a sender's ESP account).                                                                                                                                                                                               |
 
 **Example**
 
@@ -24457,6 +25147,242 @@ _No properties declared._
 }
 ```
 
+### Schema: HrPayrollPayoutAccountInput
+
+| Field           | Type                   | Required | Nullable | Description                                                                                                                                        |
+| --------------- | ---------------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `employmentId`  | string (uuid)          | yes      | no       |                                                                                                                                                    |
+| `payoutScheme`  | enum(`bank`, `wallet`) | yes      | no       |                                                                                                                                                    |
+| `bankCode`      | string                 | yes      | no       | The code of the bank, or of the wallet, never an account number. More than four digits are refused, except in a BIC of eight or eleven characters. |
+| `holderName`    | string                 | yes      | no       | The name on the account, on one line, starting with a letter and without digits.                                                                   |
+| `accountNumber` | string                 | yes      | no       | 5 to 34 letters and digits; spaces and hyphens are ignored. A JSON number is refused. Stored encrypted and never returned by this operation.       |
+
+**Example**
+
+```json
+{
+  "employmentId": "00000000-0000-0000-0000-000000000000",
+  "payoutScheme": "bank",
+  "bankCode": "string",
+  "holderName": "string",
+  "accountNumber": "string"
+}
+```
+
+### Schema: HrPayrollPayoutAccountReasonInput
+
+| Field        | Type   | Required | Nullable | Description              |
+| ------------ | ------ | -------- | -------- | ------------------------ |
+| `reasonCode` | string | yes      | no       | A code, never free text. |
+
+**Example**
+
+```json
+{
+  "reasonCode": "string"
+}
+```
+
+### Schema: HrPayrollPayoutAccountRekeyInput
+
+| Field   | Type    | Required | Nullable | Description                                                    |
+| ------- | ------- | -------- | -------- | -------------------------------------------------------------- |
+| `after` | unknown | no       | no       | The `next` of the previous answer; absent for the first batch. |
+
+**Example**
+
+```json
+{
+  "after": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+### Schema: HrPayrollPayRuleDraftInput
+
+- **`calculationKind`**
+  - Type: enum(`fixed`, `percent`, `progressive_bracket`, `lookup`)
+  - Required: yes
+  - Nullable: no
+- **`parameters`**
+  - Type: object
+  - Required: yes
+  - Nullable: no
+  - Description: The numbers of the kind, as decimal strings; a JSON number is refused. `fixed`: `amount`. `percent`: `rate` with optional `baseFloor`, `baseCap`, `resultFloor` and `resultCap`. `progressive_bracket`: `tiers` of `upTo` and `rate`. `lookup`: `rows` of `category`, `upTo` and `rate`. An unknown key is refused.
+- **`baseRounding`**
+  - Type: [`HrPayrollPayRuleRounding`](#schema-hrpayrollpayrulerounding) \\\| null
+  - Required: no
+  - Nullable: no
+- **`resultRounding`**
+  - Type: [`HrPayrollPayRuleRounding`](#schema-hrpayrollpayrulerounding)
+  - Required: yes
+  - Nullable: no
+- **`effectiveFrom`**
+  - Type: string (date)
+  - Required: yes
+  - Nullable: no
+  - Description: The first day the version is in force.
+- **`effectiveTo`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: EXCLUSIVE: the first day it is no longer in force. Null: no end. No earlier version comes back after it.
+- **`transitionNote`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: What changed, on one line. Never a person.
+- **`citation`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: The provision or agreement the tenant relies on, on one line. Never a person.
+
+**Example**
+
+```json
+{
+  "calculationKind": "fixed",
+  "parameters": "(operation-specific payload)",
+  "baseRounding": {
+    "mode": "half_up",
+    "unit": "string"
+  },
+  "resultRounding": {
+    "mode": "half_up",
+    "unit": "string"
+  },
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2026-01-01",
+  "transitionNote": "string",
+  "citation": "string"
+}
+```
+
+### Schema: HrPayrollPayRuleEditInput
+
+Replaces all terms: an optional field that is left out becomes null.
+
+- **`revision`**
+  - Type: integer
+  - Required: yes
+  - Nullable: no
+  - Description: The revision that was read.
+- **`calculationKind`**
+  - Type: enum(`fixed`, `percent`, `progressive_bracket`, `lookup`)
+  - Required: yes
+  - Nullable: no
+- **`parameters`**
+  - Type: object
+  - Required: yes
+  - Nullable: no
+  - Description: The numbers of the kind, as decimal strings; a JSON number is refused. `fixed`: `amount`. `percent`: `rate` with optional `baseFloor`, `baseCap`, `resultFloor` and `resultCap`. `progressive_bracket`: `tiers` of `upTo` and `rate`. `lookup`: `rows` of `category`, `upTo` and `rate`. An unknown key is refused.
+- **`baseRounding`**
+  - Type: [`HrPayrollPayRuleRounding`](#schema-hrpayrollpayrulerounding) \\\| null
+  - Required: no
+  - Nullable: no
+- **`resultRounding`**
+  - Type: [`HrPayrollPayRuleRounding`](#schema-hrpayrollpayrulerounding)
+  - Required: yes
+  - Nullable: no
+- **`effectiveFrom`**
+  - Type: string (date)
+  - Required: yes
+  - Nullable: no
+  - Description: The first day the version is in force.
+- **`effectiveTo`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: EXCLUSIVE: the first day it is no longer in force. Null: no end. No earlier version comes back after it.
+- **`transitionNote`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: What changed, on one line. Never a person.
+- **`citation`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: The provision or agreement the tenant relies on, on one line. Never a person.
+
+**Example**
+
+```json
+{
+  "revision": 1,
+  "calculationKind": "fixed",
+  "parameters": "(operation-specific payload)",
+  "baseRounding": {
+    "mode": "half_up",
+    "unit": "string"
+  },
+  "resultRounding": {
+    "mode": "half_up",
+    "unit": "string"
+  },
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2026-01-01",
+  "transitionNote": "string",
+  "citation": "string"
+}
+```
+
+### Schema: HrPayrollPayRulePublicationInput
+
+| Field       | Type            | Required | Nullable | Description                                                  |
+| ----------- | --------------- | -------- | -------- | ------------------------------------------------------------ |
+| `revision`  | integer         | yes      | no       | The revision that was read.                                  |
+| `decisions` | array of object | yes      | no       | Exactly one per affected run. Empty when no run is affected. |
+
+**Example**
+
+```json
+{
+  "revision": 1,
+  "decisions": [
+    {
+      "runId": "00000000-0000-0000-0000-000000000000",
+      "decision": "no_correction",
+      "reason": "string"
+    }
+  ]
+}
+```
+
+### Schema: HrPayrollPayRuleRounding
+
+To a multiple of `unit`.
+
+| Field  | Type                                       | Required | Nullable | Description                  |
+| ------ | ------------------------------------------ | -------- | -------- | ---------------------------- |
+| `mode` | enum(`half_up`, `half_even`, `down`, `up`) | yes      | no       |                              |
+| `unit` | string                                     | yes      | no       | A decimal string above zero. |
+
+**Example**
+
+```json
+{
+  "mode": "half_up",
+  "unit": "string"
+}
+```
+
+### Schema: HrPayrollPayRuleSetInput
+
+| Field            | Type                                                  | Required | Nullable | Description                                        |
+| ---------------- | ----------------------------------------------------- | -------- | -------- | -------------------------------------------------- |
+| `code`           | string                                                | yes      | no       | A code, not free text.                             |
+| `selectionBasis` | enum(`due_date`, `work_period`, `contribution_month`) | yes      | no       | The date of a run that picks the version in force. |
+
+**Example**
+
+```json
+{
+  "code": "string",
+  "selectionBasis": "due_date"
+}
+```
+
 ### Schema: HrPayrollPeriodInput
 
 | Field       | Type          | Required | Nullable | Description                             |
@@ -24488,6 +25414,68 @@ _No properties declared._
 ```json
 {
   "reasonCode": "string"
+}
+```
+
+### Schema: HrPayrollRunCancelInput
+
+| Field        | Type   | Required | Nullable | Description            |
+| ------------ | ------ | -------- | -------- | ---------------------- |
+| `reasonCode` | string | yes      | no       | A code, not free text. |
+
+**Example**
+
+```json
+{
+  "reasonCode": "string"
+}
+```
+
+### Schema: HrPayrollRunInput
+
+| Field          | Type                         | Required | Nullable | Description |
+| -------------- | ---------------------------- | -------- | -------- | ----------- |
+| `periodId`     | string (uuid)                | yes      | no       |             |
+| `kind`         | enum(`regular`, `off_cycle`) | yes      | no       |             |
+| `currencyCode` | string                       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "periodId": "00000000-0000-0000-0000-000000000000",
+  "kind": "regular",
+  "currencyCode": "string"
+}
+```
+
+### Schema: HrPayrollRunReversalInput
+
+| Field        | Type          | Required | Nullable | Description                                  |
+| ------------ | ------------- | -------- | -------- | -------------------------------------------- |
+| `periodId`   | string (uuid) | yes      | no       | The open period that will hold the reversal. |
+| `reasonCode` | string        | yes      | no       | A code, not free text.                       |
+
+**Example**
+
+```json
+{
+  "periodId": "00000000-0000-0000-0000-000000000000",
+  "reasonCode": "string"
+}
+```
+
+### Schema: HrPayrollRunStepInput
+
+| Field                 | Type    | Required | Nullable | Description                                                 |
+| --------------------- | ------- | -------- | -------- | ----------------------------------------------------------- |
+| `calculationRevision` | integer | yes      | no       | The `calculationRevision` of the run as the caller read it. |
+
+**Example**
+
+```json
+{
+  "calculationRevision": 1
 }
 ```
 
@@ -25269,7 +26257,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
 | Field                  | Type                                          | Required | Nullable | Description |
 | ---------------------- | --------------------------------------------- | -------- | -------- | ----------- |
 | `id`                   | string (uuid)                                 | no       | no       |             |
-| `sourceKind`           | enum(`telegram`, `website`)                   | no       | no       |             |
+| `sourceKind`           | string                                        | no       | no       |             |
 | `sourceRef`            | string (uuid)                                 | no       | no       |             |
 | `channelAccountId`     | string (uuid)                                 | no       | yes      |             |
 | `businessScope`        | object                                        | no       | yes      |             |
@@ -25291,7 +26279,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
 ```json
 {
   "id": "00000000-0000-0000-0000-000000000000",
-  "sourceKind": "telegram",
+  "sourceKind": "string",
   "sourceRef": "00000000-0000-0000-0000-000000000000",
   "channelAccountId": "00000000-0000-0000-0000-000000000000",
   "businessScope": {
@@ -25334,7 +26322,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
   "success": true,
   "data": {
     "id": "00000000-0000-0000-0000-000000000000",
-    "sourceKind": "telegram",
+    "sourceKind": "string",
     "sourceRef": "00000000-0000-0000-0000-000000000000",
     "channelAccountId": "00000000-0000-0000-0000-000000000000",
     "businessScope": {
@@ -25391,7 +26379,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
     "items": [
       {
         "id": "00000000-0000-0000-0000-000000000000",
-        "sourceKind": "telegram",
+        "sourceKind": "string",
         "sourceRef": "00000000-0000-0000-0000-000000000000",
         "channelAccountId": "00000000-0000-0000-0000-000000000000",
         "businessScope": {
@@ -25441,7 +26429,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
     "outcome": "assigned",
     "conversation": {
       "id": "00000000-0000-0000-0000-000000000000",
-      "sourceKind": "telegram",
+      "sourceKind": "string",
       "sourceRef": "00000000-0000-0000-0000-000000000000",
       "channelAccountId": "00000000-0000-0000-0000-000000000000",
       "businessScope": {
@@ -28225,10 +29213,10 @@ consumer/subscriber contract in this file).
 - `awcms.email.message.sent` — The email dispatcher (`bun run email:dispatch`) delivered a message through the configured provider. Documented contract only; producer is the structured JSON logger (`email/application/email-dispatch.ts`'s `email.dispatch.sent` log line). Issue #1160 (additive): a row of a tenant sender's lane carries `senderAccountId`; "sent" means accepted (queued) by the provider, never delivered.
 - `awcms.email.message.suppressed` — The email dispatcher found a claimed message's recipient newly present on `awcms_email_suppression_list` (added after enqueue, before dispatch) and skipped the provider call entirely. Documented contract only; producer is the structured JSON logger (`email/application/email-dispatch.ts`'s `email.dispatch.suppressed` log line).
 - `awcms.hr.commission.voided` — A commission accrual was voided (ADR-0132, Issue #1109), in the transaction that voided it: a pending or approved accrual, by the HTTP void route or by `CommissionAccrualPort.void` when the sale it came from was voided, refunded or cancelled. Producer: `hr-commission/application/hr-commission- accrual-ledger.ts`'s `transitionAccrual`. Payload: `accrualId`, `employmentId`, `sourceType`, `ruleKey`, `ruleVersion`, `fromStatus` (`pending` or `approved`), `reasonCode` (a code or null). Never an amount, a source reference, a payment reference or a name. A replayed void publishes nothing.
-- `awcms.inbox_source.consent.changed` — Whether the contact may be answered changed. Payload `InboxSourceConsentChanged`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
-- `awcms.inbox_source.contact.erased` — The source module erased the contact. Payload `InboxSourceContactErased`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
-- `awcms.inbox_source.interaction.received` — A person wrote on a channel that a module of the app owns. Payload `InboxSourceInteractionReceived`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
-- `awcms.inbox_source.reply.recorded` — A staff member answered that conversation through the source module's own route. Payload `InboxSourceReplyRecorded`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
+- `awcms.inbox_source.consent.changed` — Whether the contact may be answered changed. Payload `InboxSourceConsentChanged`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
+- `awcms.inbox_source.contact.erased` — The source module erased the contact. Payload `InboxSourceContactErased`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
+- `awcms.inbox_source.interaction.received` — A person wrote on a channel that a module of the app owns. Payload `InboxSourceInteractionReceived`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
+- `awcms.inbox_source.reply.recorded` — A staff member answered that conversation through the source module's own route. Payload `InboxSourceReplyRecorded`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
 - `awcms.inventory.movement.posted` — A stock movement was posted to the append-only inventory ledger and its balance updated, in ONE transaction (ADR-0126, Issue #887). Producer: `inventory/application/inventory-ledger.ts`'s posting core, shared by `postMovement`, `postAdjustment`, `reverseAdjustment` and `postTransfer` (a transfer publishes one event per leg). Published in the same commit as the movement, so a rolled-back posting publishes nothing; a REPLAY of an already-posted source identity publishes nothing either. Ordered per balance (`order_key` = location + item). The payload carries opaque item and source references and decimal-string quantities only — `movementId`, `locationId`, `itemType`, `itemRef`, `unitCode`, `movementType`, `operation`, `quantityDelta`, `balanceAfter`, `sourceType`, `sourceId`, `sourceLine`, `transferId`, `reversesMovementId`. Never the free-text note and never anything identifying a person.
 - `awcms.inventory.stock.low` — A stock balance crossed to or below its low-stock threshold (ADR-0126, Issue #887) — by a movement or by a threshold change. Producer: `inventory/application/inventory-ledger.ts`'s `recordLowStockTransition`. Published ONCE per downward crossing, not on every movement while the balance stays low, and never for the recovery (that is recorded in the signals table the reporting projection reads). Payload: `locationId`, `itemType`, `itemRef`, `onHand`, `threshold`, `movementId` (null when a threshold change caused it).
 - `awcms.omnichannel_inbox.conversation.contact_replied` — A verified INBOUND from a contact was applied to a conversation of the omnichannel inbox projection (ADR-0187 section 2, Issue #1485 O2). Producer (since slice S2): the inbox projector CONSUMER (`omnichannel_inbox.conversation_projector`), right after it applies a verified Telegram inbound; never on a rebuild, a sweep or a replayed delivery, never for a membership update, a consent change, a website submission (it names no channel account) or withdrawal, a staff response, an outbound echo or a notice. Payload `OmnichannelInboxContactReplied`: ids only, never a body, a name, a Telegram id or a contact value. The aggregate is the conversation, so one conversation's events keep their order. Consumer: `crm_follow_up` (`crm_follow_up.contact_signals`), which resolves the contact to the leads actively linked to it and stops their staff cadence; the inbox itself learns no lead (it is a System module, ADR-0013). Where no consumer is active the event costs one outbox row.

@@ -30,17 +30,17 @@
  *
  * Stop signals (a stop must keep winning), rules and revisions.
  *
- * ## Known residual
+ * ## A restricted person is skipped (Issue #2463, ADR-0203)
  *
- * The `(rule, source event)` uniqueness lives on the task row. Once a closed
- * task is gone, a redelivery of the SAME lead event older than the window could
- * create a task again. Domain events are not redelivered after a year in
- * practice, and a stopped lead still gets none (the stop signal stays).
- *
- * Runs regardless of the follow-up switches: a deployment that switched the
- * module off still holds rows from when it was on.
+ * A task is about a lead, and a lead may be linked to a person (ADR-0188). While
+ * that person's request to restrict is `requested` or `applied`, the task stays
+ * with its actions and notifications, also when its lead and the linked one were
+ * merged, in either direction. `crm_leads` answers which leads those are, in
+ * this transaction and before the LIMIT; when it cannot, nothing of that tenant
+ * is removed. A lead without a link names no person.
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import type { CrmLeadRestrictionHoldPort } from "../../_shared/ports/crm-lead-restriction-hold-port";
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
@@ -71,6 +71,7 @@ export async function purgeCrmFollowUp(
   sql: Bun.SQL,
   tenantId: string,
   legalHoldGuard: LegalHoldGuardPort,
+  restrictionHold: CrmLeadRestrictionHoldPort,
   options: PurgeCrmFollowUpOptions = {}
 ): Promise<PurgeCrmFollowUpResult> {
   const batchLimit = Math.max(
@@ -114,6 +115,8 @@ export async function purgeCrmFollowUp(
         }
       }
 
+      const heldLeadIds = await restrictionHold.listHeldLeadIds(tx, tenantId);
+
       // Lock the candidate tasks so a concurrent write (a dispatcher settling a
       // notification of one) either lands first, and the re-check below drops
       // the task, or waits for this transaction. SKIP LOCKED: a task held by a
@@ -131,6 +134,7 @@ export async function purgeCrmFollowUp(
               AND (n.status = 'pending'
                    OR n.terminal_at IS NULL OR n.terminal_at >= ${cutoffSql})
           )
+          AND t.lead_id <> ALL(${tx.array(heldLeadIds, "uuid")})
         ORDER BY t.terminal_at ASC, t.id ASC
         LIMIT ${batchLimit}
         FOR UPDATE OF t SKIP LOCKED

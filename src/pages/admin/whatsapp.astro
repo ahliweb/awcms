@@ -249,6 +249,38 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
     "The tenant's WhatsApp queue, who may be messaged, and what modules are allowed to send. Phone numbers are masked everywhere on this page."
   )}
 >
+  <span
+    id="whatsapp-script-text"
+    data-msg-busy={t("Please wait…")}
+    data-msg-not-cancellable={t(
+      "That message is no longer waiting — it was sent, failed, or is being sent right now."
+    )}
+    data-msg-cancel-failed={t(
+      "Could not cancel that message. Please try again."
+    )}
+    data-msg-opt-out-failed={t(
+      "Could not record the opt-out. Please try again."
+    )}
+    data-msg-already-removed={t("That entry was already removed.")}
+    data-msg-remove-failed={t("Could not remove that entry. Please try again.")}
+    data-msg-check-consent={t(
+      "Check the phone number (+country code) and the source."
+    )}
+    data-msg-opted-out={t(
+      "That person opted out. Use the reinstate option with an evidence reference."
+    )}
+    data-msg-opt-in-failed={t("Could not record the opt-in. Please try again.")}
+    data-msg-already-suppressed={t(
+      "That number is already suppressed — nothing was changed. It is in the list below, masked."
+    )}
+    data-msg-check-suppression={t(
+      "Check the phone number (+country code) and the reason."
+    )}
+    data-msg-suppress-failed={t(
+      "Could not suppress that number. Please try again."
+    )}
+    hidden
+  ></span>
   {!canRead && (
     <p class="state-notice fade-in-up" id="whatsapp-denied">
       {t("You do not have permission to view WhatsApp delivery.")}
@@ -840,6 +872,10 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
   const actionError = messageBox("whatsapp-action-error");
   const noticeBox = messageBox("whatsapp-notice");
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("whatsapp-script-text")?.dataset ?? {};
+
   onAction(".js-whatsapp-cancel", async (button) => {
     const messageId = button.dataset.messageId;
     if (!messageId) return;
@@ -851,8 +887,8 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
       () => sendJson("POST", `/api/v1/whatsapp/messages/${messageId}/cancel`),
       (errorCode) =>
         errorCode === "WHATSAPP_MESSAGE_NOT_CANCELLABLE"
-          ? "That message is no longer waiting — it was sent, failed, or is being sent right now."
-          : "Could not cancel that message. Please try again."
+          ? (text.msgNotCancellable ?? "")
+          : (text.msgCancelFailed ?? "")
     );
   });
 
@@ -865,7 +901,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
       button,
       actionError,
       () => sendJson("POST", `/api/v1/whatsapp/consents/${consentId}/withdraw`),
-      () => "Could not record the opt-out. Please try again."
+      () => text.msgOptOutFailed ?? ""
     );
   });
 
@@ -882,10 +918,10 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
         sendJson("DELETE", `/api/v1/whatsapp/suppressions/${suppressionId}`),
       (errorCode) =>
         errorCode === "RESOURCE_NOT_FOUND"
-          ? "That entry was already removed."
+          ? (text.msgAlreadyRemoved ?? "")
           : errorCode === "LEGAL_HOLD_ACTIVE" && button.dataset.msgHeld
             ? button.dataset.msgHeld
-            : "Could not remove that entry. Please try again."
+            : (text.msgRemoveFailed ?? "")
     );
   });
 
@@ -894,7 +930,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
     actionError.clear();
     noticeBox.clear();
 
-    const unlock = lockElement(submit, "Please wait…");
+    const unlock = lockElement(submit, text.msgBusy ?? "…");
     const reinstate = data.get("reinstate") === "on";
     const result = await sendJsonForData("POST", "/api/v1/whatsapp/consents", {
       phone: field(data, "phone"),
@@ -914,10 +950,10 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
 
     actionError.show(
       result.errorCode === "VALIDATION_ERROR"
-        ? "Check the phone number (+country code) and the source."
+        ? (text.msgCheckConsent ?? "")
         : result.errorCode === "CONSENT_WITHDRAWN"
-          ? "That person opted out. Use the reinstate option with an evidence reference."
-          : "Could not record the opt-in. Please try again."
+          ? (text.msgOptedOut ?? "")
+          : (text.msgOptInFailed ?? "")
     );
     unlock();
   });
@@ -930,7 +966,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
     actionError.clear();
     noticeBox.clear();
 
-    const unlock = lockElement(submit, "Please wait…");
+    const unlock = lockElement(submit, text.msgBusy ?? "…");
     const result = await sendJsonForData<{ alreadySuppressed?: boolean }>(
       "POST",
       "/api/v1/whatsapp/suppressions",
@@ -941,9 +977,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
     );
 
     if (result.ok && result.data?.alreadySuppressed) {
-      noticeBox.show(
-        "That number is already suppressed — nothing was changed. It is in the list below, masked."
-      );
+      noticeBox.show(text.msgAlreadySuppressed ?? "");
       unlock();
       return;
     }
@@ -955,8 +989,8 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
 
     actionError.show(
       result.errorCode === "VALIDATION_ERROR"
-        ? "Check the phone number (+country code) and the reason."
-        : "Could not suppress that number. Please try again."
+        ? (text.msgCheckSuppression ?? "")
+        : (text.msgSuppressFailed ?? "")
     );
     unlock();
   });

@@ -569,13 +569,28 @@ This section gives the reasons. A legal hold always stops a purge.
   that is no longer needed (UU PDP Pasal 43(1)(a)) for it. The owner decided on 27 December
   2026 that such a purge stops for a restricted person, step by step (#2403). Built for
   location verdicts, the automatic erasure of accounts and profiles, and the purge of Telegram, push, WhatsApp and email rows (email matched by address when the
-  purge runs); the other purges follow (#2463).
+  purge runs), for visits and aged comments that name an account, and for form drafts,
+  accepted invitations and approved registration requests of an account, and unaccepted
+  invitations and requests without an account matched by address, for newsletter subscribers,
+  erasure notices, settled commission intake requests, and leads
+  and follow-up tasks linked to a profile, and data-subject request records of an account.
+  The other purges do not ask: their rows are not tied to a person without a new identity
+  rule (ADR-0203 section 7 point 9), or they are records of authority and of who acted, not
+  data about the person (delegated access grants, workflow instances and history, point 10).
+  The owner put both out of scope on 30 December 2026. A legal hold keeps them, for a whole
+  table; a table without a lifecycle descriptor needs a tenant-wide hold.
 - **Status:** answered; the point above is a decision of the owner. A request can be
   recorded and decided; location verdicts, the automatic erasure of accounts and
-  profiles and the purge of Telegram, push, WhatsApp and email rows stop by themselves. Everything else still has
+  profiles, the purge of Telegram, push, WhatsApp and email rows, the purge of visits
+  and aged comments that name an account, and the purge of form drafts, accepted
+  invitations and approved registration requests of an account, and of unaccepted
+  invitations and requests without an account matched by address, and of newsletter
+  subscribers, erasure notices, settled commission requests, and leads and
+  follow-up tasks linked to a profile, and data-subject request records, stop by
+  themselves. Everything else still has
   to be stopped by hand, and the API names it:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
-  (proposed, #2403). A lawful refusal also has to say its consequences: write them in the
+  (accepted, #2403). A lawful refusal also has to say its consequences: write them in the
   reason.
 
 #### ADR142-a. A person's own commission in an export

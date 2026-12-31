@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0207-a-restore-ends-sessions-links-and-short-lived-codes.md)
 
-<!-- i18n-source-hash: sha256:74dd49ed28f84b545777b84b58a4b9df2307cc4a046859902484f6be78f07397 -->
+<!-- i18n-source-hash: sha256:9d306e44fba7a63dae226de0051ab9832bfd041de7d9e55d69c77166af45d8eb -->
 
 # ADR-0207 — Pemulihan mengakhiri sesi, tautan, dan kode berumur pendek
 
@@ -54,7 +54,9 @@ pemulihan yang menyebut yang mana.
 - Sesudah pemulihan semua orang masuk lagi, undangan yang masih terbuka harus
   diterbitkan lagi, dan reset kata sandi harus diminta lagi.
 - Kata sandi, faktor MFA, atau passkey yang diganti sesudah cadangan masih yang
-  lama (pemilik memutuskan akun seperti itu mengaturnya lagi; belum dibangun).
+  lama sesudah
+  langkah ini. Replay mengambil kata sandi atau faktor MFA yang berubah
+  ([ADR-0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.id.md)).
 - Tidak diakhiri, walaupun berumur pendek (pemulihan dalam umurnya membuatnya
   bisa dipakai lagi): token pemilihan tenant (120 detik), tantangan passkey
   (paling lama 15 menit), permintaan single sign-on (10 menit), state OAuth
@@ -65,8 +67,10 @@ pemulihan yang menyebut yang mana.
 - Tidak diakhiri, tanpa kedaluwarsa: kode pemulihan MFA. Kode yang dipakai
   sesudah cadangan berlaku lagi. Runbook restore drill meninjau yang sudah
   dipakai dan mereset MFA akun itu.
-- Tidak diulang: perubahan pada kredensial mesin, rahasia klien BFF, token sumber
-  engagement, hak akses titipan, peran, cakupan bisnis, penonaktifan, dan koneksi
-  channel, serta permintaan berhenti. Runbook restore drill meninjaunya secara
+- Tidak diulang oleh langkah ini: perubahan pada rahasia klien BFF, token sumber
+  engagement, penonaktifan, dan koneksi channel, serta permintaan berhenti.
+  Kredensial mesin, hak akses titipan, hibah peran, dan cakupan bisnis yang
+  dicabut diulang oleh replay
+  ([ADR-0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md)). Runbook restore drill meninjaunya secara
   manual. Baris yang dihapus, misalnya keanggotaan grup, hanya tampak di
   peristiwa audit.

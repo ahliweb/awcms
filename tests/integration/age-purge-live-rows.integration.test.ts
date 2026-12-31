@@ -242,6 +242,37 @@ function result(key: string, days: number) {
   });
 }
 
+/** Without its triggers and parents: only the purge is under test. */
+function taxSnapshot(createdDays: number, taxDays: number): Promise<string> {
+  return seed(
+    "awcms_tax_snapshots",
+    {
+      kind: text("sale"),
+      document_type: text("order"),
+      document_id: text(unique("doc")),
+      rule_version_id: "gen_random_uuid()",
+      profile_code: text("retail"),
+      version_no: "1",
+      tax_date: `((now() AT TIME ZONE INTERVAL '0')::date - ${taxDays})`,
+      currency_code: text("USD"),
+      pricing_mode: text("exclusive"),
+      rounding_mode: text("half_up"),
+      rounding_scale: "2",
+      rounding_level: text("line"),
+      rule_definition: "'{}'::jsonb",
+      lines: "'[]'::jsonb",
+      component_totals: "'[]'::jsonb",
+      treatment_totals: "'[]'::jsonb",
+      net_total: "10",
+      tax_total: "1",
+      gross_total: "11",
+      input_hash: text("hash"),
+      created_at: ago(createdDays)
+    },
+    false
+  );
+}
+
 const suite = integrationEnabled ? describe : describe.skip;
 
 suite("the age purge spares rows that still count (#2434)", () => {
@@ -272,6 +303,48 @@ suite("the age purge spares rows that still count (#2434)", () => {
       await body();
     });
   }
+
+  workerTest(
+    "tax: a snapshot dated ahead stays, and does not stop the older ones (#1447)",
+    async () => {
+      const rows = {
+        old: await taxSnapshot(5000, 5000),
+        // The database keeps this one until its tax date is old enough.
+        datedAhead: await taxSnapshot(4900, 100),
+        // Younger than a row that has to stay: the archive waits for that row.
+        behindIt: await taxSnapshot(4800, 4800),
+        recent: await taxSnapshot(4000, 4000)
+      };
+      const { descriptorFailures } = await run();
+
+      expect(descriptorFailures).toEqual([]);
+      expect(await left("awcms_tax_snapshots", rows)).toEqual([
+        "datedAhead",
+        "behindIt",
+        "recent"
+      ]);
+      expect(archived.filter((row) => row.key === "tax.snapshots")).toEqual([
+        { key: "tax.snapshots", id: rows.old }
+      ]);
+    }
+  );
+
+  workerTest(
+    "tax: around the end of the period, no selected row is refused (#1447)",
+    async () => {
+      const rows = {
+        // The first day that goes, in a database whose time zone is UTC.
+        gone: await taxSnapshot(5000, 4020),
+        insideTheMargin: await taxSnapshot(4900, 4019)
+      };
+      const { descriptorFailures } = await run();
+
+      expect(descriptorFailures).toEqual([]);
+      expect(await left("awcms_tax_snapshots", rows)).toEqual([
+        "insideTheMargin"
+      ]);
+    }
+  );
 
   workerTest(
     "newsletter: only an unconfirmed request goes, 30 days after its last confirmation mail",
@@ -706,8 +779,24 @@ suite("the age purge spares rows that still count (#2434)", () => {
   );
 
   workerTest(
-    "subject requests: an open one stays, and nothing newer is purged without an archive",
+    "subject requests: an open one stays and holds nothing back, and only an archived row is purged",
     async () => {
+      // The purge asks about the account a record is about, so it has to exist.
+      const admin = getAdminSql();
+      const [profile] = (await admin`
+        INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+        VALUES (${TENANT}, 'person', 'Subject') RETURNING id
+      `) as { id: string }[];
+      const [identity] = (await admin`
+        INSERT INTO awcms_identities
+          (tenant_id, profile_id, login_identifier, password_hash)
+        VALUES (${TENANT}, ${profile!.id}, 'subject@example.test', 'hash')
+        RETURNING id
+      `) as { id: string }[];
+      const [account] = (await admin`
+        INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+        VALUES (${TENANT}, ${identity!.id}) RETURNING id
+      `) as { id: string }[];
       const subjectRequest = (
         status: string,
         created: number,
@@ -716,7 +805,7 @@ suite("the age purge spares rows that still count (#2434)", () => {
         seed(
           "awcms_subject_requests",
           {
-            subject_tenant_user_id: "gen_random_uuid()",
+            subject_tenant_user_id: text(account!.id),
             requested_by: "gen_random_uuid()",
             request_type: text("erasure"),
             status: text(status),
@@ -740,15 +829,14 @@ suite("the age purge spares rows that still count (#2434)", () => {
           .map((row) => row.id);
       await run();
 
-      expect(ids()).toEqual([rows.first]);
+      expect(ids()).toEqual([rows.first, rows.later]);
       expect(await left("awcms_subject_requests", rows)).toEqual([
         "open",
-        "later",
         "decidedLately"
       ]);
 
-      // Decided long ago after all: it is archived first and then purged, and so
-      // is the row that waited behind it.
+      // Decided long ago after all: though older than what is already purged,
+      // it is archived first and then purged.
       await getAdminSql().begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
         await tx`
@@ -760,7 +848,7 @@ suite("the age purge spares rows that still count (#2434)", () => {
       });
       await run();
 
-      expect(ids()).toEqual([rows.first, rows.open, rows.later]);
+      expect(ids()).toEqual([rows.first, rows.later, rows.open]);
       expect(await left("awcms_subject_requests", rows)).toEqual([
         "decidedLately"
       ]);
@@ -1086,7 +1174,14 @@ suite("the age purge spares rows that still count (#2434)", () => {
           readable: true
         });
         if ("before" in condition) {
-          expect(row!.type).toBe("timestamp with time zone");
+          // A date is compared as midnight in the time zone of the session, so
+          // it may be off by less than a day. The default period of the tax
+          // snapshots is two days longer than the database asks for.
+          expect(row!.type).toBe(
+            `${table}.${condition.column}` === "awcms_tax_snapshots.tax_date"
+              ? "date"
+              : "timestamp with time zone"
+          );
         }
         if ("in" in condition) {
           for (const value of condition.in) {

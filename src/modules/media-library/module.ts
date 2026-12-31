@@ -405,5 +405,15 @@ export const mediaLibraryModule = defineModule({
         'The registry purge step needs only PostgreSQL and runs whatever NEWS_MEDIA_R2_ENABLED says. The R2 reconciliation step is a no-op when NEWS_MEDIA_R2_ENABLED is not "true"; it requires real network egress to the Cloudflare R2 API.',
       safeInOfflineLan: false
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_media_library_tenant_state",
+        reason:
+          "sql/053: the primary key is tenant_id, so at most one row per tenant, updated in place. It records when managed media was enforced for the tenant. Grows only with the number of tenants."
+      }
+    ]
+  }
 });

@@ -37,6 +37,16 @@ import {
   saveTenantAuthPolicy
 } from "../src/modules/identity-access/application/tenant-auth-policy";
 import { buildOAuthStateParam } from "../src/lib/auth/oauth-state-token";
+import { POST as enrollStartPOST } from "../src/pages/api/v1/auth/mfa/totp/enroll/start";
+import { POST as enrollVerifyPOST } from "../src/pages/api/v1/auth/mfa/totp/enroll/verify";
+import { base32Decode, generateTotpCode } from "../src/lib/auth/totp";
+import { hashPassword } from "../src/lib/auth/password";
+import {
+  isPrincipalMfaReenrollmentRequired,
+  linkIdentityToPrincipal,
+  requirePrincipalMfaReenrollment,
+  setPrincipalCredential
+} from "../src/modules/identity-access/application/principal-store";
 import {
   discoverOidcConfiguration,
   resetGenericOidcCachesForTests
@@ -106,6 +116,7 @@ async function makeSigner(kid: string): Promise<Signer> {
 describeOrSkip("tenant SSO (real PostgreSQL + fake OIDC provider)", () => {
   let sql: Bun.SQL;
   const createdTenantIds: string[] = [];
+  const createdPrincipalIds: string[] = [];
 
   // Fake IdP state (mutated per test).
   let server: ReturnType<typeof Bun.serve>;
@@ -171,10 +182,19 @@ describeOrSkip("tenant SSO (real PostgreSQL + fake OIDC provider)", () => {
       await sql`DELETE FROM awcms_tenant_auth_policies WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_auth_providers WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_sessions WHERE tenant_id = ${tenantId}`;
+      await sql`DELETE FROM awcms_mfa_challenges WHERE tenant_id = ${tenantId}`;
+      await sql`DELETE FROM awcms_email_messages WHERE tenant_id = ${tenantId}`;
+      await sql`DELETE FROM awcms_audit_events WHERE tenant_id = ${tenantId}`;
+      await sql`DELETE FROM awcms_executed_erasures WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenant_users WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_identities WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_profiles WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenants WHERE id = ${tenantId}`;
+    }
+    for (const principalId of createdPrincipalIds) {
+      await sql`DELETE FROM awcms_principal_mfa_recovery_codes WHERE principal_id = ${principalId}`;
+      await sql`DELETE FROM awcms_principal_mfa_factors WHERE principal_id = ${principalId}`;
+      await sql`DELETE FROM awcms_principals WHERE id = ${principalId}`;
     }
     await sql.close({ timeout: 5 });
   });
@@ -353,6 +373,217 @@ describeOrSkip("tenant SSO (real PostgreSQL + fake OIDC provider)", () => {
     if (loginResult.outcome === "session_ready") {
       expect(loginResult.identityId).toBe(identityId);
       expect(loginResult.provisioned).toBe(false);
+    }
+  });
+
+  test("after a restore, single sign-on enrolls a new factor first, and the session stays an sso session (#2437)", async () => {
+    resetGenericOidcCachesForTests();
+    const tenantId = await createTenant();
+    const email = `restored-${randomBytes(4).toString("hex")}@corp.example`;
+    const { identityId, tenantUserId } = await createIdentity(tenantId, email);
+    const providerId = await createProvider(tenantId, tenantUserId, "okta");
+    const subject = "sub-" + randomBytes(6).toString("hex");
+    const principalId = await linkIdentityToPrincipal(sql, identityId, email);
+    createdPrincipalIds.push(principalId!);
+
+    async function ssoCallback(purpose: "login" | "link") {
+      const request = await startRequest(
+        tenantId,
+        providerId,
+        purpose,
+        purpose === "link" ? identityId : null
+      );
+      currentIdToken = await signer1.sign(
+        idTokenClaims(subject, request.nonce, email)
+      );
+
+      return completeTenantSsoCallback(
+        sql,
+        "okta",
+        request.stateParam,
+        "auth-code",
+        env({ AUTH_MFA_ENABLED: "true" }),
+        new Date(),
+        request.browserBinding
+      );
+    }
+
+    expect((await ssoCallback("link")).outcome).toBe("linked");
+    await requirePrincipalMfaReenrollment(sql, principalId!);
+
+    const login = await ssoCallback("login");
+
+    expect(login.outcome).toBe("mfa_enrollment_required");
+    if (login.outcome !== "mfa_enrollment_required") return;
+
+    const saved: Record<string, string | undefined> = {};
+    const mfaEnv = {
+      AUTH_MFA_ENABLED: "true",
+      AUTH_MFA_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+      AUTH_MFA_RECOVERY_PEPPER_KEYS: `k1:${randomBytes(32).toString("base64")}`
+    };
+
+    for (const [name, value] of Object.entries(mfaEnv)) {
+      saved[name] = process.env[name];
+      process.env[name] = value;
+    }
+
+    try {
+      const call = async (handler: typeof enrollStartPOST, body: unknown) => {
+        const response = (await handler({
+          request: new Request("http://localhost/api/v1/route", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-awcms-tenant-id": tenantId,
+              "x-awcms-mfa-enrollment-token": login.enrollmentToken
+            },
+            body: JSON.stringify(body)
+          }),
+          cookies: { get: () => undefined, set: () => {} },
+          clientAddress: "198.51.100.37",
+          locals: {}
+        } as never)) as Response;
+
+        return {
+          status: response.status,
+          body: (await response.json()) as any
+        };
+      };
+      // No password: an account of single sign-on may have none.
+      const start = await call(enrollStartPOST, {});
+
+      expect(start.status).toBe(200);
+
+      const done = await call(enrollVerifyPOST, {
+        code: generateTotpCode(
+          base32Decode(start.body.data.secret as string),
+          Date.now(),
+          { periodSec: 30, digits: 6 }
+        )
+      });
+
+      expect(done.status).toBe(200);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+
+    const sessions = (await sql`
+      SELECT origin_auth, assurance_level FROM awcms_sessions
+      WHERE tenant_id = ${tenantId} AND identity_id = ${identityId}
+    `) as { origin_auth: string; assurance_level: string }[];
+
+    expect([...sessions]).toEqual([
+      { origin_auth: "sso", assurance_level: "aal2" }
+    ]);
+    // The new factor meets the mark: the next callback is a challenge.
+    expect((await ssoCallback("login")).outcome).toBe("mfa_required");
+  });
+
+  test("after a restore, one tenant's single sign-on enrolls no factor for a person who is in two (#2437)", async () => {
+    resetGenericOidcCachesForTests();
+    const email = `two-${randomBytes(4).toString("hex")}@corp.example`;
+    const home = await createTenant();
+    const resident = await createIdentity(home, email);
+    const principalId = await linkIdentityToPrincipal(
+      sql,
+      resident.identityId,
+      email
+    );
+    createdPrincipalIds.push(principalId!);
+
+    const tenantId = await createTenant();
+    const { identityId, tenantUserId } = await createIdentity(tenantId, email);
+    await linkIdentityToPrincipal(sql, identityId, email);
+    const providerId = await createProvider(tenantId, tenantUserId, "okta");
+    const subject = "sub-" + randomBytes(6).toString("hex");
+
+    async function ssoCallback(purpose: "login" | "link") {
+      const request = await startRequest(
+        tenantId,
+        providerId,
+        purpose,
+        purpose === "link" ? identityId : null
+      );
+      currentIdToken = await signer1.sign(
+        idTokenClaims(subject, request.nonce, email)
+      );
+
+      return completeTenantSsoCallback(
+        sql,
+        "okta",
+        request.stateParam,
+        "auth-code",
+        env({ AUTH_MFA_ENABLED: "true" }),
+        new Date(),
+        request.browserBinding
+      );
+    }
+
+    expect((await ssoCallback("link")).outcome).toBe("linked");
+    await requirePrincipalMfaReenrollment(sql, principalId!);
+
+    const login = await ssoCallback("login");
+
+    expect(login.outcome).toBe("mfa_enrollment_required");
+    if (login.outcome !== "mfa_enrollment_required") return;
+
+    const saved: Record<string, string | undefined> = {};
+    const mfaEnv = {
+      AUTH_MFA_ENABLED: "true",
+      AUTH_MFA_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64")
+    };
+
+    for (const [name, value] of Object.entries(mfaEnv)) {
+      saved[name] = process.env[name];
+      process.env[name] = value;
+    }
+
+    try {
+      const start = async (body: unknown) => {
+        const response = (await enrollStartPOST({
+          request: new Request("http://localhost/api/v1/route", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-awcms-tenant-id": tenantId,
+              "x-awcms-mfa-enrollment-token": login.enrollmentToken
+            },
+            body: JSON.stringify(body)
+          }),
+          cookies: { get: () => undefined, set: () => {} },
+          clientAddress: "198.51.100.38",
+          locals: {}
+        } as never)) as Response;
+
+        return {
+          status: response.status,
+          body: (await response.json()) as any
+        };
+      };
+      const refused = await start({});
+
+      expect(refused.status).toBe(400);
+      expect(refused.body.error.code).toBe("PASSWORD_REQUIRED");
+      expect(await isPrincipalMfaReenrollmentRequired(sql, principalId!)).toBe(
+        true
+      );
+
+      // What a password reset gives the person, and only the person.
+      const chosen = randomBytes(18).toString("base64url");
+      const hash = await hashPassword(chosen);
+
+      await tx(tenantId, (t) => setPrincipalCredential(t, principalId!, hash));
+
+      expect((await start({ currentPassword: chosen })).status).toBe(200);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 

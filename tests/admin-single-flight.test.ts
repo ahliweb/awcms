@@ -193,9 +193,29 @@ class FakeElement {
   }
 }
 
+/** What has focus in the fake document; `null` stands for "nothing". */
+const focus: { active: FakeElement | null } = { active: null };
+const fakeBody = new FakeElement();
+const ownerDocument = {
+  body: fakeBody,
+  get activeElement() {
+    return focus.active;
+  }
+};
+
 class FakeButton extends FakeElement {
   disabled = false;
+  visible = true;
   textContent: string | null;
+  ownerDocument = ownerDocument;
+
+  checkVisibility(): boolean {
+    return this.visible;
+  }
+  /** As in a browser: a disabled control cannot take focus. */
+  focus(): void {
+    if (!this.disabled) focus.active = this;
+  }
 
   constructor(label: string) {
     super();
@@ -270,6 +290,7 @@ beforeEach(() => {
   documentListeners.clear();
   requests.length = 0;
   reloads.length = 0;
+  focus.active = null;
 });
 
 function makeForm(id: string): { form: FakeForm; submit: FakeButton } {
@@ -529,6 +550,33 @@ describe("onSubmit: single flight", () => {
     expect(submit.textContent).toBe("Save");
   });
 
+  test("mutateAndReload takes the default busy label from the body", async () => {
+    const page = g.document as { body?: unknown };
+    const labelFor = async (): Promise<string | null> => {
+      const submit = new FakeButton("Save");
+      let seen: string | null = null;
+      await mutateAndReload(
+        submit as unknown as HTMLButtonElement,
+        { show: () => {}, clear: () => {} },
+        async () => {
+          seen = submit.textContent;
+          return { ok: false, errorCode: "X" };
+        },
+        "failed"
+      );
+      return seen;
+    };
+
+    expect(await labelFor()).toBe("Please wait…");
+
+    page.body = { dataset: { msgBusy: "Mohon tunggu…" } };
+    try {
+      expect(await labelFor()).toBe("Mohon tunggu…");
+    } finally {
+      delete page.body;
+    }
+  });
+
   test("mutateAndReload on failure unlocks, so the retry is accepted", async () => {
     const { form, submit } = makeForm("f");
     onSubmit("f", async ({ submit: button }) => {
@@ -631,6 +679,68 @@ describe("onAction: single flight per button", () => {
     expect(one.getAttribute("aria-busy")).toBeNull();
     click(one);
     expect(requests).toEqual(["one", "two", "one"]);
+  });
+});
+
+/**
+ * A disabled control cannot hold focus. The browser therefore cannot give it
+ * back when a confirm dialog closes, and a keyboard user would start again at
+ * the top of the page. The lock remembers it instead.
+ */
+describe("a locked control gets its focus back", () => {
+  /** Clicks a focused `.go` button whose handler ends with `active` focused. */
+  async function clickEndingWith(
+    active: FakeElement | null,
+    focusedFirst = true
+  ): Promise<FakeButton> {
+    const button = new FakeButton("Delete");
+    button.classes.add("go");
+    if (focusedFirst) button.focus();
+    onAction(".go", () => {
+      expect(button.disabled).toBe(true);
+      focus.active = active;
+    });
+    for (const listener of documentListeners.get("click") ?? []) {
+      listener({ target: button });
+    }
+    await settle();
+    expect(button.disabled).toBe(false);
+
+    return button;
+  }
+
+  test("when focus was left on a button of the closed dialog", async () => {
+    const cancel = new FakeButton("Cancel");
+    cancel.visible = false;
+    const button = await clickEndingWith(cancel);
+
+    expect(focus.active).toBe(button);
+  });
+
+  test("when focus fell back to the body, or to nothing", async () => {
+    expect(await clickEndingWith(fakeBody)).toBe(focus.active as FakeButton);
+    documentListeners.clear();
+    expect(await clickEndingWith(null)).toBe(focus.active as FakeButton);
+  });
+
+  test("but not when the page moved focus to something visible", async () => {
+    const field = new FakeButton("a visible field");
+    await clickEndingWith(field);
+
+    expect(focus.active).toBe(field);
+  });
+
+  test("a browser without checkVisibility() still gets its button released", async () => {
+    const elsewhere = new FakeElement();
+    await clickEndingWith(elsewhere);
+
+    expect(focus.active).toBe(elsewhere);
+  });
+
+  test("and not when the control did not have focus to begin with", async () => {
+    await clickEndingWith(fakeBody, false);
+
+    expect(focus.active).toBe(fakeBody);
   });
 });
 

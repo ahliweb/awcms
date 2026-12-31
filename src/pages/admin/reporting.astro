@@ -96,7 +96,7 @@ import {
 } from "../../modules/reporting/domain/operator-input-bounds";
 
 const ssr = Astro.locals.ssrContext!;
-const { t } = getTranslatorFor(Astro.locals.locale);
+const { t, tx } = getTranslatorFor(Astro.locals.locale);
 
 // Issue #450 — the entry decision and the reads share ONE transaction, and the
 // decision is the chokepoint's.
@@ -298,6 +298,45 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
 ---
 
 <AdminLayout title={t("Reporting operations")}>
+  <span
+    id="reporting-script-text"
+    data-msg-reason-needed={t(
+      "A rebuild needs a reason — it is recorded in the audit trail."
+    )}
+    data-msg-rebuild-failed={t(
+      "Could not start the rebuild. Please try again."
+    )}
+    data-msg-starting={t("Starting…")}
+    data-msg-cancel-question={t(
+      "Cancel the running rebuild of {key}? Its progress so far is kept, but the read model stays partial until a rebuild completes."
+    )}
+    data-msg-cancel-failed={t(
+      "Could not cancel the rebuild. Please try again."
+    )}
+    data-msg-cancelling={t("Cancelling…")}
+    data-msg-reconcile-failed={t(
+      "Could not reconcile the projection. Please try again."
+    )}
+    data-msg-reconciling={t("Reconciling…")}
+    data-msg-this-schedule={tx("export-schedule", "this schedule")}
+    data-msg-disable-question={t(
+      "Disable the {label} export schedule? It is retired, not paused — re-enabling means creating a new schedule."
+    )}
+    data-msg-disable-failed={t(
+      "Could not disable the schedule. Please try again."
+    )}
+    data-msg-disabling={t("Disabling…")}
+    data-msg-interval-invalid={t("Interval must be a whole number of minutes.")}
+    data-msg-create-failed={t(
+      "Could not create the schedule. Please try again."
+    )}
+    data-msg-creating={t("Creating…")}
+    data-msg-generate-failed={t(
+      "Could not generate the export. Please try again."
+    )}
+    data-msg-generating={tx("report-export", "Generating…")}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "Read-model health and delivery: the freshness of every registered projection, the rebuilds and reconciliations run against them, the email queue, and the scheduled exports built from them. The tenant activity, access & audit, sync health and module usage views live on the"
@@ -1006,7 +1045,11 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
     onSubmit,
     sendJson
   } from "../../lib/ui/admin-form-client";
+
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
+
+  const text: DOMStringMap =
+    document.getElementById("reporting-script-text")?.dataset ?? {};
 
   const actionError = messageBox("reporting-action-error");
   const createError = messageBox("export-create-error");
@@ -1026,9 +1069,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
     );
     const reason = reasonInput?.value.trim() ?? "";
     if (reason === "") {
-      actionError.show(
-        "A rebuild needs a reason — it is recorded in the audit trail."
-      );
+      actionError.show(text.msgReasonNeeded ?? "");
       reasonInput?.focus();
       return;
     }
@@ -1045,8 +1086,8 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           idempotency()
         ),
       // Generic copy only — never surface internal detail.
-      "Could not start the rebuild. Please try again.",
-      "Starting…"
+      text.msgRebuildFailed ?? "",
+      text.msgStarting ?? ""
     );
   });
 
@@ -1054,13 +1095,8 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
     const key = button.dataset.projectionKey;
     if (!key) return;
 
-    if (
-      !(await confirmAction(
-        `Cancel the running rebuild of ${key}? Its progress so far is kept, but the read model stays partial until a rebuild completes.`
-      ))
-    ) {
-      return;
-    }
+    const question = (text.msgCancelQuestion ?? "").replace("{key}", () => key);
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,
@@ -1073,8 +1109,8 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           undefined,
           idempotency()
         ),
-      "Could not cancel the rebuild. Please try again.",
-      "Cancelling…"
+      text.msgCancelFailed ?? "",
+      text.msgCancelling ?? ""
     );
   });
 
@@ -1090,24 +1126,22 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
         // appends a comparison snapshot — so it requires none, and sending
         // one would imply a replay contract it does not have.
         sendJson("POST", `/api/v1/reports/projections/${key}/reconcile`),
-      "Could not reconcile the projection. Please try again.",
-      "Reconciling…"
+      text.msgReconcileFailed ?? "",
+      text.msgReconciling ?? ""
     );
   });
 
   onAction(".export-disable-btn", async (button) => {
     const id = button.dataset.exportId;
     if (!id) return;
-    const label = button.dataset.exportLabel ?? "this schedule";
+    const label = button.dataset.exportLabel ?? text.msgThisSchedule ?? "";
 
     // Retiring is not undoable from this screen — there is no re-enable.
-    if (
-      !(await confirmAction(
-        `Disable the ${label} export schedule? It is retired, not paused — re-enabling means creating a new schedule.`
-      ))
-    ) {
-      return;
-    }
+    const question = (text.msgDisableQuestion ?? "").replace(
+      "{label}",
+      () => label
+    );
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,
@@ -1119,15 +1153,15 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           { reason: "Disabled from the admin reporting operations screen." },
           idempotency()
         ),
-      "Could not disable the schedule. Please try again.",
-      "Disabling…"
+      text.msgDisableFailed ?? "",
+      text.msgDisabling ?? ""
     );
   });
 
   onSubmit("export-create-form", async ({ data, submit }) => {
     const interval = Number(data.get("scheduleIntervalMinutes"));
     if (!Number.isInteger(interval)) {
-      createError.show("Interval must be a whole number of minutes.");
+      createError.show(text.msgIntervalInvalid ?? "");
       return;
     }
 
@@ -1147,8 +1181,8 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           },
           idempotency()
         ),
-      "Could not create the schedule. Please try again.",
-      "Creating…"
+      text.msgCreateFailed ?? "",
+      text.msgCreating ?? ""
     );
   });
 
@@ -1166,8 +1200,8 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           },
           idempotency()
         ),
-      "Could not generate the export. Please try again.",
-      "Generating…"
+      text.msgGenerateFailed ?? "",
+      text.msgGenerating ?? ""
     );
   });
 </script>

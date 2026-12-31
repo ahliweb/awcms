@@ -6,7 +6,7 @@
  * `tests/integration/channel-webhook-secret-reader.integration.test.ts` and
  * `tests/integration/channel-secrets-rekey.integration.test.ts`.
  */
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import {
@@ -15,6 +15,7 @@ import {
   WEB_ONLY
 } from "../scripts/jobs-env-allowlist";
 import {
+  CHANNEL_SECRET_APP_SELECT_COLUMNS,
   CHANNEL_SECRET_GUARD_TRIGGERS,
   CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
   CHANNEL_WEBHOOK_SECRET_FUNCTION,
@@ -29,7 +30,6 @@ import {
 } from "../src/lib/database/channel-secrets-rekey-client";
 import {
   createWebhookSecretStore,
-  resetMissingFunctionWarningForTests,
   resetSecretDecryptCounts,
   snapshotSecretDecryptCounts
 } from "../src/modules/channel-accounts/application/secret-store";
@@ -68,9 +68,7 @@ function fakeTx(ciphertext: string | null, refusal?: string) {
       ? Promise.reject(Object.assign(new Error("refused"), { errno: refusal }))
       : Promise.resolve([{ ciphertext }]);
   };
-  const tx = Object.assign(run, {
-    savepoint: (work: (sp: unknown) => Promise<unknown>) => work(tx)
-  }) as unknown as Bun.SQL;
+  const tx = run as unknown as Bun.SQL;
 
   return { tx, queries };
 }
@@ -144,37 +142,8 @@ describe("the resolver of webhook secrets", () => {
     expect(queries).toEqual([]);
   });
 
-  test("without sql/1085 it reads the webhook secret from the table, and says so once per process", async () => {
-    const lines: string[] = [];
-    const spies = (["log", "warn", "error"] as const).map((method) =>
-      spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(args.join(" "));
-      })
-    );
-
-    resetMissingFunctionWarningForTests();
-
-    try {
-      for (let i = 0; i < 2; i += 1) {
-        const { tx, queries } = fakeTx(sealed, "42883");
-
-        expect(await ask(store, tx)).toBe("fixture-seed");
-        expect(queries).toHaveLength(2);
-        expect(queries[1]).toMatch(
-          /FROM awcms_channel_secrets WHERE tenant_id = \? AND id = \? AND purpose = \?/
-        );
-      }
-    } finally {
-      for (const spy of spies) spy.mockRestore();
-    }
-
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("webhook_secret_function_missing");
-    expect(lines[0]).not.toMatch(new RegExp(`fixture-seed|v2:|${SECRET}`));
-  });
-
-  test("any other database error is passed on, without a read of the table", async () => {
-    for (const code of ["42501", "42P01", "57014"]) {
+  test("a database error is passed on, a missing function included, without a read of the table", async () => {
+    for (const code of ["42501", "42883", "57014"]) {
       const { tx, queries } = fakeTx(sealed, code);
 
       await expect(ask(store, tx)).rejects.toMatchObject({ errno: code });
@@ -389,13 +358,34 @@ describe("the pins are held to the migration text", () => {
     }
   });
 
-  test("both roles ship without a login, and this release takes no right away from the web role", () => {
+  test("both roles ship without a login, and neither migration takes a right from the web role", () => {
     for (const migration of [reader, rekey]) {
       expect(migration).toMatch(
         /NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE/
       );
       expect(migration).not.toMatch(/^REVOKE[^;]*FROM awcms_app/m);
     }
+  });
+
+  test("sql/1340 takes the table SELECT from the web role and grants the pinned columns", () => {
+    const narrow = read(
+      "sql/1340_awcms_channel_secrets_web_reads_no_ciphertext.sql"
+    ).replace(/^\s*--.*$/gm, "");
+
+    expect(squash(narrow)).toContain(
+      "REVOKE SELECT ON awcms_channel_secrets FROM awcms_app;"
+    );
+
+    const columns = narrow
+      .match(
+        /GRANT SELECT \(([^)]*)\) ON awcms_channel_secrets TO awcms_app;/
+      )![1]!
+      .split(",")
+      .map((column) => column.trim())
+      .sort();
+
+    expect(columns).toEqual([...CHANNEL_SECRET_APP_SELECT_COLUMNS]);
+    expect(columns).not.toContain("ciphertext");
   });
 
   test("sql/1086 sets the attributes of an existing role again, and keeps a login an operator gave it", () => {

@@ -86,6 +86,10 @@ export function findPurgeableRowsProblems(
       }
     };
 
+    if (descriptor.archive?.archivedColumn) {
+      need(tableName, [descriptor.archive.archivedColumn]);
+    }
+
     if (purgeableRows.rows === "only") {
       for (const condition of purgeableRows.anyOf.flat()) {
         if ("column" in condition) {
@@ -93,11 +97,19 @@ export function findPurgeableRowsProblems(
           continue;
         }
 
+        if ("personByAddress" in condition) {
+          need(tableName, [condition.personByAddress]);
+          continue;
+        }
+
         need(tableName, Object.values(condition.match));
         if ("personVia" in condition) {
           need(condition.personVia, [
             "tenant_id",
-            "profile_id",
+            // An account of a tenant names its person through the identity.
+            condition.personVia === "awcms_tenant_users"
+              ? "identity_id"
+              : "profile_id",
             ...Object.keys(condition.match)
           ]);
           continue;

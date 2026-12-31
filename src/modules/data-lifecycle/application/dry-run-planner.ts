@@ -84,11 +84,8 @@ export async function planLifecycleDryRun(
   const retentionDays = clampRetentionDays(descriptor, retentionDaysOverride);
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
 
-  const { table, cursorColumn, where, params } = purgeCandidates(
-    descriptor,
-    tenantId,
-    cutoff
-  );
+  const { table, cursorColumn, where, archivedColumn, params } =
+    purgeCandidates(descriptor, tenantId, cutoff);
 
   const evaluation = evaluateLegalHoldForDescriptor(
     activeHolds,
@@ -155,6 +152,26 @@ export async function planLifecycleDryRun(
       archivedCount: 0,
       purgeableCount: eligibleCount,
       blockedCount: 0,
+      matchedHoldIds: []
+    };
+  }
+
+  if (archivedColumn) {
+    // Marked rows only, the same condition as the real purge pass (Issue #2463).
+    const marked = (await tx.unsafe(
+      `SELECT count(*)::int AS count FROM ${table} AS r WHERE ${where} AND r.${archivedColumn} IS NOT NULL`,
+      params
+    )) as { count: number }[];
+    const markedCount = marked[0]?.count ?? 0;
+
+    return {
+      descriptorKey: descriptor.key,
+      cutoffAt: cutoff,
+      eligibleCount,
+      heldCount: 0,
+      archivedCount: markedCount,
+      purgeableCount: markedCount,
+      blockedCount: eligibleCount - markedCount,
       matchedHoldIds: []
     };
   }

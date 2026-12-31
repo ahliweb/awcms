@@ -517,6 +517,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/{id}/archive:
     post:
       operationId: archiveComment
@@ -579,6 +581,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/{id}/delete:
     post:
       operationId: deleteCommentAsModerator
@@ -711,6 +715,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/bulk-moderate:
     post:
       operationId: bulkModerateComments
@@ -778,6 +784,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/settings:
     get:
       operationId: getCommentSettings
@@ -850,6 +858,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 components:
   schemas:
     PublicComment:

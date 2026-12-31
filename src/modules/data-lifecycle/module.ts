@@ -341,7 +341,7 @@ export const dataLifecycleModule = defineModule({
       exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "What was erased and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data come back."
+        "What was erased, finally revoked or changed (a password or second factor) and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data, revoked access or an old password come back."
     },
     {
       key: "data_lifecycle.processing_restrictions",
@@ -393,6 +393,11 @@ export const dataLifecycleModule = defineModule({
   exemptions: {
     boundedByDesign: [
       {
+        table: "awcms_data_lifecycle_cursors",
+        reason:
+          "sql/055: unique on (tenant_id, descriptor_key, phase), where phase is archive or purge and the key comes from the descriptor registry in code. Each job pass upserts the same row. Grows only with tenants times descriptors; the row of a removed descriptor stays."
+      },
+      {
         table: "awcms_data_lifecycle_legal_holds",
         reason:
           "Issue #1696, class 'Bukti tata kelola' (owner decision 2026-12-06): governance evidence, retained as audit evidence with NO age-based purge, and no code deletes a row. A row is one HUMAN-AUTHORED hold, created only through createLegalHold by a holder of `legal_hold.create` (a descriptor key or the whole tenant, the authority reference, the reason) and ended only by releaseLegalHold, which flips status to released and stamps released_by, released_at and release_reason while the row stays. Growth follows administrator actions on a legal or regulatory matter, never traffic or a job, and has NO time ceiling by decision, deliberately. Basis: a hold is the record that a retention rule was suspended and on whose authority; deleting it by age could erase the evidence that data was kept (or purged) lawfully, and an age-based `generic` descriptor would also delete a still-active hold. The three actor stamps (requested_by, approved_by, released_by) are retained under the obligation the hold represents (the subjectData entry, ADR-0037, retain_under_obligation). OPEN, recorded not decided: scope_description and reason are free text an operator writes and may name the data subject; their PII status is `unknown` in the inventory and is HELD until sampling, as the owner decided for every unknown column, so no column decision is taken here. If volume ever proves the no-ceiling choice wrong, the fix is a reviewed retention descriptor for RELEASED holds only, never an age cut on active ones."
@@ -420,7 +425,8 @@ export const dataLifecycleModule = defineModule({
       defaultRetentionDays: 400,
       partition: {
         eligible: false,
-        rationale: "One short row per executed erasure."
+        rationale:
+          "One short row per executed erasure, final revocation, or change of a password or second factor."
       },
       archive: {
         archivable: false,
@@ -447,7 +453,7 @@ export const dataLifecycleModule = defineModule({
       purgeableRows: {
         rows: "all",
         reason:
-          "The cursor is the time of the erasure, so an old entry is over. It is needed only while a backup from before that time exists."
+          "The cursor is the time of the erasure, revocation or change, so an old entry is over. It is needed only while a backup from before that time exists."
       }
     },
     // Issue #2405: the proof that people were told.
@@ -489,16 +495,27 @@ export const dataLifecycleModule = defineModule({
       backupRestoreNotes:
         "A restore takes the notices back together with the profiles. Somebody told after the backup is told again, and the erasure waits its 72 hours again.",
       executionMode: "generic",
+      // A notice names a profile or an account (sql/1192), never both. The
+      // first group joins the table to itself to read `profile_id`.
       purgeableRows: {
-        rows: "all",
-        stateColumns: [
-          "before_outcome",
-          "before_recorded_at",
-          "after_outcome",
-          "after_recorded_at"
+        rows: "only",
+        anyOf: [
+          [
+            { column: "tenant_user_id", isNull: true },
+            {
+              personVia: "awcms_data_lifecycle_erasure_notices",
+              match: { id: "id" }
+            }
+          ],
+          [
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "tenant_user_id" }
+            }
+          ]
         ],
         reason:
-          "A row whose erasure never came (a restored profile, a long legal hold) is no reason to keep it: without the row the person is told again before an erasure."
+          "Whatever the outcome: a row whose erasure never came (a restored profile, a long legal hold) is no reason to keep it. A row of a person whose processing is restricted stays (ADR-0203)."
       }
     },
     {
@@ -529,7 +546,10 @@ export const dataLifecycleModule = defineModule({
         format: "jsonl",
         port: "local_offline",
         rationale:
-          "Unlike this module's run history, these rows ARE a business record: they evidence that a data-protection obligation was discharged, by whom, and on what stated ground. Archiving them before purge is exactly the ISO 27001 evidence case the archive port exists for."
+          "Unlike this module's run history, these rows ARE a business record: they evidence that a data-protection obligation was discharged, by whom, and on what stated ground. Archiving them before purge is exactly the ISO 27001 evidence case the archive port exists for.",
+        // A mark per row (Issue #2463): the record of a restricted person, or an
+        // undecided one, is skipped by itself and holds nothing else back.
+        archivedColumn: "archived_at"
       },
       deletion: {
         mode: "hard_delete",
@@ -554,14 +574,24 @@ export const dataLifecycleModule = defineModule({
       purgeableRows: {
         rows: "only",
         anyOf: [
-          [{ column: "status", in: ["disclosed"] }],
+          [
+            { column: "status", in: ["disclosed"] },
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "subject_tenant_user_id" }
+            }
+          ],
           [
             { column: "status", in: ["rejected", "completed"] },
-            { column: "decided_at", before: "cutoff" }
+            { column: "decided_at", before: "cutoff" },
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "subject_tenant_user_id" }
+            }
           ]
         ],
         reason:
-          "A request that still waits for a decision stays. The days of a decided one count from the decision. The table is archived in order of age, so a very old request that nobody decided holds back the archive and the deletion of every younger one until somebody decides it."
+          "A request that still waits for a decision stays. The days of a decided one count from the decision. A record about a person whose processing is restricted stays (ADR-0203), unless an erasure of that account has completed. Each row is archived and purged by its own mark, so a row that stays holds back no other."
       }
     },
     {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1349543127445e7f4486d8bc9221e8ec5229db75e253e709f0a30585a1fb6abc -->
+<!-- i18n-source-hash: sha256:3ae7669df1d6e01f4b31bee5668375aceb355bac33d0f468249d3e4e337ce40e -->
 
 # Data Lifecycle
 
@@ -239,6 +239,13 @@ pembatalan yang sadar SIGTERM/SIGINT, telemetri JSON.
   terbatas dalam satu transaksi, hanya mem-purge baris yang sudah dicakup sebuah
   manifest archive bila `archive.archivable`). Hanya
   `deletion.mode === "hard_delete"` yang dieksekusi.
+- **Tanda per baris** (`archive.archivedColumn`, Issue #2463): tabel seperti ini tidak
+  dilanjutkan dari satu titik waktu. Lintasan arsip mengambil baris yang boleh dihapus dan
+  belum bertanda lalu menandainya menurut primary key bersama manifest; purge hanya menghapus
+  baris bertanda. Baris yang belum boleh dihapus dilewati sendiri, tidak menahan apa pun, dan
+  diarsipkan setelah ia boleh dihapus. Tanpa tanda, arsip berhenti di baris tertua seperti
+  itu, jadi gerbang registry mewajibkan kolomnya pada tabel yang diarsipkan dan bertanya soal
+  orang. Role job memerlukan `UPDATE` pada kolom itu.
 - Deskriptor `"delegated"`: hanya snapshot dry-run, dicatat ke
   `awcms_data_lifecycle_runs` — tidak pernah dimutasi.
 
@@ -354,7 +361,7 @@ Cocok kata-per-kata dengan `DATA_LIFECYCLE_PERMISSIONS` di
 Eksekusi archive/purge sungguhan sengaja **tidak** dipaparkan lewat HTTP — ia
 operasi pemeliharaan tanpa penjaga, bukan aksi pengguna.
 
-## Permintaan membatasi pemrosesan (Issue #2403, ADR-0203 usulan)
+## Permintaan membatasi pemrosesan (Issue #2403, ADR-0203)
 
 Satu baris per permintaan di `awcms_processing_restrictions` (`sql/1233`), paling banyak
 satu baris terbuka per orang. Langkah untuk operator ada di
@@ -381,6 +388,25 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   ada bila `to_address` sama dengan identitas login atau identifier email orang yang
   dibatasi. `sql/1280` membolehkan `awcms_worker` membaca baris email identifier profil, dan
   bukan jenis lain.
+- **Purge kunjungan dan sapuan komentar bertanya lewat akun pada barisnya** (#2463,
+  langkah 3): `identity_id` pada event atau sesi kunjungan, `author_user_id` pada komentar.
+  Tidak perlu migrasi.
+- **Draf formulir, undangan, dan permintaan pendaftaran bertanya lewat akun pada barisnya**
+  (#2463, langkah 4): `created_by` pada draf, `accepted_tenant_user_id` pada undangan,
+  `created_identity_id` pada permintaan pendaftaran. Dua yang terakhir adalah syarat
+  `personVia` pada mesin generik, dan di sana penghapusan akun yang sudah selesai
+  meloloskan barisnya. `sql/1290` membolehkan `awcms_worker` membaca akun yang menerima
+  undangan. Undangan atau permintaan tanpa akun dicocokkan lewat alamatnya
+  (`personByAddress`, `sql/1300`), seperti antrean surel.
+- **Ikatan sisanya (#2463, langkah 5):** pelanggan buletin lewat alamat, catatan pemberitahuan penghapusan lewat `profile_id` atau
+  `tenant_user_id` (modul ini), permintaan intake komisi lewat hubungan kerja, serta prospek
+  dan tugas tindak lanjut lewat tautan ke profil (`sql/1310`, `sql/1311`, `sql/1321`).
+- **Catatan permintaan subjek data bertanya lewat akun yang dibicarakannya**
+  (`subject_tenant_user_id`, `sql/1320`). Karena tabelnya diarsipkan sebelum di-purge, ia
+  memakai tanda per baris, di bawah. Baris yang tidak terikat ke orang tanpa aturan identitas
+  baru berada di luar cakupan (ADR-0203 bagian 7 butir 9); legal hold menyimpannya. Begitu
+  juga hibah akses delegasi, instance dan riwayat workflow, sebagai catatan kewenangan dan
+  siapa bertindak (butir 10).
 - **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

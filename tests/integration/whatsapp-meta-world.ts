@@ -18,7 +18,10 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { parseChannelCallbackToken } from "../../src/modules/_shared/channel-webhook-token";
 import { createChannelAccountPortAdapter } from "../../src/modules/channel-accounts/application/channel-account-port-adapter";
 import { createChannelSenderCredentialAdapter } from "../../src/modules/channel-accounts/application/channel-sender-credential-adapter";
-import { createKeyRingSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
+import {
+  createKeyRingSecretStore,
+  createWebhookSecretStore
+} from "../../src/modules/channel-accounts/application/secret-store";
 import {
   createChannelWebhookVerifierAdapter,
   createMetaWebhookSubscription
@@ -74,8 +77,9 @@ export const credentials = createChannelSenderCredentialAdapter({
   env: CHANNEL_ENV
 });
 
+// As the web process: the narrow read, never the table (sql/1340).
 const verifier = createChannelWebhookVerifierAdapter({
-  store,
+  store: createWebhookSecretStore(() => secretRing),
   env: CHANNEL_ENV
 });
 

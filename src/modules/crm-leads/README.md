@@ -73,7 +73,7 @@ The reusable **lead/prospect pipeline** (Issue #1166, [ADR-0153](../../../docs/a
 - **Formula neutralisation (L9).** Every cell, the header included, goes through `csvCellForWrite` (`src/lib/security/csv-formula.ts`, the repository's one CSV writer; `scripts/lib/csv-writer-scan.ts` fails the build if the writer stops using it): a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return (or a full-width look-alike, or one behind leading whitespace) gets a leading single quote. The pipeline name is tenant-chosen text and a mask can begin with `+`, so the rule is on the cell, not trusted to the column.
 - **Cap.** At most 5,000 rows (`LEAD_EXPORT_MAX_ROWS`). The query reads 5,001; a longer result is `422 EXPORT_TOO_LARGE` (`details.maxRows`), never a silently cut file (narrow it with the filters). The refusal writes no audit row, because nothing left the system. The work class is `reporting`.
 - **Request budget.** At most 5 exports per 60 seconds for each signed-in person in a tenant (`EXPORT_RATE_LIMIT`, `application/export-rate-limit.ts`), so repeating the request with other filters cannot copy the list out without bound. The sixth is `429 RATE_LIMITED` with `Retry-After`; it reads nothing and writes no audit row. It is enforced independently of `ROUTE_RATE_LIMIT_MODE` (ADR-0193), is charged only after both permissions were allowed, and counts an export refused as too large. A Redis outage falls back to the in-process counter.
-- **Processing restriction and legal hold.** A legal hold keeps rows and does not stop this export. A processing restriction (ADR-0203, Proposed) is not built, and it names a profile, not a lead: a restricted person who is also a lead has to be handled by hand.
+- **Processing restriction and legal hold.** A legal hold keeps rows and does not stop this export. A processing restriction (ADR-0203) does not stop this export either. It names a profile: it holds a lead from the retention sweep only when the lead is linked to that profile (below).
 - **Audit.** One `crm_leads.leads.export` row at warning, written in the same transaction as the read (if the audit fails, the request fails and nothing is returned), with COUNTS only: `rowCount`, `contactPointCount`, `filterCount`. No name, no contact value, no filter value, no id of a lead.
 - **Import is postponed (the import half of T-X1), and why.** ADR-0153 section 4 says a CSV import "goes through the staged import framework", with a row cap, a size cap, per-row results and a source key per row. That framework is `data_exchange` (ADR-0018); it is Accepted but NOT built in this repository, and since ADR-0055 it needs an admission ADR here. A module-local import would contradict that sentence of the ADR, and the caps are an owner question that is still open (ADR-0153 **O10**: import caps and whether an import is allowed before the framework's lead adapter is reviewed). The legal basis of imported contacts is decided (ADR-0153 **O5**, amended by ADR-0201; the project's reading of the law, not legal advice): each file states a basis, `not_stated` is refused for an import, and the people are told within 30 working days. **Decided, not built.** Issue #1675 stays open for the import; it is built through `data_exchange` once admitted, or locally after an O10 decision. No import code, route or permission exists.
 
@@ -263,6 +263,17 @@ Owner decisions of 6 and 8 December 2026. `bun run crm-leads:retention:sweep` (d
 - **Size.** At most 100 leads a page, in the order of `dueAt`. Measured with 100,000 overdue leads in one tenant: two runs gave 0.14 and 0.17 seconds a page on average, 0.42 at most, and 140 and 169 seconds for all 1,000 pages (database time only, on a busy shared machine with 4 processors). More than that was not measured.
 - **For the operator.** Run the notice job for at least 7 days before the sweep's crontab line is enabled for real. Before a window is shortened or a hold is released, keep the sweep off, or the hold on, for 7 days after the notice job has seen the leads.
 - **To stop it:** take the key away from the job, or revoke EXECUTE on `awcms_crm_lead_erasure_notice_due` in a new migration.
+
+**A restriction of processing (#2463, ADR-0203, `sql/1311`).** The sweep, its dry run and the
+notice before the erasure leave out a lead linked (ADR-0188) to a profile whose restriction is
+`requested` or `applied`, a lead merged into such a lead, and the surviving lead of a merge
+whose absorbed lead is so linked (`sql/1321`, one step each way, read from the merge records; a
+reverted merge holds nothing). A held lead gets
+no notice, so once the restriction is refused, closed or lifted an overdue lead can be erased by
+the next sweep before any notice goes out. Removing the link releases the hold too. The condition is inside
+both functions, before each `LIMIT`, so a held lead takes no place in a batch, and nothing is
+erased when it cannot be read. A lead without a link is not held. No database floor enforces
+this condition.
 
 ## Funnel reporting projection (Issue #1681, ADR-0153 T-R1, [ADR-0194](../../../docs/adr/0194-the-lead-funnel-reporting-projection-is-an-aggregate-table-of-crm-leads-with-a-code-constant-definition-version-rebuilt-from-the-transitions-and-confined-by-pipeline-scope.md))
 

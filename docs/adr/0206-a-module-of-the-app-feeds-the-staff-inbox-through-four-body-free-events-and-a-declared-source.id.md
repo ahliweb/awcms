@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:7b4d611f27b9aa7e2166fa765d4ab42db4f4d35ad02f91c19419896b68637c62 -->
+<!-- i18n-source-hash: sha256:71c33ae87cafeb076ce8dfb547b001f9536768cf112d0adadb6a7b6c26b538ab -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
@@ -59,36 +59,54 @@ kontak.
 7. **Satu urutan per kontak.** Penerbit menserialkan per kontak untuk keempat
    event sebelum menambahkannya, walaupun keempatnya memakai dua agregat.
    `event_sequence` diberikan saat INSERT dan terlihat saat COMMIT.
-8. **Dua irisan.** Irisan 1 adalah yang di atas: kontrak dan skema. Belum ada
-   yang mengonsumsi event-nya, jadi menerbitkannya hanya mencatatnya dan tidak
-   memproyeksikan apa pun. Irisan 2 adalah proyeksi dan rebuild.
+8. **Dua irisan.** Irisan 1 adalah yang di atas: kontrak dan skema. Irisan 2
+   adalah proyeksi dan rebuild, di bawah.
 
-## Yang harus diselesaikan irisan 2
+## Irisan 2 — proyeksi
 
-- **Grant dan penjaga.** `awcms_worker` memperoleh `contact_ref`, dan, untuk
-  balasan staf, cap respons yang hari ini tidak boleh ditulisnya (`sql/382`,
-  `sql/384`: "dispatcher yang disusupi tidak bisa memalsukan respons"). Itu
-  hanya boleh bila baris menyebut event balasan nyata dari percakapan
-  tersebut, seperti status pelanggan menyebut event-nya. Trigger asal-usul
-  status memerlukan aturan yang sama untuk consent dan penghapusan netral.
-- **Riwayat kontak saat menyisipkan.** Ketika irisan 2 membuat percakapan, ia
-  membaca perubahan consent dan penghapusan kontak itu dari log, bukan hanya
-  milik percakapannya, sehingga percakapan baru dari kontak yang sudah dihapus
-  atau opt out tidak mulai sebagai `active`.
-- **Akun kanal mana yang boleh disebut sumber.** Hari ini akun apa pun milik
-  tenant diterima. Akun menentukan cakupan brand baris itu dan apakah
-  `contact_replied` diterbitkan untuknya, jadi irisan 2 harus menetapkan
-  penyedia atau pemilik mana yang boleh disebut sebuah sumber.
-- **Modul sumber yang dimatikan.** Apakah event dari modul yang dimatikan untuk
-  tenant diproyeksikan, dan apa yang terjadi pada baris yang sudah ada.
-- **Makna.** `opt_out` membuat percakapan kontak itu `opted_out`, penghapusan
-  membuatnya `withdrawn` (final), balasan mengakhiri masa tunggu dan menjadi
-  respons yang diukur SLA. Event yang tiba sebelum percakapannya dibaca ulang
-  dari log, seperti pada Telegram.
-- **Event turunan `contact_replied`** (ADR-0187) menyebut `contactRef`, yang
-  untuk sumber netral adalah `contact_ref`, bukan referensi percakapan, dan
-  tetap hanya diterbitkan untuk percakapan yang punya akun kanal.
-- **Layar.** Filter dan label sumber memuat sumber yang dideklarasikan.
+Diimplementasikan seperti berikut. Di tempat irisan 1 membiarkan sebuah butir
+terbuka, aturan yang lebih sempit diambil; masing-masing termasuk yang diterima
+atau diubah pemilik bersama ADR ini.
+
+- **Aturan yang sama dengan kanal bawaan.** Idempoten berdasarkan nilai,
+  sehingga pengiriman ulang, sapuan job SLA, dan rebuild bermuara pada baris
+  yang sama, dan rebuild tidak menambahkan event. Inbox membaca ulang setiap
+  event netral dari log dan mempercayainya hanya lewat `readInboxSourceEvent`, kecuali di sapuan SLA
+  (butir berikut).
+- **Sapuan SLA tidak membaca registry.** Job itu berjalan sebagai `awcms_app`,
+  dan impor registry akan memberinya login worker juga. Karena itu
+  proyektor menyimpan modul yang mendeklarasikan sumbernya di percakapan
+  (`source_module`, `sql/1371`), dan sapuan menerapkan perubahan consent atau
+  erasure hanya dari modul itu, setelah cek bentuk yang sama.
+- **Balasan** memindahkan cap respons, mengakhiri masa tunggu yang dimulai pada
+  atau sebelum balasan itu, dan memulai masa tunggu berikutnya dari pesan
+  pertama yang diterima sesudahnya. Balasan bertanggal sebelum pesan pertama
+  percakapan, atau lebih dari 5 menit melewati waktu pencatatannya sendiri,
+  diabaikan. Ia tidak menulis entri riwayat.
+- **Makna.** `opt_out` membuat percakapan kontak itu `opted_out`, `opt_in`
+  mengembalikannya ke `active`, penghapusan menjadikannya `withdrawn` (final,
+  juga bila perubahan consent yang lebih baru sudah diterapkan lebih dulu).
+- **Riwayat saat menyisipkan.** Percakapan baru membaca perubahan consent dan
+  penghapusan kontaknya (penghapusan lebih dulu) serta balasannya sendiri dari
+  log.
+- **Grant dan penjaga (`sql/1360`).** `awcms_worker` memperoleh `contact_ref`
+  dan cap respons. Trigger penjaga memindahkan cap itu hanya ke nilai yang
+  disebut event balasan nyata dari percakapan tersebut, dan trigger asal-usul
+  status menerima event consent dan penghapusan milik kontaknya.
+- **Akun kanal.** Sumber mendeklarasikan `channelProviders` (kontrak modul
+  4.40.0). Interaksi yang menyebut akun dari penyedia lain, atau akun yang
+  bukan milik tenant, tidak diproyeksikan. Tanpa deklarasi, sumber tidak
+  menyebut akun apa pun.
+- **Satu kontak per percakapan.** Interaksi yang menyebut kontak lain dari
+  kontak percakapannya tidak diproyeksikan. Percakapan mempertahankan akun
+  pertamanya.
+- **Modul sumber yang dimatikan.** Interaksi dan balasannya tidak
+  diproyeksikan selama ia mati untuk tenant; rebuild sesudahnya mengambilnya.
+  Consent dan penghapusan selalu diterapkan. Baris yang sudah ada tetap.
+- **Event turunan `contact_replied`** (ADR-0187) menyebut `contact_ref` dan
+  kunci sumber, hanya untuk percakapan yang punya akun kanal. `crm_follow_up`
+  mengikatnya ke interaksi netral lewat `readInboxSourceEvent`.
+- **Layar dan API.** Filter dan label sumber memuat sumber yang dideklarasikan.
 - **Mematikan sumber.** Menghapus deklarasi menghentikan proyeksi baru; baris
   yang sudah ada tetap terbaca sampai retensi menghapusnya.
 
@@ -109,12 +127,16 @@ kontak.
 
 ## Konsekuensi
 
-- Modul turunan bisa menerbitkan hari ini dan akan diproyeksikan setelah irisan
-  2 mendarat. Event yang lebih tua dari jendela rebuild tidak diputar ulang.
+- Modul turunan menampilkan antrean kerjanya di inbox tanpa menyuntingnya.
+  Event yang lebih tua dari jendela rebuild, atau sudah dihapus retensi event,
+  tidak diputar ulang: penghapusan kontak yang sudah hilang dari log tidak lagi
+  menutup percakapan yang dibuat sesudahnya, jadi penerbit tidak menerbitkan
+  apa pun tentang kontak yang sudah dihapus.
 - Kode apa pun dalam proses dapat menambahkan event dengan `producerModule` apa
   pun; pemeriksaan pemilik pada butir 6 menjaga dari kekeliruan, bukan dari
   kode bermusuhan dalam build yang sama.
 - Percakapan tanpa akun kanal bersifat seluruh tenant, sehingga pemanggil yang
   dibatasi pada satu brand tidak melihatnya, sama seperti kiriman situs.
-- **Rollback.** Sebelum irisan 2 tidak ada yang menulis baris netral; migrasi
-  maju dapat memulihkan dua CHECK `sql/382`.
+- **Rollback.** Menghapus deklarasi menghentikan sumbernya. Kolom dan grant
+  `sql/1232` dan `sql/1360` dapat ditarik oleh migrasi maju setelah tidak ada
+  baris netral.

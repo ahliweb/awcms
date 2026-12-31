@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:e66b495b6c1d88cd93e46cb79083e38adba61beb4bed74cd8431df098f8d39b5 -->
+<!-- i18n-source-hash: sha256:b0f7cba3b62d7563d5a02ef58aa6630e3c1ff081f7b95e8b5bb7f66fc74677f1 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -580,12 +580,22 @@ pemusnahan.
   yang tidak lagi diperlukan (UU PDP Pasal 43(1)(a)) mendukungnya. Pemilik memutuskan pada
   27 Desember 2026 bahwa purge seperti itu berhenti untuk orang yang dibatasi, bertahap
   (#2403). Sudah dibangun untuk putusan lokasi, penghapusan otomatis akun dan profil, serta purge baris Telegram, push, WhatsApp, dan surel (surel dicocokkan lewat alamat saat
-  purge berjalan); purge lainnya menyusul (#2463).
+  purge berjalan), untuk kunjungan dan komentar lama yang menyebut akun, serta untuk draf
+  formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui milik akun,
+  serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat,
+  untuk pelanggan buletin, catatan pemberitahuan penghapusan,
+  permintaan intake komisi yang sudah selesai, serta prospek dan tugas tindak lanjut yang
+  tertaut ke profil, serta catatan permintaan subjek data milik akun. Purge lainnya tidak
+  bertanya: barisnya tidak terikat ke orang tanpa aturan identitas baru (ADR-0203 bagian 7
+  butir 9), atau merupakan catatan kewenangan dan siapa bertindak, bukan data tentang
+  orangnya (hibah akses delegasi, instance dan riwayat workflow, butir 10). Pemilik
+  menyatakan keduanya di luar cakupan pada 30 Desember 2026. Legal hold menyimpannya, untuk
+  seluruh tabel; tabel tanpa deskriptor lifecycle memerlukan hold seluruh tenant.
 - **Status:** dijawab; butir di atas adalah keputusan pemilik. Permintaan bisa dicatat dan
-  diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, serta purge baris Telegram, push, WhatsApp, dan surel berhenti sendiri. Selain itu semuanya masih harus
+  diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, purge baris Telegram, push, WhatsApp, dan surel, purge kunjungan dan komentar lama yang menyebut akun, serta purge draf formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui milik akun, serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat, serta purge pelanggan buletin, catatan pemberitahuan penghapusan, permintaan komisi yang sudah selesai, dan prospek serta tugas tindak lanjut yang tertaut ke profil, serta catatan permintaan subjek data, berhenti sendiri. Selain itu semuanya masih harus
   dihentikan manual, dan API menyebutkannya:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
-  (usulan, #2403). Penolakan yang sah juga harus menyebut konsekuensinya: tulis di
+  (diterima, #2403). Penolakan yang sah juga harus menyebut konsekuensinya: tulis di
   alasannya.
 
 #### ADR142-a. Komisi milik sendiri dalam ekspor

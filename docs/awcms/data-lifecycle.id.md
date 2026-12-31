@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:cebc7324b7718e0b5fdc5f701af6b1b2b7e37496a7526c64719d4929cafc4925 -->
+<!-- i18n-source-hash: sha256:13e542d353d508841bb0175da3711ec6bd283c95a0e467822ed41fb165354a11 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -93,20 +93,22 @@ Purge-nya dijalankan `bun run edge-cache:purge` dan menghormati legal hold atas
 Descriptor di bawah adalah **contoh target ERP** (belum terdaftar di
 kode — belum ada modul finance/inventory/HR-payroll):
 
-| Descriptor key                                  | Tabel                                                  | Owner            | Mode        | Kelas retensi           |
-| ----------------------------------------------- | ------------------------------------------------------ | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                          | `awcms_audit_events`                                   | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`                        | `awcms_ledger_entries`                                 | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.compensation`                       | `awcms_hr_compensation` (sudah dibangun)               | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.periods`                            | `awcms_hr_payroll_periods` (sudah dibangun)            | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.runs`                               | `awcms_hr_payroll_runs` (sudah dibangun)               | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_lines`                          | `awcms_hr_payroll_run_lines` (sudah dibangun)          | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_events`                         | `awcms_hr_payroll_run_events` (sudah dibangun)         | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.recovery_approvals`                 | `awcms_hr_payroll_recovery_approvals` (sudah dibangun) | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.deduction_types`                    | `awcms_hr_payroll_deduction_types` (sudah dibangun)    | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.*` (slip gaji, rekening pembayaran) | belum dibuat                                           | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `integration.webhook_delivery_events`           | `awcms_webhook_delivery_events`                        | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`            | `awcms_data_lifecycle_runs`                            | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                        | Tabel                                                                                     | Owner            | Mode        | Kelas retensi           |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                | `awcms_audit_events`                                                                      | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`              | `awcms_ledger_entries`                                                                    | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.compensation`             | `awcms_hr_compensation` (sudah dibangun)                                                  | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.periods`                  | `awcms_hr_payroll_periods` (sudah dibangun)                                               | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.runs`                     | `awcms_hr_payroll_runs` (sudah dibangun)                                                  | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_lines`                | `awcms_hr_payroll_run_lines` (sudah dibangun)                                             | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_events`               | `awcms_hr_payroll_run_events` (sudah dibangun)                                            | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.recovery_approvals`       | `awcms_hr_payroll_recovery_approvals` (sudah dibangun)                                    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.deduction_types`          | `awcms_hr_payroll_deduction_types` (sudah dibangun)                                       | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.payout_accounts`          | `awcms_hr_payout_accounts` (sudah dibangun; jangka setelah dipensiunkan belum diputuskan) | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.*` (slip gaji)            | belum dibuat                                                                              | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.rule_run_decisions`       | `awcms_hr_payroll_rule_run_decisions` (sudah dibangun)                                    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events`                                                           | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`                                                               | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Retensi data (per descriptor)
 
@@ -184,7 +186,7 @@ Hanya disebut di kebijakan privasi:
 Tanpa pemberitahuan, karena tidak ada data tentang orang yang dihapus otomatis:
 
 - **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30
-- **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
+- **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
 
 Pengenal yang dihapus sendiri, tanpa profilnya, juga dihapus permanen setelah 90 hari.
 Saat ini tidak ada kode yang menghapus pengenal seperti itu, jadi tidak ada
@@ -343,7 +345,7 @@ yang disimpan sebelum perubahan ini dan sejak itu menolak baris di scope ini.
 
 Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Aturannya di
 [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
-(usulan). Layarnya adalah bagian "Pembatasan pemrosesan" di `/admin/subject-requests`
+(diterima). Layarnya adalah bagian "Pembatasan pemrosesan" di `/admin/subject-requests`
 (membukanya juga memerlukan `data_lifecycle.subject_request.read`); API-nya di
 `/api/v1/data-lifecycle/processing-restrictions`.
 
@@ -389,7 +391,37 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   penerima uji kirim tetap dihapus menurut umur. Baris WhatsApp yang hanya memuat nomor atau hash
   nomor (pesan tanpa profil, jendela layanan, tanda terima webhook, permintaan media) tidak
   dicocokkan di sini dan tetap dihapus. Kedaluwarsa pesan yang menunggu tetap berjalan. Bila Anda memerlukan bukti yang tidak dicakup di sini, pasang legal hold.
-- **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job ini (misalnya grant
+- **Kunjungan dan komentar milik sebuah akun juga tetap ada** (#2463), sejak permintaannya
+  dicatat: `analytics:purge` (dan purge atas permintaan) tidak menghapus, mengosongkan, atau
+  menganonimkan event kunjungan dan sesi yang menyebut akunnya, dan `comments:retention`
+  menahan isian penulis pada komentar penulis terdaftar itu. Kunjungan dan komentar anonim,
+  langganan balasan, laporan penyalahgunaan, dan total harian tidak menyebut akun dan tidak
+  dicakup. Beacon kunjungan publik saat ini tidak mencatat akun, jadi kunjungan yang
+  dikumpulkannya dihapus menurut umur. Baris yang sudah ditandai `[erased]` oleh penghapusan
+  atas permintaan orangnya tidak ditahan. Tidak ada lantai basis data untuk tabel-tabel ini.
+  Bila pertanyaannya gagal, purge kunjungan membatalkan
+  putaran tenant itu dan lanjut ke tenant lain; job komentar berhenti.
+- **Langganan, catatan, permintaan komisi, dan prospek juga tetap ada** (#2463), sejak
+  permintaannya dicatat. `data-lifecycle:archive-purge` menyimpan langganan buletin pada alamat
+  orang itu, catatan pemberitahuan penghapusannya, dan catatan permintaan subjek data tentang
+  akunnya. Catatan itu baru diarsipkan setelah boleh dihapus, dan tidak ditahan setelah
+  penghapusan akunnya selesai (ADR-0203 bagian 7 butir 8).
+  `hr-commission:intents:post` menyimpan permintaan intake miliknya yang sudah selesai.
+  `crm-leads:retention:sweep` beserta pemberitahuan sebelumnya melewati prospek yang tertaut ke
+  profilnya, dan `crm-follow-up:retention:purge` menyimpan tugasnya. Tautkan prospek ke profil
+  bila harus ditahan, atau pasang legal hold. Bila pertanyaannya gagal, job itu tidak menghapus
+  apa pun dan melaporkan kegagalannya.
+- **Di luar cakupan** (ADR-0203 bagian 7 butir 9): baris yang tidak terikat ke orang tanpa
+  aturan identitas baru tetap dihapus menurut umur. Yaitu baris yang hanya memuat nomor
+  telepon atau nomor atau alamat yang di-hash atau dienkripsi, event provider surel dan
+  penerima uji kirim, kunjungan dan komentar anonim, kontak dan percakapan obrolan tanpa
+  profil, prospek tanpa tautan, serta log dan antrean teknis. Pasang legal hold bila Anda
+  memerlukannya; ia berlaku untuk seluruh tabel.
+- **Juga di luar cakupan, karena alasan lain** (butir 10): hibah akses delegasi, instance dan
+  riwayat workflow. Barisnya menyebut akun, tetapi barisnya catatan kewenangan dan siapa
+  bertindak, bukan data tentang orang itu. Legal hold pada deskriptor lifecycle tabelnya
+  menyimpannya; tabel tanpa deskriptor memerlukan legal hold seluruh tenant.
+- **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job pesan, kunjungan, dan komentar (misalnya grant
   hilang), seluruh putaran tenant itu dibatalkan: tidak ada yang dihapus, dan untuk Telegram
   serta WhatsApp kedaluwarsa pesan yang menunggu, pengosongan isinya, dan pengakhiran ikatan
   Telegram juga dibatalkan. Job berhenti, jadi tenant berikutnya tidak diproses pada run itu.
@@ -397,6 +429,19 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   Di job surel, kegagalan yang sama membatalkan seluruh putaran tenant itu (termasuk event
   provider dan penerima uji kirim), keluarannya menghitungnya di `failedTenants`, dan tenant
   lain tetap diproses.
+- **Draf formulir, undangan, dan permintaan pendaftaran milik akun juga tetap ada** (#2463),
+  sejak permintaan diterima: `form-drafts:purge` menyimpan draf yang dibuat akun itu (tetap
+  ditandai `expired` bila sudah waktunya), dan `data-lifecycle:archive-purge` menyimpan
+  undangan yang diterima akun itu serta permintaan yang disetujui yang menjadi asal akunnya.
+  Undangan yang tidak pernah diterima dan permintaan tanpa akun hanya memuat alamat.
+  Keduanya tetap ada bila alamat itu identitas login atau identifier email milik orang yang
+  dibatasi. Baris untuk alamat yang tidak lagi dimiliki orangnya dihapus menurut umur, dan
+  baris untuk alamat bersama disimpan lebih lama; pasang legal hold bila Anda memerlukan
+  baris yang terlewat. Undangan dan permintaan milik akun yang penghapusannya sudah dijalankan
+  tidak ditahan. Tidak ada lantai basis data untuk ketiga tabel ini. Bila pertanyaannya
+  gagal, `form-drafts:purge` tidak menghapus apa pun untuk tenant itu dan berhenti dengan
+  galat, jadi tenant berikutnya tidak diproses pada run itu, dan
+  job arsip dan purge melaporkan descriptor yang gagal.
 - **Jangan ditulis di catatan atau alasan:** data kesehatan dan rincian lain yang tidak
   diperlukan untuk keputusannya. Teks ini ikut dalam ekspor data orangnya.
 - **Setelah pemulihan**, pembatasan yang dibuat sesudah cadangan hilang, dan tidak ada apa

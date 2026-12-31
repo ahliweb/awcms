@@ -29,6 +29,8 @@ import { POST as enrollStartPOST } from "../src/pages/api/v1/auth/mfa/totp/enrol
 import { POST as enrollVerifyPOST } from "../src/pages/api/v1/auth/mfa/totp/enroll/verify";
 import { POST as passwordChangePOST } from "../src/pages/api/v1/auth/password/change";
 import { POST as switchPOST } from "../src/pages/api/v1/auth/session/switch";
+import { POST as selectTenantPOST } from "../src/pages/api/v1/auth/session/tenant";
+import { replayCredentialChange } from "../src/modules/identity-access/application/credential-change-replay";
 import { POST as stepUpPOST } from "../src/pages/api/v1/auth/mfa/step-up";
 import { POST as adminResetPOST } from "../src/pages/api/v1/auth/mfa/admin/reset";
 import { hashNewPassword, hashPassword } from "../src/lib/auth/password";
@@ -56,7 +58,10 @@ import {
 } from "../src/lib/auth/reset-token";
 import { restampOwnSessionAfterCredentialChange } from "../src/modules/identity-access/application/session-directory";
 import { resolveActiveSession } from "../src/modules/identity-access/application/session-lookup";
-import { PENDING_ENROLLMENT_MAX_FAILURES } from "../src/modules/identity-access/application/mfa";
+import {
+  createEnrollmentGrant,
+  PENDING_ENROLLMENT_MAX_FAILURES
+} from "../src/modules/identity-access/application/mfa";
 
 const DATABASE_URL =
   process.env.MFA_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -188,6 +193,8 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
       await sql`DELETE FROM awcms_tenant_users WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_identities WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_profiles WHERE tenant_id = ${tenantId}`;
+      // A changed password or factor is in the ledger (ADR-0209).
+      await sql`DELETE FROM awcms_executed_erasures WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenants WHERE id = ${tenantId}`;
     }
 
@@ -269,6 +276,13 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
       await tx`UPDATE awcms_identities SET principal_id = NULL WHERE id = ${identityId}`;
     });
   }
+
+  /** As the application: a credential change is recorded for its tenant. */
+  const inTenant = <T>(tenantId: string, fn: (t: Bun.SQL) => Promise<T>) =>
+    sql.begin(async (t) => {
+      await t`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+      return fn(t);
+    });
 
   async function principalOf(identityId: string): Promise<string> {
     const rows = (await sql`
@@ -619,7 +633,9 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const newHash = await hashPassword(OTHER_PASSWORD);
     await sql`SELECT set_config('app.current_tenant_id', ${tenantA}, false)`;
     await sql`UPDATE awcms_identities SET password_hash = ${newHash} WHERE id = ${userA.identityId}`;
-    await setPrincipalCredential(sql, principalId, newHash);
+    await inTenant(tenantA, (t) =>
+      setPrincipalCredential(t, principalId, newHash)
+    );
     return { tenantA, tenantB, userA, userB, principalId };
   }
 
@@ -1003,10 +1019,10 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const loginIdentifier = `unl-${Math.random().toString(36).slice(2)}`;
     const userA = await seedUser(tenantA, loginIdentifier);
     const newHash = await hashPassword(OTHER_PASSWORD);
-    await setPrincipalCredential(
-      sql,
-      await principalOf(userA.identityId),
-      newHash
+    const linkedPrincipal = await principalOf(userA.identityId);
+
+    await inTenant(tenantA, (t) =>
+      setPrincipalCredential(t, linkedPrincipal, newHash)
     );
 
     // Tenant B's identity for the same address was never linked to the principal.
@@ -1209,10 +1225,10 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const userB = await seedUser(tenantB, loginIdentifier);
     const principalId = await principalOf(userA.identityId);
     // The person's live credential is the PRINCIPAL's (the leaked password).
-    await setPrincipalCredential(
-      sql,
-      principalId,
-      await hashPassword(PASSWORD)
+    const leakedHash = await hashPassword(PASSWORD);
+
+    await inTenant(tenantA, (t) =>
+      setPrincipalCredential(t, principalId, leakedHash)
     );
 
     // Tenant B's identity was never linked (the missed-writer case).
@@ -1289,10 +1305,10 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const thiefs = await mintSession(tenantId, user.identityId, "local");
 
     // The credential changes: both sessions are now behind the new epoch.
-    await setPrincipalCredential(
-      sql,
-      principalId,
-      await hashPassword(NEW_PASSWORD)
+    const changedHash = await hashPassword(NEW_PASSWORD);
+
+    await inTenant(tenantId, (t) =>
+      setPrincipalCredential(t, principalId, changedHash)
     );
     await sql`SELECT set_config('app.current_tenant_id', ${tenantId}, false)`;
     await restampOwnSessionAfterCredentialChange(
@@ -1341,10 +1357,15 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const tenantId = await createTenant();
     const user = await seedUser(tenantId);
     await seedActiveFactor(user.identityId, generateTotpSecret());
-    await sql`
+    const codeOwner = await principalOf(user.identityId);
+
+    await inTenant(
+      tenantId,
+      async (t) => t`
       INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
-      VALUES (${await principalOf(user.identityId)}, ${hashLegacyRecoveryCode("LOGINRC1")})
-    `;
+      VALUES (${codeOwner}, ${hashLegacyRecoveryCode("LOGINRC1")})
+    `
+    );
 
     const login = await callRoute(loginPOST, {
       tenantId,
@@ -1389,10 +1410,13 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     // Seed a recovery code for step-up (not timestep-bound, avoids collision).
     // Principal-owned since ADR-0168 A1 (`sql/442`): no factor id.
     const adminPrincipal = await principalOf(admin.identityId);
-    await sql`
+    await inTenant(
+      tenantId,
+      async (t) => t`
       INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
       VALUES (${adminPrincipal}, ${hashLegacyRecoveryCode("RECOVER1")})
-    `;
+    `
+    );
 
     // A target user with MFA to be reset.
     const target = await seedUser(tenantId);
@@ -1545,5 +1569,215 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     // AFTER a valid password — so it cannot add a pre-authentication timing
     // signal. A wall-clock assertion here would be flaky; the response
     // equivalence above is the robust, deterministic proof.
+  });
+
+  /**
+   * ADR-0209: the state after `erasures:replay` repeated a change of the second
+   * factor, with the password the person set again afterwards.
+   */
+  async function replayedPerson() {
+    const tenantId = await createTenant();
+    const user = await seedUser(tenantId);
+    const oldSecret = generateTotpSecret();
+    await seedActiveFactor(user.identityId, oldSecret);
+    const principalId = await principalOf(user.identityId);
+    const hash = await hashPassword(PASSWORD);
+
+    await inTenant(tenantId, async (tx) => {
+      await replayCredentialChange(
+        tx,
+        tenantId,
+        "mfa_changed",
+        principalId,
+        new Date()
+      );
+      await setPrincipalCredential(tx, principalId, hash);
+    });
+
+    return { tenantId, user, principalId, oldSecret };
+  }
+
+  const signIn = (
+    tenantId: string,
+    loginIdentifier: string,
+    headers?: Record<string, string>
+  ) =>
+    callRoute(loginPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers,
+      body: { loginIdentifier, password: PASSWORD }
+    });
+
+  test("#2437: after a restore a new factor is enrolled before a session, with no tenant policy asking", async () => {
+    const { tenantId, user } = await replayedPerson();
+    const login = await signIn(tenantId, user.loginIdentifier);
+
+    expect(login.status).toBe(401);
+    expect(login.body.error.code).toBe("MFA_ENROLLMENT_REQUIRED");
+
+    const [sessions] = (await sql`
+      SELECT count(*)::int AS n FROM awcms_sessions
+      WHERE tenant_id = ${tenantId} AND identity_id = ${user.identityId}
+    `) as { n: number }[];
+
+    expect(sessions!.n).toBe(0);
+
+    const headers = {
+      "x-awcms-mfa-enrollment-token": login.body.error.details
+        .mfaEnrollmentToken as string
+    };
+    const start = await callRoute(enrollStartPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers
+    });
+
+    expect(start.status).toBe(200);
+
+    const secret = base32Decode(start.body.data.secret as string);
+    const done = await callRoute(enrollVerifyPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers,
+      body: { code: generateTotpCode(secret, Date.now(), CODE_OPTS) }
+    });
+
+    expect(done.status).toBe(200);
+    expect(done.body.data.assuranceLevel).toBe("aal2");
+
+    // The mark is met: the next sign-in is an ordinary challenge.
+    const again = await signIn(tenantId, user.loginIdentifier);
+
+    expect(again.body.error.code).toBe("MFA_REQUIRED");
+  });
+
+  test("#2437: the factor of the backup does not stand in for the new one", async () => {
+    const { tenantId, principalId, oldSecret, user } = await replayedPerson();
+    const login = await signIn(tenantId, user.loginIdentifier);
+
+    expect(login.body.error.details.mfaChallengeToken).toBeUndefined();
+
+    const [live] = (await sql`
+      SELECT count(*)::int AS n FROM awcms_principal_mfa_factors
+      WHERE principal_id = ${principalId} AND status IN ('active', 'pending')
+    `) as { n: number }[];
+
+    expect(live!.n).toBe(0);
+
+    const stepUp = await callRoute(challengeVerifyPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        mfaChallengeToken: login.body.error.details.mfaEnrollmentToken,
+        code: generateTotpCode(oldSecret, Date.now(), CODE_OPTS)
+      }
+    });
+
+    expect(stepUp.status).not.toBe(200);
+  });
+
+  test("#2437: a sign-in without a tenant header ends in the same enrollment", async () => {
+    const { tenantId, user } = await replayedPerson();
+    const tenantless = await signIn("", user.loginIdentifier);
+
+    expect(tenantless.status).toBe(409);
+
+    const selected = await callRoute(selectTenantPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        principalToken: tenantless.body.error.details.principalToken,
+        tenantId
+      }
+    });
+
+    expect(selected.status).toBe(401);
+    expect(selected.body.error.code).toBe("MFA_ENROLLMENT_REQUIRED");
+  });
+
+  test("#2437: nothing issued before the replay is honored after it", async () => {
+    const tenantId = await createTenant();
+    const user = await seedUser(tenantId);
+    const oldSecret = generateTotpSecret();
+    await seedActiveFactor(user.identityId, oldSecret);
+    const principalId = await principalOf(user.identityId);
+    const hash = await hashPassword(PASSWORD);
+
+    await inTenant(tenantId, (tx) =>
+      setPrincipalCredential(tx, principalId, hash)
+    );
+
+    const challenged = await signIn(tenantId, user.loginIdentifier);
+    const tenantless = await signIn("", user.loginIdentifier);
+    const granted = await inTenant(tenantId, (tx) =>
+      createEnrollmentGrant(
+        tx,
+        tenantId,
+        user.identityId,
+        300,
+        new Date(),
+        "login"
+      )
+    );
+
+    expect(challenged.body.error.code).toBe("MFA_REQUIRED");
+    expect(tenantless.status).toBe(409);
+
+    await inTenant(tenantId, (tx) =>
+      replayCredentialChange(
+        tx,
+        tenantId,
+        "mfa_changed",
+        principalId,
+        new Date()
+      )
+    );
+
+    const challenge = await callRoute(challengeVerifyPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        mfaChallengeToken: challenged.body.error.details.mfaChallengeToken,
+        code: generateTotpCode(oldSecret, Date.now(), CODE_OPTS)
+      }
+    });
+
+    expect(challenge.status).toBe(401);
+
+    const selected = await callRoute(selectTenantPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        principalToken: tenantless.body.error.details.principalToken,
+        tenantId
+      }
+    });
+
+    expect(selected.body.error.code).toBe("INVALID_CREDENTIALS");
+
+    const start = await callRoute(enrollStartPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers: { "x-awcms-mfa-enrollment-token": granted.token }
+    });
+
+    expect(start.status).toBe(401);
+  });
+
+  test("#2437: with enrollment turned off the sign-in is refused, not let through", async () => {
+    const { tenantId, user } = await replayedPerson();
+
+    process.env.AUTH_MFA_ENABLED = "false";
+
+    try {
+      const login = await signIn(tenantId, user.loginIdentifier);
+
+      expect(login.status).toBe(403);
+      expect(login.body.error.code).toBe("MFA_DISABLED");
+      expect(login.body.data).toBeUndefined();
+    } finally {
+      process.env.AUTH_MFA_ENABLED = "true";
+    }
   });
 });

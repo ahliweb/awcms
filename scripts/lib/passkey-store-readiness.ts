@@ -103,6 +103,12 @@ export const PASSKEY_GUARD_TRIGGERS: readonly {
     definition: `CREATE TRIGGER awcms_principals_webauthn_user_handle_update BEFORE UPDATE ON ${PRINCIPAL_TABLE} FOR EACH ROW WHEN ((new.webauthn_user_handle IS DISTINCT FROM old.webauthn_user_handle)) EXECUTE FUNCTION awcms_principals_webauthn_user_handle_guard()`
   },
   {
+    // sql/1370 (ADR-0209): AFTER, and it only records that the password changed.
+    table: PRINCIPAL_TABLE,
+    trigger: "awcms_principals_record_password_change",
+    definition: `CREATE TRIGGER awcms_principals_record_password_change AFTER UPDATE OF password_hash ON ${PRINCIPAL_TABLE} FOR EACH ROW WHEN (((new.password_hash IS DISTINCT FROM old.password_hash) AND ((old.password_hash IS NOT NULL) OR (new.credential_epoch IS DISTINCT FROM old.credential_epoch)))) EXECUTE FUNCTION awcms_record_credential_change('password_changed')`
+  },
+  {
     table: "awcms_passkey_challenges",
     trigger: "awcms_passkey_challenges_guard",
     definition:

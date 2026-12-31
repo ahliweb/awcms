@@ -93,20 +93,22 @@ Its purge is run by `bun run edge-cache:purge` and honours legal holds over
 The descriptors below are **target ERP examples** (not registered in code
 yet — there is no finance/inventory/HR-payroll module yet):
 
-| Descriptor key                             | Table                                         | Owner            | Mode        | Retention class         |
-| ------------------------------------------ | --------------------------------------------- | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                     | `awcms_audit_events`                          | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`                   | `awcms_ledger_entries`                        | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.compensation`                  | `awcms_hr_compensation` (built)               | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.periods`                       | `awcms_hr_payroll_periods` (built)            | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.runs`                          | `awcms_hr_payroll_runs` (built)               | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_lines`                     | `awcms_hr_payroll_run_lines` (built)          | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_events`                    | `awcms_hr_payroll_run_events` (built)         | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.recovery_approvals`            | `awcms_hr_payroll_recovery_approvals` (built) | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.deduction_types`               | `awcms_hr_payroll_deduction_types` (built)    | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.*` (payslips, payout accounts) | not created yet                               | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `integration.webhook_delivery_events`      | `awcms_webhook_delivery_events`               | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`       | `awcms_data_lifecycle_runs`                   | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                        | Table                                                                   | Owner            | Mode        | Retention class         |
+| ------------------------------------- | ----------------------------------------------------------------------- | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                | `awcms_audit_events`                                                    | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`              | `awcms_ledger_entries`                                                  | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.compensation`             | `awcms_hr_compensation` (built)                                         | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.periods`                  | `awcms_hr_payroll_periods` (built)                                      | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.runs`                     | `awcms_hr_payroll_runs` (built)                                         | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_lines`                | `awcms_hr_payroll_run_lines` (built)                                    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_events`               | `awcms_hr_payroll_run_events` (built)                                   | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.recovery_approvals`       | `awcms_hr_payroll_recovery_approvals` (built)                           | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.deduction_types`          | `awcms_hr_payroll_deduction_types` (built)                              | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.payout_accounts`          | `awcms_hr_payout_accounts` (built; period after retirement not decided) | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.*` (payslips)             | not created yet                                                         | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.rule_run_decisions`       | `awcms_hr_payroll_rule_run_decisions` (built)                           | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events`                                         | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`                                             | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Data retention (per descriptor)
 
@@ -182,7 +184,7 @@ Named in the privacy policy only:
 No notice, because nothing about a person is erased automatically:
 
 - **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30
-- **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
+- **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
 
 An identifier that was deleted on its own, without its profile, is also erased after 90
 days. No code deletes one like that today, so there is no notice for it.
@@ -336,7 +338,7 @@ before this change and refuses rows in this scope from then on.
 
 A person may ask that their data is only stored and no longer used. The rules are in
 [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
-(proposed). The screen is the section "Restrictions of processing" on `/admin/subject-requests`
+(accepted). The screen is the section "Restrictions of processing" on `/admin/subject-requests`
 (it also needs `data_lifecycle.subject_request.read` to open); the API is under
 `/api/v1/data-lifecycle/processing-restrictions`.
 
@@ -380,7 +382,37 @@ A person may ask that their data is only stored and no longer used. The rules ar
   test-send recipients are still purged by age. WhatsApp rows that hold only a number or a hash of one (a message without a
   profile, service windows, webhook receipts, media requests) are not matched here and are
   still purged. Expiry of waiting messages goes on. If you need evidence that is not covered here, place a legal hold.
-- **When the restriction question fails** in one of these three jobs (for example a missing
+- **Visits and comments of an account stay too** (#2463), from the moment of the request:
+  `analytics:purge` (and the on-demand purge) neither deletes, clears nor anonymizes the visit
+  events and sessions that name the account, and `comments:retention` keeps the author fields
+  of the registered author's comments. Anonymous visits and comments, reply subscriptions,
+  abuse reports and the daily totals name no account and are not covered. The public visit
+  beacon records no account today, so the visits it collects are purged by age. Rows the
+  person's own erasure already marked `[erased]` are not held. There is no database floor
+  for these tables. When the
+  question fails, the visit purge rolls back that tenant and goes on with the others; the
+  comment job stops.
+- **Subscriptions, records, commission requests and leads stay too** (#2463), from the moment
+  of the request. `data-lifecycle:archive-purge` keeps newsletter subscriptions at the person's
+  address, their erasure notices, and the records of the data-subject requests about their
+  account. Those records are archived only once they may go, and are not held after the
+  account's erasure has completed (ADR-0203 section 7 point 8).
+  `hr-commission:intents:post` keeps their settled intake requests.
+  `crm-leads:retention:sweep` and the notice before it leave out a lead linked to their
+  profile, and `crm-follow-up:retention:purge` keeps its tasks. Link a lead to the profile if
+  it has to be held, or place a legal hold. When the question fails, that job deletes nothing
+  and reports the failure.
+- **Out of scope** (ADR-0203 section 7 point 9): rows that are not tied to a person without a
+  new identity rule are still deleted by age. These are rows with only a phone number or a
+  hashed or encrypted number or address, email provider events and test-send recipients,
+  anonymous visits and comments, chat contacts and conversations without a profile, leads
+  without a link, and technical logs and queues. Place a legal hold when you need them; it
+  covers a whole table.
+- **Also out of scope, for another reason** (point 10): delegated access grants, workflow
+  instances and history. They name accounts, but they are records of authority and of who
+  acted, not data about that person. A legal hold on the table's lifecycle descriptor keeps
+  them; a table without a descriptor needs a tenant-wide legal hold.
+- **When the restriction question fails** in one of the three message, visit and comment jobs (for example a missing
   grant), the whole pass of that tenant is rolled back: nothing is deleted, and for Telegram
   and WhatsApp the expiry of waiting messages, the clearing of their content and the ending
   of Telegram bindings are undone too. The job stops, so later tenants are not processed in
@@ -388,6 +420,19 @@ A person may ask that their data is only stored and no longer used. The rules ar
   In the email job the same failure rolls back the whole pass of that tenant (provider
   events and test-send recipients included), the output counts it in `failedTenants`, and
   the other tenants still run.
+- **Form drafts, invitations and registration requests of an account stay too** (#2463),
+  from the moment of the request: `form-drafts:purge` keeps the drafts the account created
+  (they are still marked `expired` when due), and `data-lifecycle:archive-purge` keeps the
+  invitation the account accepted and the approved request it was created from. An
+  invitation nobody accepted and a request without an account hold only an address. They
+  stay when it is a login or email identifier of the restricted person. A row for an address
+  the person no longer has is purged by age, and a row for a shared address is kept longer;
+  place a legal hold when you need one that is missed.
+  Invitations and requests of an account whose erasure has run are not held. There is no
+  database floor for these three tables. When the question fails, `form-drafts:purge`
+  deletes nothing for that tenant and stops with an error, so later tenants are not
+  processed in that run, and the archive and purge job reports
+  the failed descriptor.
 - **Not in the note or the reasons:** health data and other details that the decision does
   not need. These texts are part of the person's export.
 - **After a restore** a restriction made after the backup is gone, and nothing outside the

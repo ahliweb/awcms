@@ -1574,6 +1574,16 @@ export const identityAccessModule = defineModule({
   exemptions: {
     boundedByDesign: [
       {
+        table: "awcms_abac_policies",
+        reason:
+          "sql/005: unique on (tenant_id, policy_code). Only administrators insert policies, through two paths (application/abac-admin.ts and application/abac-policy-directory.ts); no visitor or job does. No application code deletes a policy, it can only be edited or disabled. There is no cap on the number of codes, so it grows with the policies administrators author."
+      },
+      {
+        table: "awcms_tenant_mfa_policies",
+        reason:
+          "sql/024: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the administrator policy upsert in application/tenant-mfa-policy.ts. Grows only with the number of tenants."
+      },
+      {
         table: "awcms_identities",
         reason:
           "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per login identifier per tenant (unique index) and created only by an invitation, a self-registration, an SSO first sign-in or a bootstrap, never by a sign-in itself: the ceiling is the number of accounts, not traffic. Basis: operational and contractual, the account exists as long as the person uses it. Policy: kept while the account is active; after the account is deactivated (status inactive, there is no deleted_at) the row is anonymised 90 days later through ADR-0094 (login_identifier and password_hash overwritten, the id kept because audit events and decision logs point at it). Automation since Issue #1834: the clock is awcms_tenant_users.deactivated_at (sql/880, stamped by a trigger from status, so no statement can back-date or reset it; rows already inactive at that release started counting at the migration), and the scheduled data-lifecycle:retention-anonymization:propose job (sql/881) opens a pending_approval erasure request for each account due, never for an active account, the last administrator, an account under a legal hold that reaches the class, or a person already erased. The job ERASES NOTHING: a human checker approves through the ordinary decide endpoint, which re-checks that the account is still due and executes only the identity_access and profile_identity descriptors. The owner decided on 2026-12-07 NOT to waive the checker (ADR-0184): approval is ONE human, because a sweep proposal has no maker."
@@ -1830,10 +1840,21 @@ export const identityAccessModule = defineModule({
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive old rows. A reviewed one never re-enters the queue; one nobody reviewed does, until the next purge.",
       executionMode: "generic",
       purgeableRows: {
-        rows: "all",
-        stateColumns: ["status", "reviewed_at"],
+        rows: "only",
+        anyOf: [
+          [
+            { column: "created_identity_id", isNull: true },
+            { personByAddress: "login_identifier" }
+          ],
+          [
+            {
+              personVia: "awcms_identities",
+              match: { id: "created_identity_id" }
+            }
+          ]
+        ],
         reason:
-          "A request nobody answered in the retention period goes like an answered one: it holds the address of an applicant who was never admitted, and the applicant can ask again."
+          "A request nobody answered in the retention period goes like an answered one: it holds the address of an applicant who was never admitted, and the applicant can ask again. The request an account was created from, and a request without an account whose address is a login or email identifier of a restricted person, stay while that person's processing is restricted (ADR-0203)."
       }
     },
     /**
@@ -1904,9 +1925,22 @@ export const identityAccessModule = defineModule({
       executionMode: "generic",
       purgeableRows: {
         rows: "only",
-        anyOf: [[{ column: "expires_at", before: "cutoff" }]],
+        anyOf: [
+          [
+            { column: "expires_at", before: "cutoff" },
+            { column: "accepted_tenant_user_id", isNull: true },
+            { personByAddress: "login_identifier" }
+          ],
+          [
+            { column: "expires_at", before: "cutoff" },
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "accepted_tenant_user_id" }
+            }
+          ]
+        ],
         reason:
-          "Sending an invitation again gives an old row a new link. The days count from the end of the last link."
+          "Sending an invitation again gives an old row a new link. The days count from the end of the last link. An accepted invitation, and an unaccepted one whose address is a login or email identifier of a restricted person, stay while that person's processing is restricted (ADR-0203)."
       }
     },
     /**

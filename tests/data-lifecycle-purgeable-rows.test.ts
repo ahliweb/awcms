@@ -200,6 +200,59 @@ describe("the gate", () => {
   });
 });
 
+describe("an archive mark per row (Issue #2463)", () => {
+  const requests = generic.find(
+    (d) => d.key === "data_lifecycle.subject_requests"
+  )!;
+  const table = [
+    {
+      name: "x.sql",
+      sql: "CREATE TABLE IF NOT EXISTS awcms_subject_requests (\n  id uuid,\n  tenant_id uuid,\n  status text,\n  created_at timestamptz,\n  decided_at timestamptz,\n  subject_tenant_user_id uuid\n);"
+    }
+  ];
+  const problems = (descriptor: HighVolumeTableDescriptor): string[] =>
+    [
+      ...validateLifecycleRegistry([
+        {
+          key: descriptor.ownerModuleKey,
+          dataLifecycle: [descriptor]
+        } as ModuleDescriptor
+      ]).issues,
+      ...findPurgeableRowsProblems([descriptor], parseTableColumns(table))
+    ].map((issue) => issue.message);
+
+  test("an archived table that asks about a person has to have the mark", () => {
+    const { archivedColumn: _mark, ...archive } = requests.archive;
+
+    expect(problems({ ...requests, archive }).join("\n")).toContain(
+      "needs archive.archivedColumn"
+    );
+  });
+
+  test("the mark needs an archive, and its column has to exist", () => {
+    expect(
+      problems({
+        ...requests,
+        archive: { ...requests.archive, archivable: false }
+      }).join("\n")
+    ).toContain("needs archive.archivable true");
+    expect(problems(requests).join("\n")).toContain(
+      "awcms_subject_requests.archived_at, which does not exist"
+    );
+  });
+
+  test("with the mark nothing is held back, without it the archive stops", () => {
+    const marked = purgeCandidates(requests, TENANT, CUTOFF);
+    const { archivedColumn: _mark, ...archive } = requests.archive;
+
+    expect(marked.archivedColumn).toBe("archived_at");
+    expect(marked.archiveBarrier).toBe("");
+    expect(
+      purgeCandidates({ ...requests, archive }, TENANT, CUTOFF).archiveBarrier
+    ).toContain("COALESCE");
+  });
+});
+
 describe("the decisions", () => {
   const keys = (rows: string) =>
     generic
@@ -210,11 +263,13 @@ describe("the decisions", () => {
   test("the tables that keep some or all old rows", () => {
     expect(keys("none")).toEqual(["omes_control.repository_progress_config"]);
     expect(keys("only")).toEqual([
+      "data_lifecycle.erasure_notices",
       "data_lifecycle.subject_requests",
       "hr_workforce.attendance_location_evidence",
       "identity_access.delegated_access_grants",
       "identity_access.invitations",
       "identity_access.password_reset_tokens",
+      "identity_access.registration_requests",
       "newsletter.subscribers",
       "omes_control.ai_egress_approvals",
       "omes_control.ai_privacy_posture",
@@ -222,9 +277,10 @@ describe("the decisions", () => {
       "omes_control.enrollments",
       "omes_control.jobs",
       "omes_control.operation_requests",
-      "omes_control.servers"
+      "omes_control.servers",
+      "tax.snapshots"
     ]);
-    expect(keys("all").length).toBe(generic.length - 14);
+    expect(keys("all").length).toBe(generic.length - 17);
   });
 });
 
@@ -289,6 +345,49 @@ describe("the clause", () => {
     );
   });
 
+  test("a row without an account asks by its address, in its tenant", () => {
+    for (const key of [
+      "identity_access.invitations",
+      "identity_access.registration_requests"
+    ]) {
+      const descriptor = generic.find((d) => d.key === key)!;
+      const { where } = purgeCandidates(descriptor, TENANT, CUTOFF);
+
+      expect(where).toContain(
+        "p.tenant_id = r.tenant_id AND p.status IN ('requested', 'applied') AND r.login_identifier <> '[erased]' AND lower(btrim(i.login_identifier)) = lower(btrim(r.login_identifier))"
+      );
+      expect(where).toContain(
+        "pi.identifier_type = 'email' AND pi.normalized_value = lower(btrim(r.login_identifier))"
+      );
+    }
+
+    expect(() =>
+      purgeCandidates(
+        withStatement({
+          rows: "only",
+          anyOf: [[{ personByAddress: "a) OR (true" }]],
+          reason: "x"
+        }),
+        TENANT,
+        CUTOFF
+      )
+    ).toThrow("unsafe");
+  });
+
+  test("an account names its person, and a completed erasure lets the row go", () => {
+    const invitations = generic.find(
+      (d) => d.key === "identity_access.invitations"
+    )!;
+    const { where } = purgeCandidates(invitations, TENANT, CUTOFF);
+
+    expect(where).toContain(
+      "FROM awcms_tenant_users AS o WHERE o.tenant_id = r.tenant_id AND o.id = r.accepted_tenant_user_id AND EXISTS (SELECT 1 FROM awcms_identities AS i"
+    );
+    expect(where).toContain("p.profile_id = i.profile_id");
+    expect(where).toContain("p.subject_tenant_user_id = o.id");
+    expect(where).toContain("r.accepted_tenant_user_id IS NULL");
+  });
+
   test("the table that names the person has to name one", () => {
     expect(
       gate(
@@ -326,7 +425,7 @@ describe("the clause", () => {
         `r.tenant_id = $1 AND r.${descriptor.cursorColumn} < `
       );
       expect(where.split("EXISTS (").length).toBe(
-        where.split(/[op]\.tenant_id = [ro]\.tenant_id/).length
+        where.split(/[iop]\.tenant_id = [ro]\.tenant_id/).length
       );
     }
   });

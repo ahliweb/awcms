@@ -112,11 +112,11 @@ only reporting it:
 - The write is its **own committed statement**, independent of whatever import
   transaction did or did not open — the concern this exists to close is
   exactly a rejection row that vanishes with a rollback.
-- **Re-running the same bad dump is a no-op on the row**: the dataset code is
-  deterministic (commit + checksum), so the second attempt updates the
-  existing `rejected` row's reason/timestamp in place (`ON CONFLICT … DO
-UPDATE … WHERE status = 'rejected'`) rather than erroring on the unique
-  constraint or piling up duplicates.
+- **A rejected attempt has a dataset code of its own**: the code of the dataset
+  (commit + checksum) with `-rejected` after it. It therefore never blocks a
+  later import of the same dump, for example after the manifest was corrected,
+  and never touches a dataset that was imported. The same bad dump again
+  updates the reason and timestamp of that one row.
 - A dry run (no `--commit`) still writes nothing at all, rejected row
   included — the "parse, validate, report" contract is unchanged.
 - A `rejected` dataset can never be activated — `activateDataset` only accepts

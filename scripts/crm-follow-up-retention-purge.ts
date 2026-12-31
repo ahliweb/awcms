@@ -24,6 +24,7 @@
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import { logScriptFailure } from "../src/lib/logging/error-log";
+import { crmLeadRestrictionHoldPortAdapter } from "../src/modules/crm-leads/application/lead-restriction-hold-port-adapter";
 import { createCrmLeadPortAdapter } from "../src/modules/crm-leads/application/crm-lead-port-adapter";
 import { purgeCrmFollowUp } from "../src/modules/crm-follow-up/application/crm-follow-up-retention-purge";
 import {
@@ -70,9 +71,13 @@ export async function purgeAllTenants(
   for (const tenant of tenants) {
     try {
       for (let pass = 0; pass < MAX_PASSES_PER_TENANT; pass += 1) {
-        const result = await purge(sql, tenant.id, legalHoldGuardPortAdapter, {
-          correlationId
-        });
+        const result = await purge(
+          sql,
+          tenant.id,
+          legalHoldGuardPortAdapter,
+          crmLeadRestrictionHoldPortAdapter,
+          { correlationId }
+        );
 
         totals.tasks += result.purgedTasks;
         totals.actions += result.purgedActions;

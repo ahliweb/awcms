@@ -6,6 +6,10 @@
  *   - `awcms_channel_secret_rekey` (sql/1086) is the login of the key-rotation
  *     job.
  *
+ * It also pins what the web role itself may select from the table (sql/1340):
+ * every column but `ciphertext`, and no table-level SELECT
+ * ({@link findChannelSecretAppReadFindings}).
+ *
  * The exact text is pinned here and compared by the helpers of
  * `scripts/security-readiness.ts` (`findChannelSecretAccessFindings`); the roles
  * are checked by {@link findChannelSecretRoleFindings}. The pins say the objects
@@ -31,6 +35,19 @@ const APP_ROLE = "awcms_app";
 type ColumnGrants = Readonly<
   Record<string, Readonly<Partial<Record<string, readonly string[]>>>>
 >;
+
+/** sql/1340: the columns the web role may select. `ciphertext` is not one. */
+export const CHANNEL_SECRET_APP_SELECT_COLUMNS = [
+  "created_at",
+  "created_by",
+  "id",
+  "key_id",
+  "purpose",
+  "rotated_at",
+  "tenant_id",
+  "updated_at",
+  "version"
+] as const;
 
 /** sql/1085: EVERY privilege the owner of the function holds, as columns. */
 export const CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS = {
@@ -268,6 +285,53 @@ export async function findNarrowRoleFindings(
   return findings;
 }
 
+/**
+ * The EFFECTIVE read right of the web role on the store (sql/1340): a grant to
+ * `PUBLIC` or through a membership counts, so this asks `has_*_privilege`.
+ * `has_column_privilege` is true under a table-wide grant as well.
+ */
+export async function findChannelSecretAppReadFindings(
+  db: Bun.SQL
+): Promise<string[]> {
+  const rows = (await db`
+    SELECT a.attname::text AS column_name,
+           has_column_privilege(r.oid, a.attrelid, a.attnum, 'SELECT') AS held,
+           has_table_privilege(r.oid, a.attrelid, 'SELECT') AS whole_table
+    FROM pg_roles r
+    JOIN pg_attribute a ON a.attrelid = to_regclass(${STORE_TABLE})
+      AND a.attnum > 0 AND NOT a.attisdropped
+    WHERE r.rolname = ${APP_ROLE}
+    ORDER BY 1
+  `) as { column_name: string; held: boolean; whole_table: boolean }[];
+
+  if (rows.length === 0) {
+    return [`role ${APP_ROLE} or table ${STORE_TABLE} is missing`];
+  }
+
+  const findings: string[] = [];
+  const reviewed: readonly string[] = CHANNEL_SECRET_APP_SELECT_COLUMNS;
+
+  if (rows[0]!.whole_table) {
+    findings.push(
+      `${APP_ROLE} holds SELECT on ${STORE_TABLE} at table level (sql/1340)`
+    );
+  }
+  for (const { column_name: column, held } of rows) {
+    if (held && !reviewed.includes(column)) {
+      findings.push(
+        `${APP_ROLE} can select ${STORE_TABLE}.${column}, which is not a reviewed column (sql/1340)`
+      );
+    }
+    if (!held && reviewed.includes(column)) {
+      findings.push(
+        `${APP_ROLE} lost SELECT on ${STORE_TABLE}.${column} (sql/1340)`
+      );
+    }
+  }
+
+  return findings;
+}
+
 /** Attributes, exact privileges, ownership and policies of both roles, and the session bounds of the one that logs in. */
 export async function findChannelSecretRoleFindings(
   db: Bun.SQL
@@ -393,6 +457,18 @@ export async function probeChannelSecretAccess(
       if ((await answers(other, foreign)) !== "42501") {
         findings.push(
           `the webhook secret function does not refuse a tenant that is not the transaction tenant (sql/1085)`
+        );
+      }
+
+      const direct = await refusal(
+        (sp) => sp`
+          SELECT ciphertext FROM awcms_channel_secrets WHERE id = ${secret}
+        `
+      );
+
+      if (direct !== "42501") {
+        findings.push(
+          `${APP_ROLE} can select a ciphertext from the table (sql/1340)`
         );
       }
 

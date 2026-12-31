@@ -5,10 +5,11 @@
  * handler would set, so a test can only do what the application can do. Seeding of
  * people goes through the admin connection.
  *
- * The runtime role may only read runs, lines, events and approvals until Issue #960 brings the
- * routes that write them. `allowRunWrites` gives the test database the rights that
- * issue will grant, so that the triggers and constraints are proved against the role
- * that will meet them, and `forbidRunWrites` takes them away again.
+ * The runtime role may only read lines and netting approvals until the next slices of
+ * Issue #960 bring the calculation and the netting. `allowRunWrites` gives the test
+ * database the rights those slices will grant, so that the triggers and constraints are
+ * proved against the role that will meet them, and `forbidRunWrites` takes them away
+ * again. The rights on runs and events are granted by `sql/1400`.
  */
 import { expect } from "bun:test";
 
@@ -48,11 +49,9 @@ export function asActor<T>(
   });
 }
 
-/** What Issue #960 will grant. Never a DELETE, and an UPDATE of a line only to remove it. */
+/** What the next slices of Issue #960 will grant. Never a DELETE, and an UPDATE of a line only to remove it. */
 const RUN_WRITES = [
-  "INSERT, UPDATE ON awcms_hr_payroll_runs",
   "INSERT, UPDATE (removed_at) ON awcms_hr_payroll_run_lines",
-  "INSERT ON awcms_hr_payroll_run_events",
   "INSERT ON awcms_hr_payroll_recovery_approvals"
 ];
 
@@ -140,14 +139,15 @@ export async function seedEmployment(
 export function createPeriod(
   tenantId: string,
   actor: string,
-  month: string
+  month: string,
+  payDate = `${month}-28`
 ): Promise<string> {
   return asActor(tenantId, actor, (tx) =>
     firstId(tx`
       INSERT INTO awcms_hr_payroll_periods
         (tenant_id, period_key, starts_on, ends_on, pay_date)
       VALUES (${tenantId}, ${month}, ${`${month}-01`}::date,
-              ${`${month}-28`}::date, ${`${month}-28`}::date)
+              ${`${month}-28`}::date, ${payDate}::date)
       RETURNING id
     `)
   );
@@ -210,6 +210,7 @@ export type Line = {
   compensationId?: string | null;
   units?: string | null;
   workedMinutes?: number | null;
+  ruleVersionId?: string | null;
 };
 
 export function insertLine(
@@ -222,12 +223,14 @@ export function insertLine(
   return firstId(tx`
     INSERT INTO awcms_hr_payroll_run_lines
       (tenant_id, run_id, employment_id, element_kind, element_code, amount, basis,
-       deduction_type_id, evidence_ref, compensation_id, units, worked_minutes)
+       deduction_type_id, evidence_ref, compensation_id, units, worked_minutes,
+       rule_version_id)
     VALUES (${tenantId}, ${runId}, ${employmentId}, ${line.kind ?? "earning"},
             ${line.element ?? "base_pay"}, ${line.amount ?? "1000.0000"}::numeric,
             ${line.basis ?? "fixed"}, ${line.deductionTypeId ?? null},
             ${line.evidenceRef ?? null}, ${line.compensationId ?? null},
-            ${line.units ?? null}::numeric, ${line.workedMinutes ?? null})
+            ${line.units ?? null}::numeric, ${line.workedMinutes ?? null},
+            ${line.ruleVersionId ?? null})
     RETURNING id
   `);
 }

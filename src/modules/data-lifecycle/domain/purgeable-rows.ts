@@ -39,11 +39,35 @@ export function assertSafeIdentifier(
 }
 
 /**
- * For the table `o` that names the person. A request that still waits for a
+ * For the alias that names the person. A request that still waits for a
  * decision counts too: a deletion could not be undone when it is granted.
  */
-const PERSON_NOT_RESTRICTED =
-  "NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p WHERE p.tenant_id = o.tenant_id AND p.profile_id = o.profile_id AND p.status IN ('requested', 'applied'))";
+const personNotRestricted = (alias: "o" | "i"): string =>
+  `NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p WHERE p.tenant_id = o.tenant_id AND p.profile_id = ${alias}.profile_id AND p.status IN ('requested', 'applied'))`;
+
+/**
+ * For a row that names no account, only an address (Issue #2463, ADR-0203): the
+ * address is no login identifier and no email identifier of a person with an
+ * open request. Matched as `email:queue:purge` matches it: trimmed and in lower
+ * case. An erased row (`[erased]`) never matches.
+ */
+const addressNotRestricted = (tenant: string, address: string): string => {
+  const open = `p.tenant_id = ${tenant} AND p.status IN ('requested', 'applied') AND ${address} <> '[erased]'`;
+
+  return [
+    `NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p JOIN awcms_identities AS i ON i.tenant_id = p.tenant_id AND i.profile_id = p.profile_id WHERE ${open} AND lower(btrim(i.login_identifier)) = lower(btrim(${address})))`,
+    `NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p JOIN awcms_profile_identifiers AS pi ON pi.tenant_id = p.tenant_id AND pi.profile_id = p.profile_id WHERE ${open} AND pi.identifier_type = 'email' AND pi.normalized_value = lower(btrim(${address})))`
+  ].join(" AND ");
+};
+
+/**
+ * An account whose erasure has run (Issue #2463, ADR-0203 section 6): the
+ * person asked for it, or the retention sweep erased the account, so a row
+ * about that account is not held any more. Read from the request ledger, which
+ * no visitor can write, and not from the erased columns.
+ */
+const erasureCompleted = (account: string): string =>
+  `EXISTS (SELECT 1 FROM awcms_subject_requests AS p ${account} AND p.request_type = 'erasure' AND p.status = 'completed')`;
 
 /**
  * A generic descriptor without the statement. A named class so that
@@ -71,6 +95,11 @@ export type PurgeCandidates = {
    * milliseconds are above the 1 ms margin of `applyCursorBoundarySafetyMargin`.
    */
   archiveBarrier: string;
+  /**
+   * The column that marks an archived row (`archive.archivedColumn`), or `null`.
+   * With it there is no barrier: each row is archived and purged by its mark.
+   */
+  archivedColumn: string | null;
   /** Bound values, starting with the tenant and the cutoff. */
   params: unknown[];
 };
@@ -88,11 +117,15 @@ export function purgeCandidates(
   const cursorColumn = assertSafeIdentifier(descriptor.cursorColumn, "column");
   const params: unknown[] = [tenantId, cutoff];
   const aged = `r.${tenantColumn} = $1 AND r.${cursorColumn} < ${cursorBoundSql(descriptor.cursorColumnType, 2)}`;
+  const archivedColumn = descriptor.archive.archivedColumn
+    ? assertSafeIdentifier(descriptor.archive.archivedColumn, "column")
+    : null;
   const everyRow = {
     table,
     cursorColumn,
     where: aged,
     archiveBarrier: "",
+    archivedColumn,
     params
   };
   const statement = descriptor.purgeableRows;
@@ -162,6 +195,12 @@ export function purgeCandidates(
     ].join(" AND ")})`;
   };
   const toSql = (condition: LifecycleRowCondition): string => {
+    if ("personByAddress" in condition) {
+      return addressNotRestricted(
+        `r.${tenantColumn}`,
+        `r.${assertSafeIdentifier(condition.personByAddress, "column")}`
+      );
+    }
     if ("noRowIn" in condition) {
       return `NOT ${inOtherTable(condition.noRowIn, condition.match, [])}`;
     }
@@ -169,11 +208,38 @@ export function purgeCandidates(
       return inOtherTable(condition.rowIn, condition.match, condition.where);
     }
     if ("personVia" in condition) {
+      // The two account tables do not all hold `profile_id` themselves, and
+      // their rows outlive an erasure, so both have a clause of their own.
+      if (condition.personVia === "awcms_tenant_users") {
+        const erased = erasureCompleted(
+          "WHERE p.tenant_id = o.tenant_id AND p.subject_tenant_user_id = o.id"
+        );
+
+        return inOtherTable(
+          condition.personVia,
+          condition.match,
+          [],
+          `EXISTS (SELECT 1 FROM awcms_identities AS i WHERE i.tenant_id = o.tenant_id AND i.id = o.identity_id AND (${personNotRestricted("i")} OR ${erased}))`
+        );
+      }
+      if (condition.personVia === "awcms_identities") {
+        const erased = erasureCompleted(
+          "JOIN awcms_tenant_users AS u ON u.tenant_id = p.tenant_id AND u.id = p.subject_tenant_user_id WHERE p.tenant_id = o.tenant_id AND u.identity_id = o.id"
+        );
+
+        return inOtherTable(
+          condition.personVia,
+          condition.match,
+          [],
+          `(${personNotRestricted("o")} OR ${erased})`
+        );
+      }
+
       return inOtherTable(
         condition.personVia,
         condition.match,
         [],
-        PERSON_NOT_RESTRICTED
+        personNotRestricted("o")
       );
     }
 
@@ -186,6 +252,8 @@ export function purgeCandidates(
   return {
     ...everyRow,
     where: `${aged} AND ${allowed}`,
-    archiveBarrier: ` AND r.${cursorColumn} < COALESCE((SELECT min(r.${cursorColumn}) - interval '2 milliseconds' FROM ${table} AS r WHERE ${aged} AND ${allowed} IS NOT TRUE), 'infinity'::timestamptz)`
+    archiveBarrier: archivedColumn
+      ? ""
+      : ` AND r.${cursorColumn} < COALESCE((SELECT min(r.${cursorColumn}) - interval '2 milliseconds' FROM ${table} AS r WHERE ${aged} AND ${allowed} IS NOT TRUE), 'infinity'::timestamptz)`
   };
 }

@@ -108,6 +108,13 @@ After a reply no rule creates a task for the lead again. "Call back on Tuesday",
 - The window is measured on the DATABASE clock (`transaction_timestamp()`), never the application's. The job exits non-zero when any tenant failed, so the scheduler sees it.
 - Residual: the `(rule, source event)` uniqueness lives on the task row, so a redelivery of the SAME lead event older than the window could create a task again; a stopped lead still gets none.
 
+**A restriction of processing (#2463, ADR-0203).** The tasks of a lead linked to a profile
+whose restriction is `requested` or `applied` stay, with their actions and notifications, until
+it ends, also when that lead and the linked one were merged, in either direction (one step).
+`crm_leads` answers which leads those are, in the same transaction. A lead without a link is not
+held, and removing the link releases the hold. `sql/1310` lets `awcms_worker` read the link and
+`merged_into_lead_id`.
+
 ## Automatic stop when a linked contact withdraws consent or blocks the sender (Issue #1485 O2, ADR-0187, slice S3)
 
 Owner decision 2 (8 December 2026): an `opt_out` of **ANY purpose** (support, marketing, transactional) stops a staff cadence, as does a block or a provider refusal. It reuses the port, the stop row and the one write path of the reply stop (`recordContactStop` -> `recordStopSignal`), with two more kinds, `consent_withdrawn` and `sender_blocked` (port `crm_follow_up_stop` 1.0.0 -> 1.1.0; the CHECK of `sql/971` admits exactly those two beside `reply_received` for the `inbound_event` source; every other kind, and a missing sequence, is still refused by the database).

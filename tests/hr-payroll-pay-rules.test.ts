@@ -379,7 +379,13 @@ describe("no rule of a jurisdiction is shipped", () => {
   const ROOT = `${import.meta.dir}/..`;
   const files = [
     "src/modules/hr-payroll/domain/hr-payroll-pay-rules.ts",
-    "sql/1240_awcms_hr_pay_rules_schema.sql"
+    "sql/1240_awcms_hr_pay_rules_schema.sql",
+    "sql/1350_awcms_hr_payroll_line_rule_version.sql",
+    "sql/1351_awcms_hr_payroll_run_figures_rule_version.sql",
+    "sql/1380_awcms_hr_pay_rule_permissions.sql",
+    "sql/1381_awcms_hr_payroll_rule_publication.sql",
+    "src/modules/hr-payroll/domain/hr-payroll-pay-rule-validation.ts",
+    "src/modules/hr-payroll/application/hr-payroll-pay-rule-store.ts"
   ];
 
   test("the engine and its schema name no scheme, tax or regulation", () => {

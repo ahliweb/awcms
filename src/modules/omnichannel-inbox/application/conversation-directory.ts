@@ -18,8 +18,7 @@ import {
   type ConversationStatus,
   type CustomerState,
   type DueKind,
-  type SlaState,
-  type SourceKind
+  type SlaState
 } from "../domain/inbox-constants";
 import type { ListConversationsQuery } from "../domain/inbox-validation";
 import { isCheckViolation } from "./sql-errors";
@@ -34,7 +33,7 @@ export function scopeKey(scope: ScopeRef): string {
 
 export type ConversationRow = {
   id: string;
-  source_kind: SourceKind;
+  source_kind: string;
   source_ref: string;
   channel_account_id: string | null;
   business_scope_type: string | null;
@@ -58,7 +57,7 @@ export type ConversationRow = {
 
 export type ConversationView = {
   id: string;
-  sourceKind: SourceKind;
+  sourceKind: string;
   sourceRef: string;
   channelAccountId: string | null;
   businessScope: ScopeRef | null;

@@ -47,6 +47,40 @@ describe("parseErasureList", () => {
     ]);
   });
 
+  test("reads a change of a password or second factor, more than once", () => {
+    const password = { ...lead, kind: "password_changed" };
+    const again = { ...password, executed_at: "2026-12-31T00:00:00.000001Z" };
+    const mfa = { ...lead, kind: "mfa_changed" };
+    const parsed = parseErasureList(
+      list(header, password, again, mfa, { count: 3, manual_repeat: 0 })
+    );
+
+    expect(parsed.entries.map((entry) => entry.kind)).toEqual([
+      "password_changed",
+      "password_changed",
+      "mfa_changed"
+    ]);
+    expect(() =>
+      parseErasureList(list(header, { ...mfa, id: null }, trailer))
+    ).toThrow(ErasureListError);
+  });
+
+  test("reads a revocation of access, and only in its own form", () => {
+    const revoked = { ...lead, kind: "access_policy_revoked" };
+
+    expect(
+      parseErasureList(list(header, revoked, trailer)).entries[0]!.kind
+    ).toBe("access_policy_revoked");
+    for (const wrong of [
+      { ...revoked, id: null },
+      { ...revoked, scope: "full" }
+    ]) {
+      expect(() => parseErasureList(list(header, wrong, trailer))).toThrow(
+        "is not an entry"
+      );
+    }
+  });
+
   test.each([
     ["no trailer", list(header, lead)],
     ["a short count", list(header, trailer)],

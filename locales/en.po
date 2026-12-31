@@ -5573,8 +5573,6 @@ msgstr ""
 
 
 
-
-
 msgid "Issue a token"
 msgstr ""
 
@@ -9591,9 +9589,6 @@ msgstr ""
 msgid "Disconnected"
 msgstr ""
 
-msgid "Awaiting authorisation"
-msgstr ""
-
 msgid "OAuth authorisation"
 msgstr ""
 
@@ -9893,9 +9888,6 @@ msgid "Waiting for the connector to finish"
 msgstr ""
 
 msgid "What can be connected"
-msgstr ""
-
-msgid "Provider matrix v{version}. A provider without a connector on this deployment cannot be connected from here; connecting it needs the provider's approval and a connector, so there is no Connect button."
 msgstr ""
 
 msgid "Providers and how they connect"
@@ -10980,7 +10972,7 @@ msgid "Verification could not be completed. Sign in again."
 msgstr ""
 
 msgctxt "login"
-msgid "Your organization requires two-factor authentication. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
+msgid "This account has to set up two-factor authentication before you can sign in. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
 msgstr ""
 
 msgctxt "login"
@@ -15347,6 +15339,15 @@ msgstr ""
 msgid "Automatic erasure of accounts and profiles"
 msgstr ""
 
+msgid "Deletion of old visits and comments of a signed-in account"
+msgstr ""
+
+msgid "Deletion of old form drafts, invitations and registration requests of a person"
+msgstr ""
+
+msgid "Deletion of old subscriptions, erasure notices, commission requests and leads of a person"
+msgstr ""
+
 msgid "Other deletion by age"
 msgstr ""
 
@@ -15933,3 +15934,662 @@ msgstr ""
 
 msgid "A legal ground is required for both decisions, also when the step is left."
 msgstr "A legal ground is required for both decisions, also when the step is left."
+
+msgid "Could not save the SEO defaults. Check the values and try again."
+msgstr ""
+
+msgid "Could not save the redirect policy. Please try again."
+msgstr ""
+
+msgid "Checking…"
+msgstr ""
+
+msgid "Could not check the rule right now. Please try again."
+msgstr ""
+
+msgid "Looks good. Normalized source: {source}."
+msgstr ""
+
+msgid "This rule conflicts with an existing one."
+msgstr ""
+
+msgid "Not valid — {detail}"
+msgstr ""
+
+msgid "Another live rule already governs this source path and scope."
+msgstr ""
+
+msgid "Could not create the rule. Use Dry run to see what is wrong."
+msgstr ""
+
+msgid "Could not save the rule. Check the target and try again."
+msgstr ""
+
+msgid "Could not change the rule's state. Please try again."
+msgstr ""
+
+msgid "Working…"
+msgstr ""
+
+msgid "this rule"
+msgstr ""
+
+msgid "Delete the rule for {source}? Enter a reason (it can be restored):"
+msgstr ""
+
+msgid "Could not delete the rule. Please try again."
+msgstr ""
+
+msgid "Enter the deleted rule's id first."
+msgstr ""
+
+msgid "Could not restore that rule. Check the id and try again."
+msgstr ""
+
+msgid "Purge this rule permanently? A purged rule cannot be restored."
+msgstr ""
+
+msgid "Purging…"
+msgstr ""
+
+msgid "Could not purge that rule. Only an already-deleted rule can be purged."
+msgstr ""
+
+msgid "Could not resolve the observation. Check the rule id and try again."
+msgstr ""
+
+msgid "this observation"
+msgstr ""
+
+msgid "Dismiss {path}? The record is deleted and will only return if the 404 recurs."
+msgstr ""
+
+msgid "Could not dismiss the observation. Please try again."
+msgstr ""
+
+msgid "Dismissing…"
+msgstr ""
+
+msgid "Archive {path}? It stops redirecting immediately."
+msgstr ""
+
+msgid "Validating…"
+msgstr ""
+
+msgid "Some values are not accepted by this theme. Use Validate to see which."
+msgstr ""
+
+msgid "Could not save the draft. Please try again."
+msgstr ""
+
+msgid "(expires {time} UTC)"
+msgstr ""
+
+msgid "There is no saved draft to preview. Save the draft first."
+msgstr ""
+
+msgid "Could not create a preview link. Please try again."
+msgstr ""
+
+msgid "Publish the saved draft? It becomes the live look immediately, and the published version is immutable."
+msgstr ""
+
+msgid "Publishing…"
+msgstr ""
+
+msgid "Could not publish the draft. Please try again."
+msgstr ""
+
+msgid "Retire the live theme? The site falls back to the default theme until you publish or roll back."
+msgstr ""
+
+msgid "Retiring…"
+msgstr ""
+
+msgid "Could not retire the live theme. Please try again."
+msgstr ""
+
+msgid "Roll the live theme back to version {number}? It becomes the live look immediately."
+msgstr ""
+
+msgid "Roll the live theme back to this version? It becomes the live look immediately."
+msgstr ""
+
+msgid "Rolling back…"
+msgstr ""
+
+msgid "Could not roll back to that version. Please try again."
+msgstr ""
+
+msgid "{table} ({count} row(s))"
+msgstr ""
+
+msgid "{key} (withheld) — {reason}"
+msgstr ""
+
+msgid "{key} (row cap) — incomplete"
+msgstr ""
+
+msgid "Exporting…"
+msgstr ""
+
+msgid "Disclosure recorded and audited."
+msgstr ""
+
+msgid "No such tenant user in this tenant."
+msgstr ""
+
+msgid "Could not export that subject's data. Please try again."
+msgstr ""
+
+msgid "Recording…"
+msgstr ""
+
+msgid "Could not record that erasure request. Please try again."
+msgstr ""
+
+msgid "State the ground for approving this erasure (at least 8 characters). This cannot be undone."
+msgstr ""
+
+msgid "State the ground for rejecting this erasure (at least 8 characters)."
+msgstr ""
+
+msgid "Erasing…"
+msgstr ""
+
+msgid "An erasure must be decided by somebody other than the person who requested it."
+msgstr ""
+
+msgid "That request has already been decided."
+msgstr ""
+
+msgid "The reason must be at least 8 characters."
+msgstr ""
+
+msgid "Could not record that decision. Please try again."
+msgstr ""
+
+msgid "A rebuild needs a reason — it is recorded in the audit trail."
+msgstr ""
+
+msgid "Could not start the rebuild. Please try again."
+msgstr ""
+
+msgid "Starting…"
+msgstr ""
+
+msgid "Cancel the running rebuild of {key}? Its progress so far is kept, but the read model stays partial until a rebuild completes."
+msgstr ""
+
+msgid "Could not cancel the rebuild. Please try again."
+msgstr ""
+
+msgid "Could not reconcile the projection. Please try again."
+msgstr ""
+
+msgid "Reconciling…"
+msgstr ""
+
+msgctxt "export-schedule"
+msgid "this schedule"
+msgstr ""
+
+msgid "Disable the {label} export schedule? It is retired, not paused — re-enabling means creating a new schedule."
+msgstr ""
+
+msgid "Could not disable the schedule. Please try again."
+msgstr ""
+
+msgid "Disabling…"
+msgstr ""
+
+msgid "Interval must be a whole number of minutes."
+msgstr ""
+
+msgid "Could not create the schedule. Please try again."
+msgstr ""
+
+msgid "Could not generate the export. Please try again."
+msgstr ""
+
+msgctxt "report-export"
+msgid "Generating…"
+msgstr ""
+
+msgid "Choose a file to upload."
+msgstr ""
+
+msgid "Reading the file…"
+msgstr ""
+
+msgid "Uploading… {progress}"
+msgstr ""
+
+msgid "Uploaded. Reloading…"
+msgstr ""
+
+msgid "The file could not be read from disk. Nothing was uploaded."
+msgstr ""
+
+msgid "Could not restore the media object. Please try again."
+msgstr ""
+
+msgid "this object"
+msgstr ""
+
+msgid "Purge {label}? This removes its registry row permanently and cannot be undone. The stored file is removed later by the reconciliation job."
+msgstr ""
+
+msgid "This object is still referenced by another resource. Remove that reference first."
+msgstr ""
+
+msgid "Could not purge the media object. Please try again."
+msgstr ""
+
+msgid "Could not save the usage rights. Please try again."
+msgstr ""
+
+msgid "Push is not configured on this deployment, so this browser cannot subscribe."
+msgstr ""
+
+msgid "This browser is subscribed, but the server has no active record of it. Enable again to repair."
+msgstr ""
+
+msgid "Notifications are off on this device."
+msgstr ""
+
+msgid "Notifications are on for this device ({endpoint})."
+msgstr ""
+
+msgid "No VAPID public key is configured on this deployment."
+msgstr ""
+
+msgid "Asking this browser for permission…"
+msgstr ""
+
+msgid "The device could not be revoked."
+msgstr ""
+
+msgid "You have no active device. Enable notifications above first."
+msgstr ""
+
+msgid "Push delivery is switched off on this deployment."
+msgstr ""
+
+msgid "The test notification could not be queued."
+msgstr ""
+
+msgid "Test notification queued. It arrives on the next push:dispatch pass."
+msgstr ""
+
+msgid "That message is no longer waiting in the queue — it was already sent, failed, or is being sent right now."
+msgstr ""
+
+msgid "The message could not be cancelled."
+msgstr ""
+
+msgid "Your access to the push console was revoked. Reload the page to see what you can still view."
+msgstr ""
+
+msgid "Planning…"
+msgstr ""
+
+msgid "That table is not a registered lifecycle descriptor."
+msgstr ""
+
+msgid "Check the table key and the retention override, then try again."
+msgstr ""
+
+msgid "Could not run the plan. Please try again."
+msgstr ""
+
+msgid "Check the scope, reason and authority reference, then try again."
+msgstr ""
+
+msgid "Could not place the hold. Please try again."
+msgstr ""
+
+msgid "Placing…"
+msgstr ""
+
+msgid "Release this legal hold? Ordinary retention and purge resume for what it covered."
+msgstr ""
+
+msgid "The release reason must be at least ten characters."
+msgstr ""
+
+msgid "That hold has already been released."
+msgstr ""
+
+msgid "Could not release the hold. Please try again."
+msgstr ""
+
+msgid "Releasing…"
+msgstr ""
+
+msgid "Telegram is switched off, so no chat can be linked."
+msgstr ""
+
+msgid "Telegram is not fully configured on this deployment."
+msgstr ""
+
+msgid "Too many link requests. Try again later."
+msgstr ""
+
+msgid "Could not create a link. Please try again."
+msgstr ""
+
+msgid "Enter the 6-digit PIN the bot sent to that chat."
+msgstr ""
+
+msgid "That request expired. Request a new link."
+msgstr ""
+
+msgid "A newer chat is waiting. Reload the page and check it again."
+msgstr ""
+
+msgid "That PIN is not right. Check the PIN the bot sent to your chat."
+msgstr ""
+
+msgid "Too many wrong PINs. The chat was unlinked; request a new link."
+msgstr ""
+
+msgid "Could not confirm. Please try again."
+msgstr ""
+
+msgid "Could not reject that chat. Please try again."
+msgstr ""
+
+msgid "Could not unlink. Please try again."
+msgstr ""
+
+msgid "That chat was already unlinked."
+msgstr ""
+
+msgid "Could not revoke that chat. Please try again."
+msgstr ""
+
+msgid "Turn Telegram off? Every staff member's chat will be unlinked."
+msgstr ""
+
+msgid "Could not change the setting. Please try again."
+msgstr ""
+
+msgid "Someone else changed this conversation. Reload the page and try again."
+msgstr ""
+
+msgid "This customer opted out or withdrew, so nothing can be changed."
+msgstr ""
+
+msgid "You cannot be assigned this conversation."
+msgstr ""
+
+msgid "One of the tags no longer exists. Reload the page and try again."
+msgstr ""
+
+msgid "This conversation has reached its limit of internal notes."
+msgstr ""
+
+msgid "That conversation is no longer available."
+msgstr ""
+
+msgid "You may not do that for the whole tenant. Ask a tenant-wide administrator."
+msgstr ""
+
+msgid "A tag with that code already exists."
+msgstr ""
+
+msgid "Check the fields: the timezone must be an IANA name and the hours must make sense."
+msgstr ""
+
+msgid "That item no longer exists. Reload the page."
+msgstr ""
+
+msgid "That request conflicts with an earlier one. Reload the page and try again."
+msgstr ""
+
+msgid "Pick at least one open day, and make the closing time later than the opening time."
+msgstr ""
+
+msgid "Retire this policy? Conversations will use the next policy that applies, or have no deadline."
+msgstr ""
+
+msgid "Delete this tag? It is removed from every conversation that carries it."
+msgstr ""
+
+msgid "Rebuilding…"
+msgstr ""
+
+msgid "Rebuild finished: {events} events replayed, {conversations} conversations created."
+msgstr ""
+
+msgid "Rebuild paused after {events} events ({conversations} conversations created). Run it again to continue."
+msgstr ""
+
+msgid "Could not reconcile the index. Please try again."
+msgstr ""
+
+msgid "Rebuild the whole search index? Public search results will be incomplete until it finishes."
+msgstr ""
+
+msgid "Could not rebuild the index. Please try again."
+msgstr ""
+
+msgid "Some values are out of range. Check the limits and try again."
+msgstr ""
+
+msgid "Could not save the configuration. Please try again."
+msgstr ""
+
+msgid "That address is already suppressed — nothing was changed. It is in the list below, masked."
+msgstr ""
+
+msgid "Check the address and the reason."
+msgstr ""
+
+msgid "Could not suppress that address. Please try again."
+msgstr ""
+
+msgid "That entry was already removed."
+msgstr ""
+
+msgid "Could not remove that entry. Please try again."
+msgstr ""
+
+msgid "Nothing attached."
+msgstr ""
+
+msgid "Logo"
+msgstr ""
+
+msgid "Favicon"
+msgstr ""
+
+msgid "This save was already submitted with different values. Reload and try again."
+msgstr ""
+
+msgid "Could not save the site profile. Please try again."
+msgstr ""
+
+msgid "Decision applied."
+msgstr ""
+
+msgid "The action failed ({code})."
+msgstr ""
+
+msgid "The action failed."
+msgstr ""
+
+msgid "Someone else changed this task. Reload the page and try again."
+msgstr ""
+
+msgid "This task is already closed."
+msgstr ""
+
+msgid "Follow-up is switched off for this organisation."
+msgstr ""
+
+msgid "That task or lead is no longer available."
+msgstr ""
+
+msgid "Cancel this task? It is closed for good and its waiting notices are cancelled."
+msgstr ""
+
+msgid "You may not change the follow-up switch."
+msgstr ""
+
+msgid "Switch follow-up on? Rules will start creating tasks and staff will receive notices."
+msgstr ""
+
+msgid "Switch follow-up off? No task will be created and no notice sent until it is switched on again."
+msgstr ""
+
+msgid "Could not create the template. Check the key is not already in use and try again."
+msgstr ""
+
+msgid "This action is only permitted from the platform tenant. Reload the page — the platform tenant may have changed."
+msgstr ""
+
+msgid "There is no superseded version to roll back to."
+msgstr ""
+
+msgid "That version cannot be served — only a validated version can be activated."
+msgstr ""
+
+msgid "That version no longer exists. Reload the page."
+msgstr ""
+
+msgid "The change could not be applied. Please try again."
+msgstr ""
+
+msgid "Serve {code} to every tenant? The current version is superseded immediately."
+msgstr ""
+
+msgid "Serve this version to every tenant? The current version is superseded immediately."
+msgstr ""
+
+msgid "Roll back to the previously served version? This affects every tenant."
+msgstr ""
+
+msgid "That message is no longer waiting — it was sent, failed, or is being sent right now."
+msgstr ""
+
+msgid "Could not record the opt-out. Please try again."
+msgstr ""
+
+msgid "Check the phone number (+country code) and the source."
+msgstr ""
+
+msgid "That person opted out. Use the reinstate option with an evidence reference."
+msgstr ""
+
+msgid "Could not record the opt-in. Please try again."
+msgstr ""
+
+msgid "That number is already suppressed — nothing was changed. It is in the list below, masked."
+msgstr ""
+
+msgid "Check the phone number (+country code) and the reason."
+msgstr ""
+
+msgid "Could not suppress that number. Please try again."
+msgstr ""
+
+msgid "Connect {provider}"
+msgstr ""
+
+msgid "Not ready yet"
+msgstr ""
+
+msgid "Provider matrix v{version}. A provider without a connector on this deployment cannot be connected from here; connecting it needs the provider's approval and a connector, so it has no Connect button."
+msgstr ""
+
+msgid "Register the account"
+msgstr ""
+
+msgid "The connector refused the permissions this screen asked for."
+msgstr ""
+
+msgid "This provider cannot be connected on this deployment right now. Ask an administrator."
+msgstr ""
+
+msgid "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
+msgstr "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
+
+msgid "The connection could not be completed. Nothing was connected. Try again, or ask an administrator."
+msgstr "The connection could not be completed. Nothing was connected. Try again, or ask an administrator."
+
+msgid "This normally takes a minute or two. Reload the page; if it stays \"Not ready yet\", ask an administrator."
+msgstr "This normally takes a minute or two. Reload the page; if it stays \"Not ready yet\", ask an administrator."
+
+msgid "It cannot be used. Ask an administrator."
+msgstr "It cannot be used. Ask an administrator."
+
+msgid "Use for {name}"
+msgstr "Use for {name}"
+
+msgid "The account changed meanwhile. Reload the page and try again."
+msgstr "The account changed meanwhile. Reload the page and try again."
+
+msgid "That code is not valid. Try again."
+msgstr "That code is not valid. Try again."
+
+msgid "Too many wrong codes. Wait before trying again."
+msgstr "Too many wrong codes. Wait before trying again."
+
+msgid "Business scope for {provider}"
+msgstr "Business scope for {provider}"
+
+msgid "Could not start the authorisation. Please try again."
+msgstr "Could not start the authorisation. Please try again."
+
+msgid "It cannot be used. Authorise again."
+msgstr "It cannot be used. Authorise again."
+
+msgid "The authorisation was cancelled or refused at the provider. Nothing was connected."
+msgstr "The authorisation was cancelled or refused at the provider. Nothing was connected."
+
+msgid "You have too many unfinished authorisations. Wait ten minutes and try again."
+msgstr "You have too many unfinished authorisations. Wait ten minutes and try again."
+
+msgid "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+msgstr "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+msgstr "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+
+msgid "The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
+msgstr "The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
+
+msgid "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities."
+msgstr "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities."
+
+msgid "An authorisation that no account uses is revoked after {hours} hours."
+msgstr "An authorisation that no account uses is revoked after {hours} hours."
+
+msgid "The account cannot use this authorisation. Reload the page."
+msgstr "The account cannot use this authorisation. Reload the page."
+
+msgid "Could not move the account to this authorisation. Please try again."
+msgstr "Could not move the account to this authorisation. Please try again."
+
+msgid "The account now uses the new authorisation."
+msgstr "The account now uses the new authorisation."
+
+msgid "Use for {name} (authorisation {id})"
+msgstr "Use for {name} (authorisation {id})"
+
+msgid "Enter the current six-digit code, then press \"Use for {name}\" again."
+msgstr "Enter the current six-digit code, then press \"Use for {name}\" again."
+
+msgid "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."
+msgstr "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."
+
+msgid "Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed."
+msgstr "Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed."
+
+msgid "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API."
+msgstr "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API."
+
+msgid "The account is disabled and cannot be moved. An administrator can enable it through the API."
+msgstr "The account is disabled and cannot be moved. An administrator can enable it through the API."

@@ -17,6 +17,11 @@ import {
   projectStoredCompensationBody,
   toCompensationReceipt
 } from "../src/modules/hr-payroll/application/hr-payroll-compensation-receipt";
+import {
+  RUN_RECEIPT_KEYS,
+  projectStoredRunBody,
+  toRunReceipt
+} from "../src/modules/hr-payroll/application/hr-payroll-run-receipt";
 import { HR_PAYROLL_GUARDS } from "../src/modules/hr-payroll/domain/hr-payroll-permissions";
 import { hrPayrollModule } from "../src/modules/hr-payroll/module";
 import { isDelegatedPayrollForbidden } from "../src/modules/identity-access/domain/delegated-access";
@@ -99,7 +104,10 @@ describe("permissions", () => {
   test("the seed migrations carry the same keys and texts", () => {
     const sql = [
       "1150_awcms_hr_payroll_permissions.sql",
-      "1152_awcms_hr_payroll_run_permissions.sql"
+      "1152_awcms_hr_payroll_run_permissions.sql",
+      "1380_awcms_hr_pay_rule_permissions.sql",
+      "1390_awcms_hr_payout_account_permissions.sql",
+      "1400_awcms_hr_payroll_run_lifecycle.sql"
     ]
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
       .join("\n");
@@ -120,9 +128,64 @@ describe("permissions", () => {
         .map((permission) => `${permission.activityCode}.${permission.action}`)
     ).toEqual([
       "compensation.approve",
+      "payout_accounts.approve",
+      "payout_accounts.reveal",
+      "runs.approve",
+      "runs.finalise",
+      "runs.pay",
+      "runs.reverse",
       "deduction_types.publish",
+      "rules.publish",
       "sod_policy.configure"
     ]);
+  });
+
+  test("every step of a run that needs an enrolled factor asks for a recent step-up, before a replay too", () => {
+    const steps = {
+      approve: "runs.approve",
+      finalize: "runs.finalise",
+      pay: "runs.pay",
+      reversal: "runs.reverse"
+    };
+    const flagged = (hrPayrollModule.permissions ?? []).filter(
+      (permission) =>
+        permission.activityCode === "runs" && permission.requiresMfaEnrolment
+    );
+
+    expect(Object.values(steps).sort()).toEqual(
+      flagged.map((permission) => `runs.${permission.action}`).sort()
+    );
+
+    for (const [route, guard] of Object.entries(steps)) {
+      const source = readFileSync(
+        `${REPO_ROOT}/src/pages/api/v1/hr-payroll/runs/[id]/${route}.ts`,
+        "utf8"
+      ).replace(/\s+/g, " ");
+      const stepUp = source.indexOf(
+        "const stepUp = await requireStepUp(tx, tenantId, tokenHash, now); if (!stepUp.ok) return stepUp.denied;"
+      );
+
+      expect(source, route).toContain(`authorize: HR_PAYROLL_GUARDS.${guard},`);
+      expect(stepUp, route).toBeGreaterThan(0);
+      expect(stepUp, route).toBeLessThan(
+        source.indexOf("return runIdempotent(")
+      );
+    }
+  });
+
+  // Conditional, unlike the steps above: the permission is not flagged (ADR-0141 section 6).
+  test("locking a period asks a person with a factor for a recent step-up, before a replay too", () => {
+    const source = readFileSync(
+      `${REPO_ROOT}/src/pages/api/v1/hr-payroll/periods/[id]/lock.ts`,
+      "utf8"
+    ).replace(/\s+/g, " ");
+    const stepUp = source.indexOf(
+      "if (mfa.enabled) { const stepUp = await requireStepUp(tx, tenantId, tokenHash, now); if (!stepUp.ok) return stepUp.denied; }"
+    );
+
+    expect(source).toContain("authorize: HR_PAYROLL_GUARDS.periods.lock,");
+    expect(stepUp).toBeGreaterThan(0);
+    expect(stepUp).toBeLessThan(source.indexOf("return runIdempotent("));
   });
 
   test("every route of the module refuses a machine credential, reads included", () => {
@@ -184,7 +247,7 @@ describe("permissions", () => {
       }
     }
 
-    expect(handlers).toBeGreaterThanOrEqual(17);
+    expect(handlers).toBeGreaterThanOrEqual(31);
   });
 
   test("every guard of the module refuses a support session", () => {
@@ -219,12 +282,62 @@ describe("permissions", () => {
         "critical compensation.approve x runs.approve",
         "critical runs.calculate x sod_policy.configure",
         "critical runs.approve x sod_policy.configure",
-        "critical runs.finalize x sod_policy.configure",
+        "critical runs.finalise x sod_policy.configure",
         "critical runs.pay x sod_policy.configure",
         "high rules.publish x runs.approve",
         "high runs.pay x runs.reverse"
       ].sort()
     );
+  });
+});
+
+describe("the run receipt", () => {
+  const full = {
+    id: "r1",
+    periodId: "p1",
+    runNo: 1,
+    kind: "regular",
+    currencyCode: "XTS",
+    status: "approved",
+    sodMode: "strict",
+    calculationRevision: 2,
+    reversesRunId: null,
+    createdAt: "2099-01-01T00:00:00.000Z",
+    approvedAt: "2099-01-02T00:00:00.000Z",
+    finalizedAt: null,
+    paidAt: null,
+    cancelledAt: null,
+    lineCount: 1,
+    totals: { net: "98765.4321" },
+    approvedBy: "u1",
+    cancelReasonCode: "wrong_input"
+  };
+
+  test("names no figure and no person, also from a stored body", () => {
+    const receipt = toRunReceipt(full, ["OTHER_RUN_IN_PERIOD"]);
+
+    expect(Object.keys(receipt).sort()).toEqual(
+      ["masked", "warnings", ...RUN_RECEIPT_KEYS].sort()
+    );
+    expect(receipt.warnings).toEqual(["OTHER_RUN_IN_PERIOD"]);
+    expect(JSON.stringify(receipt)).not.toContain("98765");
+    expect(
+      projectStoredRunBody({
+        success: true,
+        data: { ...full, warnings: ["OTHER_RUN_IN_PERIOD", "98765.4321"] },
+        meta: { net: "98765.4321" }
+      })
+    ).toEqual({ success: true, data: receipt, meta: {} });
+  });
+
+  test("a stored body of another shape gives an empty receipt", () => {
+    for (const body of [null, "text", {}, { data: null }, { data: 5 }]) {
+      expect(projectStoredRunBody(body)).toEqual({
+        success: true,
+        data: { masked: true, warnings: [] },
+        meta: {}
+      });
+    }
   });
 });
 
@@ -276,6 +389,7 @@ describe("retention", () => {
   test("a period has no ceiling of its own: it lives as long as its runs", () => {
     for (const key of [
       "hr_payroll.compensation",
+      "hr_payroll.payout_accounts",
       "hr_payroll.periods",
       "hr_payroll.deduction_types"
     ]) {
@@ -288,9 +402,11 @@ describe("retention", () => {
 
     expect(entries.map((entry) => entry.tableName).sort()).toEqual([
       "awcms_hr_compensation",
+      "awcms_hr_payout_accounts",
       "awcms_hr_payroll_deduction_types",
       "awcms_hr_payroll_periods",
       "awcms_hr_payroll_recovery_approvals",
+      "awcms_hr_payroll_rule_run_decisions",
       "awcms_hr_payroll_run_events",
       "awcms_hr_payroll_run_lines",
       "awcms_hr_payroll_runs",
@@ -299,6 +415,36 @@ describe("retention", () => {
     expect(new Set(entries.map((entry) => entry.executionMode))).toEqual(
       new Set(["delegated"])
     );
+  });
+
+  test("a pay rule table is bounded by a limit of the database, and says what is not decided", () => {
+    const entries = hrPayrollModule.exemptions?.boundedByDesign ?? [];
+    const sql = readFileSync(
+      `${REPO_ROOT}/sql/1381_awcms_hr_payroll_rule_publication.sql`,
+      "utf8"
+    );
+
+    expect(entries.map((entry) => entry.table)).toEqual([
+      "awcms_hr_pay_rule_sets",
+      "awcms_hr_pay_rule_versions",
+      "awcms_hr_payroll_rule_publications"
+    ]);
+    expect(entries[0]!.reason).toContain("at most 200 per tenant");
+    expect(sql).toContain("s.tenant_id = NEW.tenant_id) >= 200 THEN");
+    expect(entries[1]!.reason).toContain("at most 500 per set");
+    expect(sql).toContain("NEW.version > 500 THEN");
+    expect(entries[2]!.reason).toContain("At most one row per version");
+    expect(sql).toContain("UNIQUE (tenant_id, rule_version_id)");
+
+    for (const entry of entries) {
+      expect(entry.reason).toContain("NOT DECIDED");
+    }
+  });
+
+  test("the period of a retired payout account is named as not decided", () => {
+    expect(
+      descriptor("hr_payroll.payout_accounts").deletion.rationale
+    ).toContain("NOT DECIDED");
   });
 
   test("the live configuration says that age never purges it", () => {
