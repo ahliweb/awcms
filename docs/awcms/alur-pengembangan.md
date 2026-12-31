@@ -551,6 +551,9 @@ workflows' own commands in their order, and prints one table. A job it cannot ru
 here is reported `SKIPPED (reason)` and the exit code is non-zero — never a
 silent pass. `tests/ci-local-parity.test.ts` keeps its job list in step with
 `ci.yml` and `changesets.yml`, so a new workflow job cannot be silently missing.
+**An agent on the server it works on does not run it**, nor the full
+`bun run check`: it runs the light checks, leaves the rest to CI, and the PR says
+what was not run ([`AGENTS.md`](../../AGENTS.md), step 7 and EKS-22).
 **It does not replace the gates above:** GitHub's required checks (ruleset
 `11653326`, [`branch-protection.md`](branch-protection.md)) still decide whether a
 PR may merge; the local run is the verification before the push, not instead of it.

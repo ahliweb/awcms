@@ -168,7 +168,11 @@ export type CreateAccountInput = {
   provider: string;
   accountKind: string;
   authMode: ChannelAuthMode;
-  externalId: string;
+  /**
+   * `null`: taken from the subject of the `oauth2` connection the account is
+   * registered under. Refused for every other registration.
+   */
+  externalId: string | null;
   displayName: string;
   businessScope: BusinessScopeInput | null;
   connectionId: string | null;
@@ -198,7 +202,15 @@ export function validateCreateAccount(
 
   const provider = text(raw, "provider", errors, { min: 2, max: 32 });
   const accountKind = text(raw, "accountKind", errors, { min: 2, max: 48 });
-  const externalId = text(raw, "externalId", errors, { min: 1, max: 256 });
+  // May be left out (not sent as null) only for an `oauth2` registration on a
+  // connection, whose subject then is the id (checked against the row).
+  const derivable =
+    raw.externalId === undefined &&
+    raw.authMode === "oauth2" &&
+    typeof raw.connectionId === "string";
+  const externalId = derivable
+    ? null
+    : text(raw, "externalId", errors, { min: 1, max: 256 });
   const displayName = text(raw, "displayName", errors, { min: 1, max: 200 });
   const authMode = raw.authMode;
 
@@ -232,7 +244,7 @@ export function validateCreateAccount(
       provider: provider!,
       accountKind: accountKind!,
       authMode: authMode as ChannelAuthMode,
-      externalId: externalId!,
+      externalId,
       displayName: displayName!,
       businessScope: scope,
       connectionId,

@@ -707,7 +707,8 @@ export async function connectionAccountAccess(
   context: AccountRouteContext,
   guard: AccountGuard,
   minimumKind: ChannelAssignmentKind,
-  filter: { connectionId: string | null; connectionIds?: readonly string[] }
+  filter: { connectionId: string | null; connectionIds?: readonly string[] },
+  options: { recordDecision?: boolean } = {}
 ): Promise<Map<string, { accounts: number; allowed: number }>> {
   const bindings = await listConnectionAccountBindings(
     context.tx,
@@ -730,7 +731,13 @@ export async function connectionAccountAccess(
       let covered = decided.get(key);
 
       if (covered === undefined) {
-        covered = await scopeCoveredFor(context, guard, binding.businessScope);
+        covered = await scopeCoveredFor(
+          context,
+          guard,
+          binding.businessScope,
+          undefined,
+          options
+        );
         decided.set(key, covered);
       }
 
@@ -766,7 +773,8 @@ export async function connectionAccountAccess(
 export async function connectionBreakGlass(
   context: AccountRouteContext,
   guard: AccountGuard,
-  connection: ConnectionView
+  connection: ConnectionView,
+  options: { recordDecision?: boolean } = {}
 ): Promise<boolean> {
   // The tenant-level question first (#1215 LOW-3): it is ONE memoised decision
   // per request, and when it is "yes" the per-scope questions are never asked,
@@ -777,9 +785,13 @@ export async function connectionBreakGlass(
   if (await canSeeAllAccounts(context)) return true;
 
   return connection.businessScope
-    ? scopeCoveredFor(context, guard, connection.businessScope, {
-        type: "channel_connection"
-      })
+    ? scopeCoveredFor(
+        context,
+        guard,
+        connection.businessScope,
+        { type: "channel_connection" },
+        options
+      )
     : false;
 }
 
@@ -877,7 +889,9 @@ export async function authorizeConnectionBinding(
   context: AccountRouteContext,
   guard: AccountGuard,
   connection: ConnectionView | null,
-  accountScope: ScopeRef | null
+  accountScope: ScopeRef | null,
+  /** A screen that only asks whether to offer a button skips ALLOW rows. */
+  options: { recordDecision?: boolean } = {}
 ): Promise<Response | null> {
   const refuse = () =>
     fail(
@@ -899,24 +913,32 @@ export async function authorizeConnectionBinding(
   if (await canSeeAllAccounts(context)) return null;
 
   const eligible = connection.businessScope
-    ? await scopeCoveredFor(context, guard, connection.businessScope, {
-        type: "channel_connection"
-      })
+    ? await scopeCoveredFor(
+        context,
+        guard,
+        connection.businessScope,
+        { type: "channel_connection" },
+        options
+      )
     : isCreator(context, connection) || !(await callerIsScopeConfined(context));
 
   if (!eligible) return refuse();
 
   const entry = (
-    await connectionAccountAccess(context, guard, "owner", {
-      connectionId: connection.id
-    })
+    await connectionAccountAccess(
+      context,
+      guard,
+      "owner",
+      { connectionId: connection.id },
+      options
+    )
   ).get(connection.id);
 
   if (!entry) {
     // No account yet: the starter, or whoever holds the connection's scope.
     // (`canSeeAllAccounts` was already answered above, so this adds no row.)
     return isCreator(context, connection) ||
-      (await connectionBreakGlass(context, guard, connection))
+      (await connectionBreakGlass(context, guard, connection, options))
       ? null
       : refuse();
   }

@@ -1443,6 +1443,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
       "Run by hand after a restore (ADR-0202), with the backup keys and the owner connection, which no job container gets."
   },
   {
+    target: "identity:reset-link",
+    kind: "needs-web-only",
+    reason:
+      "Run by hand for an account without a working mailbox (ADR-0209); it seals the link with the web-only AUTH_URL_PARAM_ENCRYPTION_KEY and prints it, so it must not end in a job log."
+  },
+  {
     target: "ops:restore-drill",
     kind: "tooling",
     reason:
