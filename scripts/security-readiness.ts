@@ -315,14 +315,20 @@ function errorMessage(error: unknown): string {
  *
  * Known limitations (documented, not silently hidden):
  * - A line that mentions `process.env` is skipped as a whole, so a literal
- *   elsewhere on that line is not seen.
+ *   elsewhere on that line is not seen. For a wrapped literal this covers the
+ *   joined pair of lines.
  * - Of the type annotations only `string` (optionally `| null` or
- *   `| undefined`) is read: `apiKey: ApiKey = "..."` does not match.
+ *   `| undefined`) is read. `apiKey!: string` and `apiKey: null | string` are
+ *   not; `apiKey: ApiKey = "..."` matches only because the type name holds a
+ *   keyword.
+ * - Not read: a value behind `??` or parentheses, a call argument
+ *   (`headers.set("x-api-key", "...")`), the branches of a ternary, and a
+ *   quoted key that holds `.`, `:` or `/`.
  * - A wrapped literal is read only when the name and its `=` or `:` end one
  *   line and the literal starts the very next one. A comment or an open
  *   bracket in between, or a type annotation wrapped on its own, hides it.
- * - Matches do not overlap: a second assignment written INSIDE the value of an
- *   earlier match (a query string in a template literal) is not judged.
+ * - A second assignment written inside the value of an earlier match is judged
+ *   only when that earlier match was excluded.
  * - Cannot see through string concatenation, or through the VALUE of a
  *   template literal it skips (see `TEMPLATE_INTERPOLATION_MARKER` below): a
  *   secret assembled at runtime from pieces is invisible to a line regex.
@@ -353,7 +359,7 @@ const WRAPPED_ASSIGNMENT_PATTERN = new RegExp(
   "i"
 );
 
-// `matchAll` works on a copy, so this shared global regex keeps no state.
+// Each scan works on a copy, so this shared global regex keeps no state.
 const EVERY_HARDCODED_SECRET = new RegExp(
   HARDCODED_SECRET_PATTERN.source,
   "gi"
@@ -445,6 +451,14 @@ const WIRE_LABEL_LIKE_VALUE_PATTERN =
  * (`` const apiKey = `AKIAIOSFODNN7EXAMPLE` ``) still fires.
  */
 const TEMPLATE_INTERPOLATION_MARKER = "${";
+
+/**
+ * A quoted value that is one interpolation and nothing else: `${name}`, or the
+ * start of a call that the value pattern cut at a quote (`${list.join(`). This
+ * is a shell assignment written inside a template literal. A literal before,
+ * after or inside it (a suffix, a `??` fallback) does not fit.
+ */
+const WHOLE_INTERPOLATION_VALUE = /^\$\{[\w.$]+(?:(?:\(\))?\}|\()$/;
 
 // `:(glob)` lets `**/` match no directory at all; without it the files directly
 // under `src/` and `scripts/` are not listed.
@@ -569,9 +583,12 @@ export function scanLineForHardcodedSecret(
     return null;
   }
 
-  // Every non-overlapping match: an excluded first entry must not hide the
-  // next one.
-  for (const match of line.matchAll(EVERY_HARDCODED_SECRET)) {
+  // Every match: an excluded entry must not hide the next one, including one
+  // written inside its own value, so the search resumes at the opening quote.
+  const pattern = new RegExp(EVERY_HARDCODED_SECRET);
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(line)) !== null) {
     const [whole, lead = ""] = match;
     const { key, id, separator, quote, value } = match.groups!;
     const name = key ?? id;
@@ -590,15 +607,9 @@ export function scanLineForHardcodedSecret(
       I18N_KEY_LIKE_VALUE_PATTERN.test(value) ||
       STRING_LITERAL_UNION_CONTINUATION.test(rest) ||
       (quote === "`" && value.includes(TEMPLATE_INTERPOLATION_MARKER)) ||
-      // A shell assignment written inside a template literal: a backtick is
-      // still open before the name and the value is an interpolation.
-      (value.startsWith(TEMPLATE_INTERPOLATION_MARKER) &&
-        before.split("`").length % 2 === 0) ||
+      WHOLE_INTERPOLATION_VALUE.test(value) ||
       // `shown ? "password" : "text"` is a ternary, not a key.
       (key !== undefined && separator === ":" && /\?\s*$/.test(before)) ||
-      REVIEWED_FIXTURE_LITERALS.some(
-        (entry) => entry[0] === file && entry[1] === name && entry[2] === value
-      ) ||
       (ENV_VAR_NAME_HOLDER_NAME_PATTERN.test(name) &&
         ENV_VAR_NAME_LIKE_VALUE_PATTERN.test(value)) ||
       (WIRE_LABEL_HOLDER_NAME_PATTERN.test(name) &&
@@ -611,12 +622,19 @@ export function scanLineForHardcodedSecret(
           NAMED_VALUE_EXCLUSIONS.some(
             (shape) => shape.name.test(name) && shape.value.test(value)
           ) ||
+          REVIEWED_FIXTURE_LITERALS.some(
+            (entry) =>
+              entry[0] === file && entry[1] === name && entry[2] === value
+          ) ||
           isSelfNamingEntry(name, separator, value) ||
           isJobNameDefault(before, name, value)));
 
     if (!excluded) {
       return name;
     }
+
+    // The quote itself stays in reach: it is the character in front of a name.
+    pattern.lastIndex = match.index + whole.length - value.length - 2;
   }
 
   return null;
@@ -624,7 +642,8 @@ export function scanLineForHardcodedSecret(
 
 /**
  * Every finding of one file, by line number. A line that stops at the `=` or
- * `:` is judged together with the literal the formatter moved below it.
+ * `:` is also judged together with the literal the formatter moved below it,
+ * after the line alone, so that the next line cannot hide its own finding.
  */
 export function scanSourceForHardcodedSecrets(
   content: string,
@@ -636,10 +655,11 @@ export function scanSourceForHardcodedSecrets(
     const next = lines[index + 1]?.trim() ?? "";
     const wrapped =
       /^["'`]/.test(next) && WRAPPED_ASSIGNMENT_PATTERN.test(line);
-    const name = scanLineForHardcodedSecret(
-      wrapped ? `${line.trimEnd()} ${next}` : line,
-      file
-    );
+    const name =
+      scanLineForHardcodedSecret(line, file) ??
+      (wrapped
+        ? scanLineForHardcodedSecret(`${line.trimEnd()} ${next}`, file)
+        : null);
 
     return name ? [{ line: index + 1, name }] : [];
   });

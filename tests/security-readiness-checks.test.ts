@@ -483,3 +483,53 @@ describe("hardcoded secret shapes beyond a plain assignment", () => {
     expect(scanSourceForHardcodedSecrets(source)).toEqual([]);
   });
 });
+
+describe("hardcoded secret exclusions do not hide a literal", () => {
+  const shell = (value: string) =>
+    "const run = `JOB_PASSWORD=" + quoted(value) + "`;";
+
+  test.each([
+    ["a literal suffix", "${p}-" + FAKE],
+    ["a literal fallback", "${x ?? '" + FAKE + "'}"],
+    ["an unclosed interpolation", "${" + "hunter2"]
+  ])("flags an interpolation with %s", (_label, value) => {
+    const source = shell(value);
+
+    expect(scanSourceForHardcodedSecrets(source)).toHaveLength(1);
+  });
+
+  test("a stray backtick in a comment exempts nothing", () => {
+    const line = `// a \` mark, password: ${quoted("${p} " + FAKE)}`;
+
+    expect(scanLineForHardcodedSecret(line)).toBe("password");
+  });
+
+  test("reads a literal nested in an excluded quoted-key value", () => {
+    const line =
+      `  ${quoted("x-auth-token")}: \`\${sign({ secret: ` +
+      `${quoted(FAKE)} })}\``;
+
+    expect(scanLineForHardcodedSecret(line)).toBe("secret");
+  });
+
+  test("keeps a first-line finding when the next line reads the environment", () => {
+    const source =
+      `const apiKey = ${quoted(FAKE)}, authToken =\n` +
+      `  ${quoted("a")} + process.env.KEY;\n`;
+
+    expect(scanSourceForHardcodedSecrets(source)).toEqual([
+      { line: 1, name: "apiKey" }
+    ]);
+  });
+
+  test("a reviewed fixture must end at its own closing quote", () => {
+    const value = "drill_app_role_password" + "'" + FAKE;
+
+    expect(
+      scanLineForHardcodedSecret(
+        `const APP_PASSWORD = ${quoted(value)};`,
+        "scripts/restore-drill.ts"
+      )
+    ).toBe("APP_PASSWORD");
+  });
+});
