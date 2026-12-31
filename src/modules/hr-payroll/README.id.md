@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:885e772edaaabc0ce0d2c1ccd86fa287c288b48e99a3097612601bfd760b67d9 -->
+<!-- i18n-source-hash: sha256:62fafdcd59e1e26cd297992d1be0845b3dae38f3dd5af933c96bc7f575634c37 -->
 
 # `hr_payroll`
 
@@ -157,12 +157,15 @@ mengubah penolakan menjadi status yang tepat.
 - **SQL sebagai `awcms_app` memilih aktornya.** Trigger mencegah kesalahan handler, bukan
   role aplikasi yang sudah dikuasai orang lain. Sesi itu juga dapat menimpa ciphertext
   rekening yang tersimpan.
-- **Penyetuju rekening pembayaran hanya melihat empat karakter terakhirnya.** Persetujuan
-  tidak membuktikan bahwa nomornya sama dengan di formulir kertas.
+- **Penyetuju rekening pembayaran mengetik ulang nomornya** dan hanya melihat empat karakter
+  terakhirnya. Kecocokan membuktikan dua orang mengetik nomor yang sama, bukan bahwa formulir
+  kertasnya benar. Nomor yang salah dibatasi per login, bukan per rekening. Rekening yang
+  dimiliki karyawan lain diperbolehkan setelah `acknowledgeSharedAccount`.
 - **Belum ada run yang memakai rekening pembayaran.** #960 harus menolak atau menandai run
   yang kepegawaiannya mengganti rekening setelah persetujuan.
-- **Berapa lama rekening yang dipensiunkan disimpan belum diputuskan.** Tidak ada yang
-  menghapusnya.
+- **Masa simpan rekening yang dipensiunkan sudah diputuskan dan belum dibangun.** Selama
+  catatan penggajian yang memakainya, selain itu 180 hari (pemilik, 31 Desember 2026). Tidak
+  ada yang menghapusnya: belum ada baris atau slip gaji yang menyebut rekening yang dipakai.
 - **Aturan gaji punya batas.** 200 set per tenant, 500 versi per set, 200 run terdampak per
   penerbitan, 250 karakter per alasan. Draf tidak dapat dibuang dan versi terbit tidak dapat
   ditarik.

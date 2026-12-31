@@ -17,15 +17,18 @@ import {
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   accountHashCandidates,
+  matchesStoredAccount,
   protectAccountNumber,
   type StoredAccount
 } from "../domain/hr-payroll-payout-account";
 import { HR_PAYROLL_MODULE_KEY } from "../domain/hr-payroll-permissions";
 import type {
   PayoutAccountInput,
+  PayoutApprovalInput,
   PayoutScheme
 } from "../domain/hr-payroll-validation";
 import { setPayrollActor, type PayrollActor } from "./hr-payroll-actor";
+import { PAYOUT_APPROVE_MISMATCH } from "./hr-payroll-payout-reveal-limit";
 
 export const PAYOUT_ACCOUNT_PAGE_SIZE = 50;
 
@@ -162,6 +165,12 @@ export type PayoutAccountRefusal =
   | { outcome: "employment_deleted" }
   | { outcome: "own_account" }
   | { outcome: "own_proposal" }
+  /** The number typed at the approval is not the one of the proposal. */
+  | { outcome: "number_mismatch" }
+  /** The hash of the row is under a key that is gone, so nothing can be compared. */
+  | { outcome: "unreadable" }
+  /** Another employee has the account and the approver has not said they saw it. */
+  | { outcome: "shared_account" }
   | { outcome: "invalid_state"; status: PayoutAccountStatus };
 
 /** `warning`, because each of these can redirect or stop somebody's pay. */
@@ -329,6 +338,12 @@ type LockedAccount = {
   own: boolean;
   deleted: boolean;
   proposedIt: boolean;
+  /** What the number typed at an approval is compared with. */
+  sealed: {
+    payout_scheme: PayoutScheme;
+    account_hash: string;
+    hash_key_id: string;
+  };
   /** The person who added it is the one it pays: the employment was linked later. */
   proposerIsPaid: boolean;
 };
@@ -355,19 +370,20 @@ async function lockAccount(
     actorTenantUserId
   );
   const rows = (await tx`
-    SELECT status,
+    SELECT status, payout_scheme, account_hash, hash_key_id,
            awcms_hr_payroll_same_person(tenant_id, ${actorTenantUserId}::uuid, proposed_by) AS proposed_it,
            awcms_hr_payroll_is_payee(tenant_id, proposed_by, employment_id) AS proposer_is_paid
     FROM awcms_hr_payout_accounts
     WHERE tenant_id = ${tenantId} AND id = ${id}
     FOR UPDATE
-  `) as {
+  `) as (LockedAccount["sealed"] & {
     status: PayoutAccountStatus;
     proposed_it: boolean;
     proposer_is_paid: boolean;
-  }[];
+  })[];
 
   return {
+    sealed: rows[0]!,
     employmentId,
     status: rows[0]!.status,
     own: employment!.own,
@@ -380,14 +396,48 @@ async function lockAccount(
 export type PayoutAccountDecision =
   { outcome: "ok"; account: MaskedPayoutAccount } | PayoutAccountRefusal;
 
-/** Puts a proposal in force and retires the account it replaces, together. */
+/**
+ * Whether a live account of another PERSON has this number. A second employment of
+ * the same profile is not another employee. Only a boolean leaves this query.
+ */
+async function anotherEmployeeHasIt(
+  tx: Bun.SQL,
+  tenantId: string,
+  employmentId: string,
+  candidates: string[]
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT EXISTS (
+      SELECT 1
+      FROM awcms_hr_payout_accounts a
+      JOIN awcms_hr_employments e
+        ON e.tenant_id = a.tenant_id AND e.id = a.employment_id
+      WHERE a.tenant_id = ${tenantId} AND a.status <> 'retired'
+        AND a.account_hash = ANY(${tx.array(candidates, "text")})
+        AND e.profile_id <> (
+          SELECT profile_id FROM awcms_hr_employments
+          WHERE tenant_id = ${tenantId} AND id = ${employmentId}
+        )
+    ) AS shared
+  `) as { shared: boolean }[];
+
+  return rows[0]!.shared;
+}
+
+/**
+ * Puts a proposal in force and retires the account it replaces, together. The
+ * approver types the number again; its caller has counted the wrong ones already
+ * (`refuseApprovalOverLimit`). A refusal is returned, so its audit row stays.
+ */
 export async function approvePayoutAccount(
   tx: Bun.SQL,
   tenantId: string,
   actor: PayrollActor,
   id: string,
   /** For the audit row: how the approver was checked. */
-  stepUp: string
+  stepUp: string,
+  confirmation: PayoutApprovalInput,
+  rings: IdentifierRings
 ): Promise<PayoutAccountDecision> {
   await setPayrollActor(tx, actor.actorTenantUserId);
 
@@ -401,6 +451,52 @@ export async function approvePayoutAccount(
   if (current.proposedIt) return { outcome: "own_proposal" };
   if (current.proposerIsPaid) return { outcome: "own_account" };
   if (current.deleted) return { outcome: "employment_deleted" };
+
+  // The number is compared last, so only somebody who may approve gets to guess.
+  const matches = matchesStoredAccount(
+    current.sealed,
+    confirmation.accountNumber,
+    tenantId,
+    rings
+  );
+
+  if (!matches) {
+    await recordAuditEvent(tx, {
+      tenantId,
+      actorTenantUserId: actor.actorTenantUserId,
+      moduleKey: HR_PAYROLL_MODULE_KEY,
+      action:
+        matches === null
+          ? "hr_payroll.payout_account.approve_failed"
+          : PAYOUT_APPROVE_MISMATCH,
+      resourceType: "payout_account",
+      resourceId: id,
+      severity: "warning",
+      message:
+        matches === null
+          ? "A stored payout account number could not be compared."
+          : "The number typed at an approval did not match.",
+      attributes: { employmentId: current.employmentId },
+      correlationId: actor.correlationId
+    });
+
+    return { outcome: matches === null ? "unreadable" : "number_mismatch" };
+  }
+
+  const onAnotherEmployee = await anotherEmployeeHasIt(
+    tx,
+    tenantId,
+    current.employmentId,
+    accountHashCandidates(
+      confirmation.accountNumber,
+      { tenantId, scheme: current.sealed.payout_scheme },
+      rings
+    )
+  );
+
+  if (onAnotherEmployee && !confirmation.acknowledgeSharedAccount) {
+    return { outcome: "shared_account" };
+  }
 
   const replaced = await retireLive(
     tx,
@@ -426,7 +522,8 @@ export async function approvePayoutAccount(
   await audit(tx, tenantId, actor, "approved", id, {
     employmentId: current.employmentId,
     replacedAccountId: replaced,
-    stepUp
+    stepUp,
+    onAnotherEmployee
   });
 
   return { outcome: "ok", account: toMasked(rows[0]!) };

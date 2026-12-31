@@ -51,6 +51,33 @@ export function payoutAccountRefusal(refusal: PayoutAccountRefusal): Response {
         "APPROVE_OWN_PROPOSAL_FORBIDDEN",
         "The person who added an account cannot approve it."
       );
+    case "number_mismatch":
+      return fail(
+        409,
+        "PAYOUT_ACCOUNT_NUMBER_MISMATCH",
+        "The account number typed does not match this proposal. Check it against the source document.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
+    case "unreadable":
+      return fail(
+        500,
+        "DECRYPTION_FAILED",
+        "The account number could not be read.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
+    case "shared_account":
+      return fail(
+        409,
+        "PAYOUT_ACCOUNT_SHARED_UNCONFIRMED",
+        "Another employee has this account. Check that this is intended, then approve again with acknowledgeSharedAccount set to true.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
     case "invalid_state":
       return fail(
         409,

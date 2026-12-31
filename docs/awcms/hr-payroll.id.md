@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:34d4c64ff22b564db9fd395b62e87ce49d223cbe019ca21e9047eeb88e1c8a9d -->
+<!-- i18n-source-hash: sha256:5a91ac548d13d412967aee59b73b2606106fa786a58d778b590d05a1e5ee3fe0 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -617,11 +617,8 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   persetujuan bila kepegawaian itu belakangan ditautkan ke pengusulnya: tarik usulannya, lalu
   orang lain menambahkannya lagi. Mode §7.5 tidak melonggarkannya. Satu orang dapat memensiunkan rekening sendirian: tidak ada uang yang
   berpindah, tetapi kepegawaian itu menjadi tanpa rekening.
-- **Yang dibuktikan sebuah persetujuan.** Penyetuju melihat bank, nama pemilik, dan paling
-  banyak empat karakter terakhir. Jadi persetujuan tidak membuktikan bahwa nomornya sama
-  dengan di formulir kertas. Bahwa rekening itu sudah ada pada kepegawaian ini atau yang lain
-  hanya tercatat di jejak audit; penyetuju tidak diberi tahu. Apakah persetujuan harus
-  meminta nomornya sekali lagi adalah pertanyaan terbuka untuk pemilik.
+- **Penyetuju mengetik ulang nomornya** dari dokumen sumber (keputusan pemilik, 31 Desember 2026). Server membandingkan hash berkuncinya dengan yang tersimpan; jawaban dan baris audit tidak pernah memuat nomor, baik yang diketik maupun yang tersimpan. Nomor yang tidak cocok dijawab `409 PAYOUT_ACCOUNT_NUMBER_MISMATCH` dan menulis baris `approve_mismatch`. Satu login mendapat `PAYOUT_APPROVAL_MISMATCH_LIMIT = 5` kali per jam bergulir; setelah itu setiap persetujuan login itu dijawab `429` dan tidak ada yang dibandingkan. Batasnya per login, bukan per rekening. Pemeriksaan ini membuktikan dua orang mengetik nomor yang sama, bukan bahwa dokumennya benar.
+- **Rekening yang sama untuk dua karyawan diperbolehkan** (keputusan pemilik, hari yang sama). Persetujuan rekening seperti itu mula-mula dijawab `409 PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`, dan diteruskan dengan `acknowledgeSharedAccount: true`. Jawabannya tidak menyebut siapa karyawan lainnya. Kepegawaian kedua dari profil yang sama tidak dihitung. Ini ditanyakan hanya setelah nomornya cocok.
 - **"Orang yang sama"** berarti login yang berbagi login, profil, atau principal secara
   langsung, satu langkah. Untuk orang yang dibayar, ini juga mencakup satu login yang terakhir
   tertaut sebelumnya. Login yang lebih lama, atau yang tidak berbagi satu pun, dianggap orang
@@ -630,12 +627,9 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   dengan delapan atau sebelas karakter. Ini menahan sebagian besar nomor rekening dan semua
   IBAN.
 - **Penghapusan adalah `retired_at` dengan kode alasan.** Tidak ada baris yang dihapus.
-  Berapa lama baris yang dipensiunkan disimpan **belum diputuskan** (ADR-0201 §3):
-  pengendali menetapkannya di adendum, dan sampai saat itu tidak ada yang menghapusnya.
+  Pemilik memutuskan pada 31 Desember 2026 berapa lama baris yang dipensiunkan disimpan: selama catatan penggajian yang memakainya, dan 180 hari untuk yang tidak pernah membayar siapa pun. **Keduanya belum dibangun**, dan tidak ada yang menghapus baris: belum ada baris run atau slip gaji yang menyebut rekening yang dipakainya (#960, #961), sehingga "dipakai" tidak dapat dijawab, dan tidak ada job atau route yang boleh menghapus dari tabel penggajian.
 - **Penambahan selalu menjawab `202` yang sama** dengan isi yang sama, tanpa id, juga bila
-  rekeningnya sudah dikenal. Waktu jawabnya tidak dibuat sama. Baris audit menyebut apakah kepegawaian ini atau yang lain memilikinya. Satu
-  rekening pada dua kepegawaian dicatat dan tidak ditolak; apakah harus ditolak adalah
-  pertanyaan terbuka untuk pemilik. Pemegang `read` tetap dapat melihat di daftar apakah
+  rekeningnya sudah dikenal. Waktu jawabnya tidak dibuat sama. Baris audit menyebut apakah kepegawaian ini atau yang lain memilikinya. Satu rekening pada dua kepegawaian dicatat dan tidak ditolak; penyetuju diperingatkan, seperti di atas. Pemegang `read` tetap dapat melihat di daftar apakah
   muncul baris baru.
 - **Reveal** membuka satu nomor per panggilan. Ia butuh `payout_accounts.reveal`, faktor
   yang terdaftar, step-up baru, dan kode alasan. Satu login mendapat
