@@ -407,6 +407,11 @@ suite("the provider app of a tenant (Issue #2358, sql/1410)", () => {
       }
     }
 
+    // The read applies the same tenant-wide rule as the writes.
+    const confinedList = await list(confined.token);
+
+    expect(confinedList.status).toBe(403);
+    expect(confinedList.body.error?.code).toBe("ACCESS_DENIED");
     expect(await storedRows()).toHaveLength(0);
   });
 
