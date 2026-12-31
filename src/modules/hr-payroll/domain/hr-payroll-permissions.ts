@@ -107,6 +107,45 @@ export const HR_PAYROLL_GUARDS = {
       action: "publish" as const
     }
   },
+  rules: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "rules",
+      action: "read" as const
+    },
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "rules",
+      action: "create" as const
+    },
+    publish: {
+      moduleKey: "hr_payroll",
+      activityCode: "rules",
+      action: "publish" as const
+    }
+  },
+  payoutAccounts: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "payout_accounts",
+      action: "read" as const
+    },
+    update: {
+      moduleKey: "hr_payroll",
+      activityCode: "payout_accounts",
+      action: "update" as const
+    },
+    approve: {
+      moduleKey: "hr_payroll",
+      activityCode: "payout_accounts",
+      action: "approve" as const
+    },
+    reveal: {
+      moduleKey: "hr_payroll",
+      activityCode: "payout_accounts",
+      action: "reveal" as const
+    }
+  },
   sodPolicy: {
     read: {
       moduleKey: "hr_payroll",

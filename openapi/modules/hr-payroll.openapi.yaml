@@ -6,7 +6,8 @@
 # Every operation is refused with 403 PAYROLL_DPIA_ADDENDUM_REQUIRED while the
 # deployment has no approved DPIA addendum (Issue #1449). An amount is a decimal
 # STRING; a JSON number is refused (400) because it has already been through a
-# float. Status, actors and stamps are never accepted from a client.
+# float. Status, actors and stamps are never accepted from a client. One operation
+# returns an account number: the reveal of a payout account (Issue #959, ADR-0137).
 #
 # NOT independently valid OpenAPI: $ref targets pointing at shared components
 # only resolve after `bun run openapi:bundle` merges this file with the root
@@ -256,7 +257,7 @@ paths:
       tags:
         - HR Payroll
       summary: Approve a compensation version
-      description: "Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.compensation.approve` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -272,7 +273,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN.
           content:
             application/json:
               schema:
@@ -1718,7 +1719,7 @@ paths:
       tags:
         - HR Payroll
       summary: Publish a deduction type
-      description: "Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A run line may use the version from then on. Refused for the person who drafted it, also under another login, and while another version of the code is in force. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). A run line may use the version from then on. Refused for the person who drafted it, also under another login, and while another version of the code is in force. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -1734,7 +1735,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN.
           content:
             application/json:
               schema:
@@ -1795,7 +1796,7 @@ paths:
       tags:
         - HR Payroll
       summary: Withdraw a deduction type
-      description: "Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A draft or a published version, for good. No new line can use it, and a run with such a line cannot be approved any more; an approved run is not touched. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). A draft or a published version, for good. No new line can use it, and a run with such a line cannot be approved any more; an approved run is not touched. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -1811,7 +1812,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
           content:
             application/json:
               schema:
@@ -1866,6 +1867,1143 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-rule-sets:
+    get:
+      operationId: hrPayrollPayRuleSetsList
+      tags:
+        - HR Payroll
+      summary: List pay rule sets
+      description: "Gated by `hr_payroll.rules.read`. A set is a code and the date that picks a version, newest first, keyset paginated (`cursor`). The terms are in its versions. No person and no amount of pay. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of pay rule sets.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  ruleSets:
+                    - id: "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60"
+                      code: sample-levy
+                      selectionBasis: work_period
+                      createdAt: "2027-01-10T02:00:00.000Z"
+                      createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - ruleSets
+                      - nextCursor
+                    properties:
+                      ruleSets:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollPayRuleSet"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+    post:
+      operationId: hrPayrollPayRuleSetCreate
+      tags:
+        - HR Payroll
+      summary: Create a pay rule set
+      description: "Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. Neither the code nor the selection basis ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayRuleSetInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "201":
+          description: The set.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60"
+                  code: sample-levy
+                  selectionBasis: work_period
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleSet"
+                  meta:
+                    type: object
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_SET_CODE_TAKEN or PAY_RULE_LIMIT_REACHED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-rule-sets/{id}/versions:
+    get:
+      operationId: hrPayrollPayRuleVersionsList
+      tags:
+        - HR Payroll
+      summary: List the versions of a pay rule set
+      description: "Gated by `hr_payroll.rules.read`. Drafts and published versions, newest first, keyset paginated (`cursor`), without their parameters: read one version for those. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of versions.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  versions:
+                    - id: "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21"
+                      ruleSetId: "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60"
+                      version: 1
+                      revision: 2
+                      calculationKind: percent
+                      baseRounding: null
+                      resultRounding:
+                        mode: down
+                        unit: "0.01"
+                      effectiveFrom: "2099-01-01"
+                      effectiveTo: null
+                      transitionNote: null
+                      citation: Invented clause 1
+                      status: published
+                      contentDigest: "0000000000000000000000000000000000000000000000000000000000000000"
+                      createdAt: "2027-01-10T02:00:00.000Z"
+                      createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                      updatedAt: "2027-01-10T04:00:00.000Z"
+                      updatedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                      publishedAt: "2027-01-11T03:00:00.000Z"
+                      publishedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - versions
+                      - nextCursor
+                    properties:
+                      versions:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollPayRuleVersionSummary"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: hrPayrollPayRuleVersionCreate
+      tags:
+        - HR Payroll
+      summary: Draft a pay rule version
+      description: "Gated by `hr_payroll.rules.create`. The terms a tenant relies on, with a citation; the software does not judge them. They are stored only when the calculation can read them. No run can use the version until somebody else publishes it. A set has at most 500 versions. Requires an Idempotency-Key. Audited without the terms. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayRuleDraftInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "201":
+          description: The draft.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21"
+                  ruleSetId: "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60"
+                  version: 1
+                  revision: 1
+                  calculationKind: percent
+                  parameters:
+                    rate: "0.5"
+                    baseFloor: null
+                    baseCap: null
+                    resultFloor: null
+                    resultCap: null
+                  baseRounding: null
+                  resultRounding:
+                    mode: down
+                    unit: "0.01"
+                  effectiveFrom: "2099-01-01"
+                  effectiveTo: null
+                  transitionNote: null
+                  citation: Invented clause 1
+                  status: draft
+                  contentDigest: null
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  updatedAt: "2027-01-10T04:00:00.000Z"
+                  updatedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  publishedAt: null
+                  publishedBy: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleVersion"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}:
+    get:
+      operationId: hrPayrollPayRuleVersionGet
+      tags:
+        - HR Payroll
+      summary: Read a pay rule version
+      description: "Gated by `hr_payroll.rules.read`. With its parameters. An edit and a publication have to name its `revision`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The version.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21"
+                  ruleSetId: "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60"
+                  version: 1
+                  revision: 2
+                  calculationKind: percent
+                  parameters:
+                    rate: "0.5"
+                    baseFloor: null
+                    baseCap: null
+                    resultFloor: null
+                    resultCap: null
+                  baseRounding: null
+                  resultRounding:
+                    mode: down
+                    unit: "0.01"
+                  effectiveFrom: "2099-01-01"
+                  effectiveTo: null
+                  transitionNote: null
+                  citation: Invented clause 1
+                  status: published
+                  contentDigest: "0000000000000000000000000000000000000000000000000000000000000000"
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  updatedAt: "2027-01-10T04:00:00.000Z"
+                  updatedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  publishedAt: "2027-01-11T03:00:00.000Z"
+                  publishedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleVersion"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    put:
+      operationId: hrPayrollPayRuleVersionUpdate
+      tags:
+        - HR Payroll
+      summary: Edit a draft pay rule version
+      description: "Gated by `hr_payroll.rules.create`. Replaces all terms of a draft. Only the person who drafted it does that, and `revision` is the one that was read. A published version never changes: draft a new one. Requires an Idempotency-Key. Audited without the terms. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayRuleEditInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or EDIT_FOREIGN_DRAFT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The edited draft.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21"
+                  ruleSetId: "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60"
+                  version: 1
+                  revision: 2
+                  calculationKind: percent
+                  parameters:
+                    rate: "0.5"
+                    baseFloor: null
+                    baseCap: null
+                    resultFloor: null
+                    resultCap: null
+                  baseRounding: null
+                  resultRounding:
+                    mode: down
+                    unit: "0.01"
+                  effectiveFrom: "2099-01-01"
+                  effectiveTo: null
+                  transitionNote: null
+                  citation: Invented clause 1
+                  status: draft
+                  contentDigest: null
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  updatedAt: "2027-01-10T04:00:00.000Z"
+                  updatedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  publishedAt: null
+                  publishedBy: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleVersion"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/affected-runs:
+    get:
+      operationId: hrPayrollPayRuleVersionAffectedRuns
+      tags:
+        - HR Payroll
+      summary: List the finalized runs a pay rule version affects
+      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor): it shows payroll runs. Of a draft: the runs that are finalized or paid now, not reversed, and whose period reaches the start of the version or lies after it. Its publication has to decide on each. A run is listed because of its period, also when its amounts would not change. `effectiveTo` does not shorten the list: when a version ends no earlier one comes back, so the periods after it are left without a rule. The last day of a period that counts depends on the `selectionBasis` of the set: `work_period`, the end of the period; `due_date`, the later of that end and the pay date; `contribution_month`, the last day of the month of that later date. Of a published version: what was decided. No person who is paid and no amount. `affectedRuns` holds at most 200; `affectedRunCount` counts all, and a draft that affects more cannot be published. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or MFA_ENROLMENT_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The affected runs or the decisions.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  versionId: "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21"
+                  status: draft
+                  revision: 2
+                  affectedRuns:
+                    - runId: "5e7a9b13-4d2c-4860-b1f7-0c8d6e3a2f95"
+                      periodId: "81c5d2e6-9f04-4b3a-a7d8-6e1b0f7c4a39"
+                      periodKey: 2099-01
+                      status: finalized
+                  affectedRunCount: 1
+                  decisions: []
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleRunImpact"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/publish:
+    post:
+      operationId: hrPayrollPayRuleVersionPublish
+      tags:
+        - HR Payroll
+      summary: Publish a pay rule version
+      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Puts a draft into force. The body names the `revision` that was read and exactly one decision, with a reason, for each run that `affected-runs` lists. A run that is finalized after the publication is not covered by it. A decision is a record: it starts no reversal. Refused for the person who drafted or last edited the version, also under another login. The database compares the decisions with the runs under the lock of a finalization. Requires an Idempotency-Key. Audited without the terms and the reasons. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayRulePublicationInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The published version.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21"
+                  ruleSetId: "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60"
+                  version: 1
+                  revision: 2
+                  calculationKind: percent
+                  parameters:
+                    rate: "0.5"
+                    baseFloor: null
+                    baseCap: null
+                    resultFloor: null
+                    resultCap: null
+                  baseRounding: null
+                  resultRounding:
+                    mode: down
+                    unit: "0.01"
+                  effectiveFrom: "2099-01-01"
+                  effectiveTo: null
+                  transitionNote: null
+                  citation: Invented clause 1
+                  status: published
+                  contentDigest: "0000000000000000000000000000000000000000000000000000000000000000"
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  updatedAt: "2027-01-10T04:00:00.000Z"
+                  updatedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  publishedAt: "2027-01-11T03:00:00.000Z"
+                  publishedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleVersion"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payout-accounts:
+    get:
+      operationId: hrPayrollPayoutAccountList
+      tags:
+        - HR Payroll
+      summary: List payout accounts, masked
+      description: "Gated by `hr_payroll.payout_accounts.read`. Newest first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The account number is masked: at most its last four characters. Sent with `Cache-Control: private, no-store`. It needs no key, so it also answers while the payout account keys are missing. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: employmentId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - proposed
+              - approved
+              - retired
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of accounts, masked.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  payoutAccounts:
+                    - id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                      employmentId: "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35"
+                      payoutScheme: "bank"
+                      bankCode: "014"
+                      holderName: "Example Holder"
+                      accountMask: "****6789"
+                      status: "approved"
+                      proposedAt: "2027-01-10T02:00:00.000Z"
+                      proposedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                      approvedAt: "2027-01-11T03:00:00.000Z"
+                      approvedBy: "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57"
+                      retiredAt: null
+                      retiredBy: null
+                      retiredReasonCode: null
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - payoutAccounts
+                      - nextCursor
+                    properties:
+                      payoutAccounts:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollPayoutAccount"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+    post:
+      operationId: hrPayrollPayoutAccountAdd
+      tags:
+        - HR Payroll
+      summary: Add a payout account as a proposal
+      description: "Gated by `hr_payroll.payout_accounts.update`. Nobody is paid to the account until somebody else approves it. The answer is `202` and always the same: it does not say whether the account was new, already on the employment, or used by another employment. The audit trail does. Only status and body are the same: the time to answer is not made equal, and whoever may read the list sees whether a row appeared. An open proposal of the employment is retired when it is for another account or has another bank or holder, also when the account sent is the one in force. An account that is in force is not added again, also not with another bank or holder: retire it first to correct one. Refused for your own employment. Requires an Idempotency-Key. Audited without the number. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountInput"
+      responses:
+        "400":
+          description: VALIDATION_ERROR or IDEMPOTENCY_REQUIRED. No message repeats a value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAYOUT_ACCOUNT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "202":
+          description: The request was taken. Never an id.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  received: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountAcknowledgement"
+                  meta:
+                    type: object
+        "404":
+          description: EMPLOYMENT_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or EMPLOYMENT_NOT_ELIGIBLE (the employment is deleted).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/payout-accounts/rekey:
+    post:
+      operationId: hrPayrollPayoutAccountRekey
+      tags:
+        - HR Payroll
+      summary: Move stored payout accounts to the active keys
+      description: "Gated by `hr_payroll.payout_accounts.update`. Moves the next batch of at most 200 accounts of this tenant, retired ones included, to the first key of `HR_PAYOUT_ENCRYPTION_KEYS` and `HR_PAYOUT_HASH_KEYS`. Send `next` as `after` until it is `null`. An old key may be removed only when `remaining` is 0 in every tenant and no retained backup needs it. A suspended tenant and one with the module disabled are refused, so their rows need the old key until they are active again and moved. Never reuse a key id for another key. `duplicate` counts rows left as they are because another live row of the employment has the same account: retire one of the two and call again. The answer and the audit row carry counts only. No Idempotency-Key: a second call finds the rows already moved. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountRekeyInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: What this call did.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  rekeyed: 12
+                  unreadable: 0
+                  duplicate: 0
+                  remaining: 0
+                  next: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountRekeyResult"
+                  meta:
+                    type: object
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/payout-accounts/{id}/approve:
+    post:
+      operationId: hrPayrollPayoutAccountApprove
+      tags:
+        - HR Payroll
+      summary: Approve a payout account
+      description: "Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, so an approval does not prove that the number is the one on the paper form. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_PAYOUT_ACCOUNT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  status: "approved"
+                  proposedAt: "2027-01-10T02:00:00.000Z"
+                  approvedAt: "2027-01-11T03:00:00.000Z"
+                  retiredAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountReceipt"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAYOUT_ACCOUNT_INVALID_STATE or EMPLOYMENT_NOT_ELIGIBLE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payout-accounts/{id}/retire:
+    post:
+      operationId: hrPayrollPayoutAccountRetire
+      tags:
+        - HR Payroll
+      summary: Retire a payout account
+      description: "Gated by `hr_payroll.payout_accounts.update`. Retires the account in force, or withdraws a proposal, for good. The row stays. One person can do it: it sends no money anywhere, but the employment may then have no account in force. Refused for the person it pays. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountReasonInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAYOUT_ACCOUNT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  status: "retired"
+                  proposedAt: "2027-01-10T02:00:00.000Z"
+                  approvedAt: "2027-01-11T03:00:00.000Z"
+                  retiredAt: "2027-06-01T03:00:00.000Z"
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountReceipt"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PAYOUT_ACCOUNT_INVALID_STATE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payout-accounts/{id}/reveal:
+    post:
+      operationId: hrPayrollPayoutAccountReveal
+      tags:
+        - HR Payroll
+      summary: Reveal one account number
+      description: "Gated by `hr_payroll.payout_accounts.reveal` (high-risk, implied by no other permission, needs an enrolled second factor). The only operation that returns an account number. It needs a recent step-up (403 `STEP_UP_REQUIRED`), checked before anything is looked up or decrypted. One login can reveal 10 numbers in 60 minutes; after that the answer is 429 with `Retry-After`. Each reveal writes one audit row at warning severity with who, which account and the reason, never the number; if it cannot be written, nothing is returned. A stored number that cannot be opened answers 500 `DECRYPTION_FAILED` and is audited. Sent with `Cache-Control: no-store`. An Idempotency-Key is ignored: nothing of the answer is stored. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountReasonInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The account number in clear. Do not store it.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  payoutScheme: "bank"
+                  bankCode: "014"
+                  accountNumber: "0000006789"
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountRevealed"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          description: DECRYPTION_FAILED. The same answer for every reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-payroll/sod-policy:
     get:
       operationId: hrPayrollSodPolicyGet
@@ -2577,6 +3715,517 @@ components:
             - "null"
           pattern: "^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$"
           description: "Required when `evidenceScope` is `type`, refused when it is `line`. A reference to a document kept elsewhere, never the document or a name."
+    HrPayrollPayRuleSet:
+      type: object
+      description: "A rule of the tenant, identified by a code. Its terms are in its versions."
+      required:
+        - id
+        - code
+        - selectionBasis
+        - createdAt
+        - createdBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_.-]{0,39}$"
+          description: A code, not free text.
+        selectionBasis:
+          type: string
+          enum:
+            - due_date
+            - work_period
+            - contribution_month
+          description: The date of a run that picks the version in force.
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+    HrPayrollPayRuleSetInput:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - selectionBasis
+      properties:
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_.-]{0,39}$"
+          description: A code, not free text.
+        selectionBasis:
+          type: string
+          enum:
+            - due_date
+            - work_period
+            - contribution_month
+          description: The date of a run that picks the version in force.
+    HrPayrollPayRuleRounding:
+      type: object
+      additionalProperties: false
+      description: "To a multiple of `unit`."
+      required:
+        - mode
+        - unit
+      properties:
+        mode:
+          type: string
+          enum:
+            - half_up
+            - half_even
+            - down
+            - up
+        unit:
+          type: string
+          pattern: "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,4})?$"
+          description: A decimal string above zero.
+    HrPayrollPayRuleVersionSummary:
+      type: object
+      description: "A version without its parameters."
+      required:
+        - id
+        - ruleSetId
+        - version
+        - revision
+        - calculationKind
+        - baseRounding
+        - resultRounding
+        - effectiveFrom
+        - effectiveTo
+        - transitionNote
+        - citation
+        - status
+        - contentDigest
+        - createdAt
+        - createdBy
+        - updatedAt
+        - updatedBy
+        - publishedAt
+        - publishedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        ruleSetId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          description: Counts up per set.
+        revision:
+          type: integer
+          description: Counts up per edit of the draft.
+        calculationKind:
+          type: string
+          enum:
+            - fixed
+            - percent
+            - progressive_bracket
+            - lookup
+        baseRounding:
+          oneOf:
+            - $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+            - type: "null"
+        resultRounding:
+          $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+        effectiveFrom:
+          type: string
+          format: date
+          description: The first day the version is in force.
+        effectiveTo:
+          type:
+            - string
+            - "null"
+          format: date
+          description: "EXCLUSIVE: the first day it is no longer in force. Null: no end. No earlier version comes back after it."
+        transitionNote:
+          type:
+            - string
+            - "null"
+          minLength: 3
+          maxLength: 500
+          description: What changed, on one line. Never a person.
+        citation:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: The provision or agreement the tenant relies on, on one line. Never a person.
+        status:
+          type: string
+          enum:
+            - draft
+            - published
+        contentDigest:
+          type:
+            - string
+            - "null"
+          description: "SHA-256 over the terms, written by the database at publication."
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          format: uuid
+        publishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        publishedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollPayRuleVersion:
+      type: object
+      description: "A version with its parameters. A published one never changes."
+      required:
+        - id
+        - ruleSetId
+        - version
+        - revision
+        - calculationKind
+        - parameters
+        - baseRounding
+        - resultRounding
+        - effectiveFrom
+        - effectiveTo
+        - transitionNote
+        - citation
+        - status
+        - contentDigest
+        - createdAt
+        - createdBy
+        - updatedAt
+        - updatedBy
+        - publishedAt
+        - publishedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        ruleSetId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          description: Counts up per set.
+        revision:
+          type: integer
+          description: Counts up per edit of the draft.
+        calculationKind:
+          type: string
+          enum:
+            - fixed
+            - percent
+            - progressive_bracket
+            - lookup
+        parameters:
+          type: object
+          description: "The numbers of the kind, as decimal strings; a JSON number is refused. `fixed`: `amount`. `percent`: `rate` with optional `baseFloor`, `baseCap`, `resultFloor` and `resultCap`. `progressive_bracket`: `tiers` of `upTo` and `rate`. `lookup`: `rows` of `category`, `upTo` and `rate`. An unknown key is refused."
+        baseRounding:
+          oneOf:
+            - $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+            - type: "null"
+        resultRounding:
+          $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+        effectiveFrom:
+          type: string
+          format: date
+          description: The first day the version is in force.
+        effectiveTo:
+          type:
+            - string
+            - "null"
+          format: date
+          description: "EXCLUSIVE: the first day it is no longer in force. Null: no end. No earlier version comes back after it."
+        transitionNote:
+          type:
+            - string
+            - "null"
+          minLength: 3
+          maxLength: 500
+          description: What changed, on one line. Never a person.
+        citation:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: The provision or agreement the tenant relies on, on one line. Never a person.
+        status:
+          type: string
+          enum:
+            - draft
+            - published
+        contentDigest:
+          type:
+            - string
+            - "null"
+          description: "SHA-256 over the terms, written by the database at publication."
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          format: uuid
+        publishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        publishedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollPayRuleDraftInput:
+      type: object
+      additionalProperties: false
+      required:
+        - calculationKind
+        - parameters
+        - resultRounding
+        - effectiveFrom
+        - citation
+      properties:
+        calculationKind:
+          type: string
+          enum:
+            - fixed
+            - percent
+            - progressive_bracket
+            - lookup
+        parameters:
+          type: object
+          description: "The numbers of the kind, as decimal strings; a JSON number is refused. `fixed`: `amount`. `percent`: `rate` with optional `baseFloor`, `baseCap`, `resultFloor` and `resultCap`. `progressive_bracket`: `tiers` of `upTo` and `rate`. `lookup`: `rows` of `category`, `upTo` and `rate`. An unknown key is refused."
+        baseRounding:
+          oneOf:
+            - $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+            - type: "null"
+        resultRounding:
+          $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+        effectiveFrom:
+          type: string
+          format: date
+          description: The first day the version is in force.
+        effectiveTo:
+          type:
+            - string
+            - "null"
+          format: date
+          description: "EXCLUSIVE: the first day it is no longer in force. Null: no end. No earlier version comes back after it."
+        transitionNote:
+          type:
+            - string
+            - "null"
+          minLength: 3
+          maxLength: 500
+          description: What changed, on one line. Never a person.
+        citation:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: The provision or agreement the tenant relies on, on one line. Never a person.
+    HrPayrollPayRuleEditInput:
+      type: object
+      additionalProperties: false
+      description: "Replaces all terms: an optional field that is left out becomes null."
+      required:
+        - revision
+        - calculationKind
+        - parameters
+        - resultRounding
+        - effectiveFrom
+        - citation
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: The revision that was read.
+        calculationKind:
+          type: string
+          enum:
+            - fixed
+            - percent
+            - progressive_bracket
+            - lookup
+        parameters:
+          type: object
+          description: "The numbers of the kind, as decimal strings; a JSON number is refused. `fixed`: `amount`. `percent`: `rate` with optional `baseFloor`, `baseCap`, `resultFloor` and `resultCap`. `progressive_bracket`: `tiers` of `upTo` and `rate`. `lookup`: `rows` of `category`, `upTo` and `rate`. An unknown key is refused."
+        baseRounding:
+          oneOf:
+            - $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+            - type: "null"
+        resultRounding:
+          $ref: "#/components/schemas/HrPayrollPayRuleRounding"
+        effectiveFrom:
+          type: string
+          format: date
+          description: The first day the version is in force.
+        effectiveTo:
+          type:
+            - string
+            - "null"
+          format: date
+          description: "EXCLUSIVE: the first day it is no longer in force. Null: no end. No earlier version comes back after it."
+        transitionNote:
+          type:
+            - string
+            - "null"
+          minLength: 3
+          maxLength: 500
+          description: What changed, on one line. Never a person.
+        citation:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: The provision or agreement the tenant relies on, on one line. Never a person.
+    HrPayrollPayRulePublicationInput:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - decisions
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: The revision that was read.
+        decisions:
+          type: array
+          maxItems: 200
+          description: Exactly one per affected run. Empty when no run is affected.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - runId
+              - decision
+              - reason
+            properties:
+              runId:
+                type: string
+                format: uuid
+              decision:
+                type: string
+                enum:
+                  - no_correction
+                  - correct_by_reversal
+                description: What was decided. It starts no reversal.
+              reason:
+                type: string
+                minLength: 3
+                maxLength: 250
+                description: Why, on one line. It must not name a person.
+    HrPayrollPayRuleAffectedRun:
+      type: object
+      description: "A finalized or paid run. No person and no amount."
+      required:
+        - runId
+        - periodId
+        - periodKey
+        - status
+      properties:
+        runId:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+        status:
+          type: string
+          description: The state of the run now.
+    HrPayrollPayRuleRunImpact:
+      type: object
+      required:
+        - versionId
+        - status
+        - revision
+        - affectedRuns
+        - affectedRunCount
+        - decisions
+      properties:
+        versionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - draft
+            - published
+        revision:
+          type: integer
+        affectedRuns:
+          type: array
+          maxItems: 200
+          description: Of a draft. Empty for a published version.
+          items:
+            $ref: "#/components/schemas/HrPayrollPayRuleAffectedRun"
+        affectedRunCount:
+          type: integer
+          description: Counts all of them, also those above 200.
+        decisions:
+          type: array
+          description: Of a published version. Empty for a draft.
+          items:
+            $ref: "#/components/schemas/HrPayrollPayRuleRunDecision"
+    HrPayrollPayRuleRunDecision:
+      type: object
+      description: "What the publisher decided about one run."
+      required:
+        - runId
+        - periodId
+        - periodKey
+        - status
+        - decision
+        - reason
+        - decidedAt
+        - decidedBy
+      properties:
+        runId:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+        status:
+          type: string
+          description: The state of the run now.
+        decision:
+          type: string
+          enum:
+            - no_correction
+            - correct_by_reversal
+          description: What was decided. It starts no reversal.
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 250
+          description: Why, on one line. It must not name a person.
+        decidedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: string
+          format: uuid
     HrPayrollCompensationInput:
       type: object
       additionalProperties: false
@@ -2817,6 +4466,243 @@ components:
             - string
             - "null"
           format: date-time
+    HrPayrollPayoutAccountInput:
+      type: object
+      additionalProperties: false
+      required:
+        - employmentId
+        - payoutScheme
+        - bankCode
+        - holderName
+        - accountNumber
+      properties:
+        employmentId:
+          type: string
+          format: uuid
+        payoutScheme:
+          type: string
+          enum:
+            - bank
+            - wallet
+        bankCode:
+          type: string
+          pattern: ^([0-9]{3,4}|[A-Z][A-Z0-9]{1,14})$
+          description: The code of the bank, or of the wallet, never an account number. More than four digits are refused, except in a BIC of eight or eleven characters.
+        holderName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The name on the account, on one line, starting with a letter and without digits.
+        accountNumber:
+          type: string
+          minLength: 5
+          maxLength: 64
+          description: 5 to 34 letters and digits; spaces and hyphens are ignored. A JSON number is refused. Stored encrypted and never returned by this operation.
+    HrPayrollPayoutAccountReasonInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+      properties:
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, never free text.
+    HrPayrollPayoutAccountRekeyInput:
+      type: object
+      additionalProperties: false
+      properties:
+        after:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The `next` of the previous answer; absent for the first batch.
+    HrPayrollPayoutAccountRekeyResult:
+      type: object
+      additionalProperties: false
+      required:
+        - rekeyed
+        - unreadable
+        - duplicate
+        - remaining
+        - next
+      properties:
+        rekeyed:
+          type: integer
+          minimum: 0
+        unreadable:
+          type: integer
+          minimum: 0
+          description: Left as they are, because the row does not decrypt or its hash is of another number.
+        duplicate:
+          type: integer
+          minimum: 0
+          description: Left as they are, because the employment already has the account under the new key.
+        remaining:
+          type: integer
+          minimum: 0
+          description: Rows of the tenant that still need an old key.
+        next:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollPayoutAccount:
+      type: object
+      additionalProperties: false
+      description: "A payout account with its number masked."
+      required:
+        - id
+        - employmentId
+        - payoutScheme
+        - bankCode
+        - holderName
+        - accountMask
+        - status
+        - proposedAt
+        - proposedBy
+        - approvedAt
+        - approvedBy
+        - retiredAt
+        - retiredBy
+        - retiredReasonCode
+      properties:
+        id:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        payoutScheme:
+          type: string
+          enum:
+            - bank
+            - wallet
+        bankCode:
+          type: string
+          pattern: ^([0-9]{3,4}|[A-Z][A-Z0-9]{1,14})$
+          description: The code of the bank, or of the wallet.
+        holderName:
+          type: string
+        accountMask:
+          type: string
+          description: Four stars and at most the last four characters. A number shorter than eight is masked whole.
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - retired
+        proposedAt:
+          type: string
+          format: date-time
+        proposedBy:
+          type: string
+          format: uuid
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        approvedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        retiredAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        retiredBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        retiredReasonCode:
+          type:
+            - string
+            - "null"
+          description: "`replaced` when another account took its place."
+    HrPayrollPayoutAccountReceipt:
+      type: object
+      additionalProperties: false
+      description: "What a decision answers. No mask, holder or employee."
+      required:
+        - masked
+        - id
+        - status
+        - proposedAt
+        - approvedAt
+        - retiredAt
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - retired
+        proposedAt:
+          type: string
+          format: date-time
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        retiredAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    HrPayrollPayoutAccountAcknowledgement:
+      type: object
+      additionalProperties: false
+      description: "The one answer of adding an account."
+      required:
+        - masked
+        - received
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        received:
+          type: boolean
+          enum:
+            - true
+    HrPayrollPayoutAccountRevealed:
+      type: object
+      additionalProperties: false
+      description: "The only schema with an account number."
+      required:
+        - id
+        - payoutScheme
+        - bankCode
+        - accountNumber
+      properties:
+        id:
+          type: string
+          format: uuid
+        payoutScheme:
+          type: string
+          enum:
+            - bank
+            - wallet
+        bankCode:
+          type: string
+          pattern: ^([0-9]{3,4}|[A-Z][A-Z0-9]{1,14})$
+          description: The code of the bank, or of the wallet.
+        accountNumber:
+          type: string
     HrPayrollPeriodInput:
       type: object
       additionalProperties: false

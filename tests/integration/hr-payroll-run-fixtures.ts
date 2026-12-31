@@ -139,14 +139,15 @@ export async function seedEmployment(
 export function createPeriod(
   tenantId: string,
   actor: string,
-  month: string
+  month: string,
+  payDate = `${month}-28`
 ): Promise<string> {
   return asActor(tenantId, actor, (tx) =>
     firstId(tx`
       INSERT INTO awcms_hr_payroll_periods
         (tenant_id, period_key, starts_on, ends_on, pay_date)
       VALUES (${tenantId}, ${month}, ${`${month}-01`}::date,
-              ${`${month}-28`}::date, ${`${month}-28`}::date)
+              ${`${month}-28`}::date, ${payDate}::date)
       RETURNING id
     `)
   );

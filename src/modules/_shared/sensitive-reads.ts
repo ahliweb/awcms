@@ -302,18 +302,6 @@ export type PendingPayrollRead = {
 export const PENDING_PAYROLL_READS: Readonly<
   Record<string, PendingPayrollRead>
 > = {
-  "hr_payroll.rules.read": {
-    issue: "#958",
-    reason: "payroll rules come with the calculation"
-  },
-  "hr_payroll.payout_accounts.read": {
-    issue: "#959",
-    reason: "payout accounts have their own issue"
-  },
-  "hr_payroll.payout_accounts.reveal": {
-    issue: "#959",
-    reason: "payout accounts have their own issue"
-  },
   "hr_payroll.payslips.read": {
     issue: "#961",
     reason: "payslips have their own issue"
@@ -368,7 +356,7 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
     "src/modules/_shared/payroll-data-boundary.ts":
       "the boundary's own definition: it names the payroll tables in comments and in PAYROLL_REQUIRED_TABLES so the catalog layer can assert they exist (Issue #1077, M1). It has no imports and runs no query, so it reads no row",
     "scripts/security-readiness.ts":
-      "the operator readiness report. It names the ledger in a grants table and in reportSelfSettledCommissionAccruals, which selects ONLY accrual ids (no amount, no beneficiary, no status) per active tenant under RLS to flag settlement by the beneficiary themselves (Issue #1019); the output is a count and a capped id list for the operator, not a read of earnings (Issue #1077, M7: scripts are now scanned)",
+      "the operator readiness report. It names the ledger in a grants table and in reportSelfSettledCommissionAccruals, which selects ONLY accrual ids (no amount, no beneficiary, no status) per active tenant under RLS to flag settlement by the beneficiary themselves (Issue #1019); the output is a count and a capped id list for the operator, not a read of earnings (Issue #1077, M7: scripts are now scanned). It also counts payout accounts per key id (Issue #959): key ids and counts, no account",
     "scripts/data-lifecycle-table-coverage-check.ts":
       "a static registry of table NAMES with their retention rationale; it runs no query and reads no row (Issue #1077, M7: scripts are now scanned)",
     "src/modules/hr-workforce/application/hr-workforce-directory.ts":
@@ -377,6 +365,10 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
       "a static registry of table NAMES mapped to the module that owns them, read by the tenant-FK catalogue gate (Issue #1747, G1). It is ownership metadata like data-lifecycle-table-coverage-check.ts: it imports no database client, runs no query and reads no row, so no accrual or transition data reaches any caller",
     "src/modules/hr-payroll/application/hr-payroll-compensation-store.ts":
       "the data-access layer of compensation (Issue #957). Its two reads and its two writes are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the GET routes record the read, the mutation routes return the masked receipt, and a new caller is refused",
+    "src/modules/hr-payroll/application/hr-payroll-payout-store.ts":
+      "the data-access layer of payout accounts (Issue #959). Its functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS. The list returns the masked number only; the one function that returns the ciphertext is imported by the reveal route alone, which writes its own warning audit row for each number it opens",
+    "src/modules/hr-payroll/application/hr-payroll-payout-rekey.ts":
+      "moves stored payout accounts to another key (Issue #959). A number is in memory between decrypting and encrypting it; the function returns and audits counts only",
     "src/modules/hr-payroll/application/hr-payroll-period-store.ts":
       "reads and writes the payroll calendar: dates and a status, no person and no amount (hr_payroll.periods.read is in NOT_SENSITIVE_READS). It asks the run table yes-or-no questions only: does any run refer to this period, is one of them unfinished, and did the person who locks it take a step in one",
     "src/modules/hr-payroll/application/hr-payroll-run-store.ts":
@@ -387,6 +379,8 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
       "reads and writes deduction types: a code, a legal ground and a state, no person and no amount (hr_payroll.deduction_types.read is in NOT_SENSITIVE_READS)",
     "src/modules/hr-payroll/application/hr-payroll-sod-policy-store.ts":
       "reads and writes the segregation mode: one value per tenant, no person and no amount (hr_payroll.sod_policy.read is in NOT_SENSITIVE_READS)",
+    "src/modules/hr-payroll/application/hr-payroll-pay-rule-store.ts":
+      "reads and writes pay rule sets and versions, the terms of everybody (hr_payroll.rules.read is in NOT_SENSITIVE_READS). Of a run it reads the id, the period and the state, to list what a publication affects and what was decided; no person who is paid, no count and no total (Issue #958)",
     "src/modules/hr-payroll/application/hr-payroll-actor.ts":
       "names a database FUNCTION, not a table: it takes the tenant's advisory lock and returns nothing",
     "src/modules/data-lifecycle/domain/known-unreadable-delegated.ts":
@@ -663,6 +657,50 @@ export const PAYROLL_READ_FUNCTION_IMPORTS: readonly PayrollReadFunctionImport[]
           mustCall: ["toCompensationReceipt"],
           reason:
             "a mutation with its own audit event; it returns the masked receipt, without the amount and the employee"
+        }
+      }
+    },
+    {
+      // Issue #959. No `recordSensitiveRead` stands for this table: the list is
+      // masked, and the reveal writes a warning row per number.
+      source: "src/modules/hr-payroll/application/hr-payroll-payout-store.ts",
+      functions: [
+        "listPayoutAccounts",
+        "getSealedPayoutAccount",
+        "addPayoutAccount",
+        "approvePayoutAccount",
+        "retirePayoutAccount"
+      ],
+      permission: "hr_payroll.payout_accounts.read",
+      allowedImporters: [
+        "src/pages/api/v1/hr-payroll/payout-accounts/index.ts",
+        "src/pages/api/v1/hr-payroll/payout-accounts/[id]/approve.ts",
+        "src/pages/api/v1/hr-payroll/payout-accounts/[id]/retire.ts",
+        "src/pages/api/v1/hr-payroll/payout-accounts/[id]/reveal.ts"
+      ],
+      writePathFunctions: [
+        "listPayoutAccounts",
+        "getSealedPayoutAccount",
+        "addPayoutAccount",
+        "approvePayoutAccount",
+        "retirePayoutAccount"
+      ],
+      auditExemptImporters: {
+        "src/pages/api/v1/hr-payroll/payout-accounts/index.ts":
+          "the list returns the masked number (NOT_SENSITIVE_READS), and adding answers one constant acknowledgement",
+        "src/pages/api/v1/hr-payroll/payout-accounts/[id]/reveal.ts":
+          "a clear disclosure with its own warning audit row per number, in the same transaction, and its own limit"
+      },
+      maskedResultImporters: {
+        "src/pages/api/v1/hr-payroll/payout-accounts/[id]/approve.ts": {
+          mustCall: ["toPayoutAccountReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the receipt, without the mask, the holder and the employee"
+        },
+        "src/pages/api/v1/hr-payroll/payout-accounts/[id]/retire.ts": {
+          mustCall: ["toPayoutAccountReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the receipt, without the mask, the holder and the employee"
         }
       }
     },

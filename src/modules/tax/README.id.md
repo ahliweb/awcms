@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3a07f219c56a6324a9e0109cc58374d955beddcb215009b9d73925b2035fbad2 -->
+<!-- i18n-source-hash: sha256:da2e55a18a2c5bf2eb5cfe8c024fb60bcdb51bec2004f7c04ea80889142b4bc1 -->
 
 # Pajak
 
@@ -13,16 +13,16 @@ Berkas ini memuat hal tentang retensi yang perlu diketahui operator.
 - Snapshot disimpan paling sedikit 4018 hari: 10 tahun dihitung dari akhir tahun
   buku, menurut keputusan pemilik 27 Desember 2026 (bacaan proyek atas
   undang-undang, bukan nasihat hukum).
-- Purge generik mengambil baris yang lebih tua dari 4020 hari menurut
-  `created_at`.
+- Purge generik mengambil baris yang `created_at` dan `tax_date`-nya sama-sama
+  lebih tua dari 4020 hari.
 - Database (`sql/1130`) menolak penghapusan kecuali `created_at` dan `tax_date`
   keduanya lebih tua dari 4018 hari.
 
-**Batas yang diketahui (tindak lanjut di bawah #1447).** Purge tidak menyaring
-menurut `tax_date`. Snapshot yang bertanggal jauh di depan hari penulisannya
-terpilih begitu `created_at`-nya cukup tua, database menolaknya, dan seluruh
-batch tenant itu dibatalkan pada setiap run. Run tercatat gagal, jadi terlihat,
-dan tidak ada yang terhapus. Dengan jendela tanggal bawaan (satu hari ke depan)
-hal ini tidak bisa terjadi; dibutuhkan tanggal yang diset dengan
-`tax.snapshots.backdate` atau `TAX_TAXDATE_FORWARD_DAYS` yang lebih lebar, dan
-baris seperti itu paling cepat bisa menghambat pada 2037.
+**Batas yang diketahui.** Arsip berhenti pada baris tertua yang belum boleh
+pergi, jadi snapshot yang bertanggal jauh ke depan juga menahan setiap snapshot
+tenant itu yang ditulis sesudahnya, sampai tanggal pajaknya sendiri cukup tua.
+Tidak ada yang hilang dan run tidak gagal, tetapi dry run tepat setelah sebuah
+run masih menunjukkan jumlah tertahan (blocked) di atas 0. Baris itu hanya disimpan lebih lama.
+Dengan jendela tanggal bawaan (satu hari ke depan) penantiannya satu hari. Yang
+lebih lama membutuhkan tanggal yang diset dengan `tax.snapshots.backdate` atau
+`TAX_TAXDATE_FORWARD_DAYS` yang lebih lebar.

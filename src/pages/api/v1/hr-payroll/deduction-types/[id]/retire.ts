@@ -8,12 +8,13 @@ import {
 } from "../../../../../../modules/hr-payroll/application/hr-payroll-route-support";
 import { refuseScopeConfinedCaller } from "../../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
+import { requireStepUp } from "../../../../../../modules/identity-access/application/mfa-session-assurance";
 
 /**
  * `POST /api/v1/hr-payroll/deduction-types/{id}/retire` — withdraw a draft or a
  * published version, for good. No new line can use it, and a run with such a line
  * cannot be approved any more; an approved run is not touched. It needs the
- * permission that publishes. `Idempotency-Key` required. Audited.
+ * permission that publishes and a recent step-up. `Idempotency-Key` required. Audited.
  */
 export const POST = defineTenantRoute<DecisionPrepared>({
   workClass: "interactive",
@@ -28,6 +29,10 @@ export const POST = defineTenantRoute<DecisionPrepared>({
     );
 
     if (refused) return refused;
+
+    const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
+
+    if (!stepUp.ok) return stepUp.denied;
 
     return runIdempotent(
       tx,

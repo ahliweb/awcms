@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ContentBlock } from "../src/modules/blog-content/domain/content-block-rendering";
+import { validateContentJsonField } from "../src/modules/blog-content/domain/content-validation";
 import {
   isAllowedPortableTextHref,
   PORTABLE_TEXT_ANNOTATION_TYPES,
@@ -212,6 +213,49 @@ describe("validatePortableTextDocument", () => {
     expect(both.valid).toBe(false);
     expect(neither.valid).toBe(false);
   });
+
+  test.each([[5], [true], [["a"]], [{ a: "b" }]])(
+    "refuses a gallery caption that is %j, in both body formats",
+    (caption) => {
+      const items = [
+        { mediaType: "image", url: "/a.jpg" },
+        { mediaType: "image", url: "/b.jpg", caption }
+      ];
+
+      expect(
+        validatePortableTextDocument([{ _type: "gallery", _key: "g", items }])
+      ).toEqual({
+        valid: false,
+        errors: [
+          {
+            field: "bodyPortableText[0].items[1].caption",
+            message: "caption must be a string."
+          }
+        ]
+      });
+      expect(
+        validateContentJsonField({ blocks: [{ type: "gallery", items }] })
+      ).toEqual({
+        field: "contentJson.blocks[0].items[1].caption",
+        message: "contentJson.blocks[0].items[1].caption must be a string."
+      });
+    }
+  );
+
+  test.each([undefined, null, "", "A caption"])(
+    "keeps a gallery whose caption is %j, in both body formats",
+    (caption) => {
+      const items = [{ mediaType: "image", url: "/a.jpg", caption }];
+
+      expect(
+        validatePortableTextDocument([{ _type: "gallery", _key: "g", items }])
+          .valid
+      ).toBe(true);
+      expect(
+        validateContentJsonField({ blocks: [{ type: "gallery", items }] })
+      ).toBeNull();
+    }
+  );
 
   test("refuses a level without a listItem", () => {
     const result = validatePortableTextDocument([

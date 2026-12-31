@@ -12,6 +12,7 @@ import {
 } from "../../../../../../modules/hr-payroll/application/hr-payroll-route-support";
 import { refuseScopeConfinedCaller } from "../../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
+import { requireStepUp } from "../../../../../../modules/identity-access/application/mfa-session-assurance";
 
 /**
  * `POST /api/v1/hr-payroll/compensation/{id}/approve` — approve a proposed
@@ -20,7 +21,8 @@ import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/h
  * another login, and with 409 when it was already decided, the date is outside
  * the employment, on or before the last day of a locked period, or passed while a
  * proposal without a reason code waited.
- * `Idempotency-Key` required, audited without the amount.
+ * Needs a recent step-up (ADR-0141 section 6). `Idempotency-Key` required, audited
+ * without the amount.
  */
 export const POST = defineTenantRoute<DecisionPrepared>({
   workClass: "interactive",
@@ -35,6 +37,10 @@ export const POST = defineTenantRoute<DecisionPrepared>({
     );
 
     if (refused) return refused;
+
+    const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
+
+    if (!stepUp.ok) return stepUp.denied;
 
     return runIdempotent(
       tx,

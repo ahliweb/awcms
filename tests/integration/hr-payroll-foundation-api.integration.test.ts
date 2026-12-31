@@ -26,11 +26,18 @@
  *     refusal;
  *   * the steps of a run (Issue #960): who may take which in each mode, the binding to
  *     one calculation, the reversal, the lock of a period, and what is left when two
- *     requests meet.
+ *     requests meet;
+ *   * a pay rule version is drafted by one person and published by another, who
+ *     names the revision and decides on every affected run that is finalized by then
+ *     (Issue #958);
+ *   * payout accounts (Issue #959): an account number leaves through the reveal
+ *     only, with a step-up, a limit and an audit row; adding answers the same for a
+ *     new and a known account; a key rotation keeps every account readable; and a
+ *     canary number is in no table, log line, refusal or stored reply.
  *
  * No route calculates a run yet. A run that has to be calculated is written by the
- * fixtures below, through the same triggers and as another person. Payout accounts and
- * payslips are not built (#959, #961), so nothing here covers them.
+ * fixtures below, through the same triggers and as another person. Payslips are not
+ * built (#961), so nothing here covers them.
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */
@@ -55,6 +62,8 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { checkPayoutAccountKeyIds } from "../../scripts/security-readiness";
+import { randomRing } from "./identifier-rings";
 import { seedLiveSupportGrant } from "./support-grant-fixture";
 import {
   createContractValidator,
@@ -68,12 +77,22 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { sanitizeErrorForLog } from "../../src/lib/logging/error-sanitizer";
 import { log } from "../../src/lib/logging/logger";
+import { computeRequestHash } from "../../src/modules/_shared/idempotency";
 import * as addendumGate from "../../src/modules/_shared/payroll-dpia-addendum-gate";
 import { COMPENSATION_RECEIPT_KEYS } from "../../src/modules/hr-payroll/application/hr-payroll-compensation-receipt";
 import { RUN_RECEIPT_KEYS } from "../../src/modules/hr-payroll/application/hr-payroll-run-receipt";
 import { hrPayrollModule } from "../../src/modules/hr-payroll/module";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
+import {
+  PAYOUT_REVEAL_LIMIT,
+  PAYOUT_REVEAL_WINDOW_SECONDS
+} from "../../src/modules/hr-payroll/application/hr-payroll-payout-reveal-limit";
+import {
+  payoutAccountFingerprint,
+  protectAccountNumber
+} from "../../src/modules/hr-payroll/domain/hr-payroll-payout-account";
+import { resolvePayoutAccountRings } from "../../src/lib/security/payout-account-rings";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import {
@@ -99,12 +118,34 @@ import {
   GET as listTypes,
   POST as draftTypeRoute
 } from "../../src/pages/api/v1/hr-payroll/deduction-types/index";
+import {
+  GET as listRuleVersions,
+  POST as draftRuleRoute
+} from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/index";
+import {
+  GET as readRuleRoute,
+  PUT as editRuleRoute
+} from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]";
+import { GET as affectedRunsRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/affected-runs";
+import { POST as publishRuleRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/publish";
+import {
+  GET as listRuleSets,
+  POST as createRuleSetRoute
+} from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/index";
 import { GET as readRun } from "../../src/pages/api/v1/hr-payroll/runs/[id]";
 import { POST as approveRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/approve";
 import { POST as cancelRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/cancel";
 import { GET as readRunEvents } from "../../src/pages/api/v1/hr-payroll/runs/[id]/events";
 import { POST as finalizeRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/finalize";
 import { GET as readRunLines } from "../../src/pages/api/v1/hr-payroll/runs/[id]/lines";
+import { POST as approveAccountRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/[id]/approve";
+import { POST as retireAccountRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/[id]/retire";
+import { POST as revealAccountRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/[id]/reveal";
+import {
+  GET as listAccountsRoute,
+  POST as addAccountRoute
+} from "../../src/pages/api/v1/hr-payroll/payout-accounts/index";
+import { POST as rekeyAccountsRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/rekey";
 import { POST as payRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/pay";
 import { POST as reverseRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/reversal";
 import {
@@ -124,6 +165,10 @@ const PERSON = "Canary Quillfeather";
  */
 const CANARY = "918273645.5173";
 const CANARY_DIGITS = "918273645";
+/** The canary account number, twelve digits, and the holder on it. */
+const ACCOUNT = "573918264037";
+const ACCOUNT_DIGITS = ACCOUNT.slice(0, 9);
+const HOLDER = "Zebedee Marlinspike";
 const FUTURE = "2099-01-01";
 
 const CATALOG = (hrPayrollModule.permissions ?? []).map(
@@ -168,11 +213,21 @@ const ADDENDUM_ENV: Record<string, string> = {
   HR_PAYROLL_DPIA_ADDENDUM_SHA256: "a".repeat(64),
   HR_PAYROLL_DPIA_ADOPTED_VERSION: addendumGate.PAYROLL_DPIA_VERSION
 };
+const PAYOUT_RING_NAMES = [
+  "HR_PAYOUT_ENCRYPTION_KEYS",
+  "HR_PAYOUT_HASH_KEYS"
+] as const;
+
+/** Fresh random keys; nothing reads a key that is written down anywhere. */
+function setPayoutRings(): void {
+  process.env.HR_PAYOUT_ENCRYPTION_KEYS = randomRing(["e1"]);
+  process.env.HR_PAYOUT_HASH_KEYS = randomRing(["h1"]);
+}
 
 type Envelope = {
   success: boolean;
   data?: Record<string, unknown>;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; details?: unknown };
 };
 type Person = { token: string; userId: string; profileId: string };
 type Answer = { status: number; body: Envelope };
@@ -345,9 +400,10 @@ async function seedEmployment(
 }
 
 /** An open period outside the months the tests name, so it counts nowhere. */
-async function seedPeriod(): Promise<string> {
+async function seedPeriod(
+  month = `${2200 + (counter += 1)}-01`
+): Promise<string> {
   const actor = await seedPerson([]);
-  const month = `${2200 + (counter += 1)}-01`;
 
   return await admin().begin(async (tx) => {
     await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor.userId}, true)`;
@@ -469,6 +525,99 @@ async function seedDraftType(): Promise<string> {
   });
 }
 
+/** A finalized run of an invented month, approved by a second person. */
+async function seedFinalizedRun(
+  month: string
+): Promise<{ runId: string; periodId: string }> {
+  const periodId = await seedPeriod(month);
+  const { runId } = await seedRun(undefined, periodId);
+  const approver = (await seedPerson([])).userId;
+
+  await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${approver}, true)`;
+    await tx`
+      UPDATE awcms_hr_payroll_runs SET status = 'approved', approved_revision = 1
+      WHERE id = ${runId}`;
+    await tx`
+      UPDATE awcms_hr_payroll_runs SET status = 'finalized', finalized_revision = 1
+      WHERE id = ${runId}`;
+  });
+
+  return { runId, periodId };
+}
+
+type Rule = { setId: string; versionId: string };
+
+/** A pay rule set of its own code with one draft, by somebody else. */
+async function seedRule(
+  options: { author?: string; parameters?: Record<string, unknown> } = {}
+): Promise<Rule> {
+  const author = options.author ?? (await seedPerson([])).userId;
+  const parameters = options.parameters ?? { rate: "0.5" };
+
+  return await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${author}, true)`;
+    const sets = (await tx`
+      INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
+      VALUES (${tenantId}, ${`seeded-${(counter += 1)}`}, 'work_period')
+      RETURNING id`) as { id: string }[];
+    const versions = (await tx`
+      INSERT INTO awcms_hr_pay_rule_versions
+        (tenant_id, rule_set_id, calculation_kind, parameters,
+         result_rounding_mode, result_rounding_unit, effective_from, citation)
+      VALUES (${tenantId}, ${sets[0]!.id}, 'percent', ${parameters}::jsonb,
+              'down', 1, ${FUTURE}::date, 'Invented clause 1')
+      RETURNING id`) as { id: string }[];
+
+    return { setId: sets[0]!.id, versionId: versions[0]!.id };
+  });
+}
+
+/** The user behind a session, or somebody else for a caller without one. */
+async function callerOf(token: string | null): Promise<string> {
+  const rows = (await admin()`
+    SELECT u.id FROM awcms_sessions s
+    JOIN awcms_tenant_users u
+      ON u.tenant_id = s.tenant_id AND u.identity_id = s.identity_id
+    WHERE s.token_hash = ${hashSessionToken(token ?? "")}`) as { id: string }[];
+
+  return rows[0]?.id ?? (await seedPerson([])).userId;
+}
+
+type SeededAccount = { id: string; employmentId: string; proposer: string };
+
+/** A proposal by somebody else, written past the switch and the routes. */
+async function seedAccount(
+  accountNumber = "10000000001",
+  employment?: string
+): Promise<SeededAccount> {
+  const proposer = (await seedPerson([])).userId;
+  const employmentId = employment ?? (await seedEmployment());
+  const resolved = resolvePayoutAccountRings();
+
+  if (!resolved.ok) throw new Error(resolved.reason);
+
+  const id = crypto.randomUUID();
+  const row = protectAccountNumber(
+    accountNumber,
+    { tenantId, rowId: id, scheme: "bank" },
+    resolved.rings
+  );
+
+  await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${proposer}, true)`;
+    await tx`
+      INSERT INTO awcms_hr_payout_accounts
+        (id, tenant_id, employment_id, payout_scheme, bank_code, holder_name,
+         account_ciphertext, account_hash, hash_key_id, account_mask)
+      VALUES (${id}, ${tenantId}, ${employmentId}, 'bank', 'SEEDED', 'Seeded Holder',
+              ${row.account_ciphertext}, ${row.account_hash}, ${row.hash_key_id},
+              ${row.account_mask})`;
+  });
+
+  return { id, employmentId, proposer };
+}
+
 /** Confines a person to the head office, as an access administrator would. */
 async function confineToOffice(userId: string): Promise<void> {
   await admin()`
@@ -529,6 +678,7 @@ type CallOptions = {
   key?: string | null;
   query?: string;
   id?: string;
+  versionId?: string;
 };
 
 function call(
@@ -553,7 +703,12 @@ function call(
     path: `${BASE}/${path}${options.query ? `?${options.query}` : ""}`,
     headers,
     body: options.body,
-    params: options.id ? { id: options.id } : undefined,
+    params: options.id
+      ? {
+          id: options.id,
+          ...(options.versionId ? { versionId: options.versionId } : {})
+        }
+      : undefined,
     locals: { correlationId: "corr-957" }
   });
 }
@@ -689,6 +844,76 @@ const retireType = (token: string | null, id: string, key?: string | null) =>
     id,
     key
   });
+/** An invented rule: no scheme of any country has these numbers. */
+const RULE = {
+  calculationKind: "percent",
+  parameters: { rate: "0.5" },
+  resultRounding: { mode: "down", unit: "0.01" },
+  effectiveFrom: FUTURE,
+  citation: "Invented clause 1"
+};
+const ruleSets = (token: string | null, query?: string) =>
+  call(listRuleSets, "GET", "pay-rule-sets", token, { query });
+const createRuleSet = (
+  token: string | null,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(createRuleSetRoute, "POST", "pay-rule-sets", token, {
+    key,
+    body: { code: "sample-levy", selectionBasis: "work_period", ...extra }
+  });
+const ruleVersions = (token: string | null, id: string, query?: string) =>
+  call(listRuleVersions, "GET", `pay-rule-sets/${id}/versions`, token, {
+    id,
+    query
+  });
+const draftRule = (
+  token: string | null,
+  id: string,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(draftRuleRoute, "POST", `pay-rule-sets/${id}/versions`, token, {
+    id,
+    key,
+    body: { ...RULE, ...extra }
+  });
+const ofRule = (rule: Rule) => ({ id: rule.setId, versionId: rule.versionId });
+const rulePath = (rule: Rule) =>
+  `pay-rule-sets/${rule.setId}/versions/${rule.versionId}`;
+const readRule = (token: string | null, rule: Rule) =>
+  call(readRuleRoute, "GET", rulePath(rule), token, ofRule(rule));
+const editRule = (
+  token: string | null,
+  rule: Rule,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(editRuleRoute, "PUT", rulePath(rule), token, {
+    ...ofRule(rule),
+    key,
+    body: { revision: 1, ...RULE, ...extra }
+  });
+const affectedRuns = (token: string | null, rule: Rule) =>
+  call(
+    affectedRunsRoute,
+    "GET",
+    `${rulePath(rule)}/affected-runs`,
+    token,
+    ofRule(rule)
+  );
+const publishRule = (
+  token: string | null,
+  rule: Rule,
+  body: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(publishRuleRoute, "POST", `${rulePath(rule)}/publish`, token, {
+    ...ofRule(rule),
+    key,
+    body: { revision: 1, decisions: [], ...body }
+  });
 const policy = (token: string | null) =>
   call(readPolicy, "GET", "sod-policy", token);
 const setPolicy = (
@@ -701,6 +926,65 @@ const setPolicy = (
     key,
     body: { mode, reasonCode }
   });
+
+const addAccount = (
+  token: string | null,
+  employmentId: string,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(addAccountRoute, "POST", "payout-accounts", token, {
+    key,
+    body: {
+      employmentId,
+      payoutScheme: "bank",
+      bankCode: "014",
+      holderName: HOLDER,
+      accountNumber: ACCOUNT,
+      ...extra
+    }
+  });
+const accounts = (token: string | null, query: Record<string, string> = {}) =>
+  call(listAccountsRoute, "GET", "payout-accounts", token, {
+    query: new URLSearchParams(query).toString()
+  });
+const approveAccount = (
+  token: string | null,
+  id: string,
+  key?: string | null
+) =>
+  call(approveAccountRoute, "POST", `payout-accounts/${id}/approve`, token, {
+    id,
+    key
+  });
+const retireAccount = (
+  token: string | null,
+  id: string,
+  key?: string | null,
+  body: unknown = { reasonCode: "account_closed" }
+) =>
+  call(retireAccountRoute, "POST", `payout-accounts/${id}/retire`, token, {
+    id,
+    key,
+    body
+  });
+const revealAccount = (
+  token: string | null,
+  id: string,
+  body: unknown = { reasonCode: "transfer_check" }
+) =>
+  call(revealAccountRoute, "POST", `payout-accounts/${id}/reveal`, token, {
+    id,
+    key: null,
+    body
+  });
+const rekeyAccounts = (token: string | null, after?: string) =>
+  call(rekeyAccountsRoute, "POST", "payout-accounts/rekey", token, {
+    key: null,
+    body: after ? { after } : {}
+  });
+const accountRows = (answer: Answer) =>
+  answer.body.data!.payoutAccounts as Record<string, unknown>[];
 
 /** Every handler of the module: what it needs and one valid call of it. */
 const SURFACE: {
@@ -859,6 +1143,92 @@ const SURFACE: {
     permission: "hr_payroll.deduction_types.publish",
     success: 200,
     run: async (token) => retireType(token, await seedDraftType())
+  },
+  {
+    route: "pay-rule-sets/index GET",
+    permission: "hr_payroll.rules.read",
+    success: 200,
+    run: (token) => ruleSets(token)
+  },
+  {
+    route: "pay-rule-sets/index POST",
+    permission: "hr_payroll.rules.create",
+    success: 201,
+    run: (token) => createRuleSet(token, { code: "refused-probe" })
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/index GET",
+    permission: "hr_payroll.rules.read",
+    success: 200,
+    run: async (token) => ruleVersions(token, (await seedRule()).setId)
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/index POST",
+    permission: "hr_payroll.rules.create",
+    success: 201,
+    run: async (token) => draftRule(token, (await seedRule()).setId)
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId] GET",
+    permission: "hr_payroll.rules.read",
+    success: 200,
+    run: async (token) => readRule(token, await seedRule())
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId] PUT",
+    permission: "hr_payroll.rules.create",
+    success: 200,
+    // Only the author edits, so the caller is the author.
+    run: async (token) =>
+      editRule(token, await seedRule({ author: await callerOf(token) }))
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId]/affected-runs GET",
+    permission: "hr_payroll.rules.publish",
+    success: 200,
+    run: async (token) => affectedRuns(token, await seedRule())
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId]/publish POST",
+    permission: "hr_payroll.rules.publish",
+    success: 200,
+    run: async (token) => publishRule(token, await seedRule())
+  },
+  {
+    route: "payout-accounts/index GET",
+    permission: "hr_payroll.payout_accounts.read",
+    success: 200,
+    run: (token) => accounts(token)
+  },
+  {
+    route: "payout-accounts/index POST",
+    permission: "hr_payroll.payout_accounts.update",
+    success: 202,
+    run: async (token) => addAccount(token, await seedEmployment())
+  },
+  {
+    route: "payout-accounts/rekey POST",
+    permission: "hr_payroll.payout_accounts.update",
+    success: 200,
+    run: (token) => rekeyAccounts(token)
+  },
+  {
+    route: "payout-accounts/[id]/approve POST",
+    permission: "hr_payroll.payout_accounts.approve",
+    success: 200,
+    run: async (token) => approveAccount(token, (await seedAccount()).id)
+  },
+  {
+    route: "payout-accounts/[id]/retire POST",
+    permission: "hr_payroll.payout_accounts.update",
+    success: 200,
+    run: async (token) => retireAccount(token, (await seedAccount()).id)
+  },
+  {
+    route: "payout-accounts/[id]/reveal POST",
+    permission: "hr_payroll.payout_accounts.reveal",
+    success: 200,
+    run: async (token) => revealAccount(token, (await seedAccount()).id)
   }
 ];
 
@@ -875,7 +1245,17 @@ async function rowCounts(): Promise<unknown> {
               WHERE action LIKE 'hr_payroll.run.%') AS run_steps,
              (SELECT count(*)::int FROM awcms_hr_payroll_settings) AS settings,
              (SELECT count(*)::int FROM awcms_hr_payroll_deduction_types
-              WHERE code NOT LIKE 'seeded%' OR status <> 'draft') AS types
+              WHERE code NOT LIKE 'seeded%' OR status <> 'draft') AS types,
+             (SELECT count(*)::int FROM awcms_hr_payout_accounts
+              WHERE bank_code <> 'SEEDED' OR status <> 'proposed') AS accounts,
+             (SELECT count(*)::int FROM awcms_hr_pay_rule_sets
+              WHERE code NOT LIKE 'seeded%') AS rule_sets,
+             (SELECT count(*)::int FROM awcms_hr_pay_rule_versions
+              WHERE version > 1 OR revision > 1 OR status <> 'draft') AS rules,
+             (SELECT count(*)::int FROM awcms_hr_payroll_rule_publications)
+               AS publications,
+             (SELECT count(*)::int FROM awcms_hr_payroll_rule_run_decisions)
+               AS decisions
     `) as unknown[]
   )[0];
 }
@@ -950,10 +1330,11 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   beforeAll(async () => {
     handlerReady = await ensureHandlerDatabaseReady();
     priorEnv = Object.fromEntries(
-      [...Object.keys(ADDENDUM_ENV), "AUTH_MFA_ENABLED"].map((name) => [
-        name,
-        process.env[name]
-      ])
+      [
+        ...Object.keys(ADDENDUM_ENV),
+        ...PAYOUT_RING_NAMES,
+        "AUTH_MFA_ENABLED"
+      ].map((name) => [name, process.env[name]])
     );
     process.env.AUTH_MFA_ENABLED = "true";
   });
@@ -970,6 +1351,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   beforeEach(async () => {
     if (!handlerReady) return;
     setAddendum(true);
+    setPayoutRings();
     await resetHandlerDatabase();
     await bootstrap();
   });
@@ -1168,11 +1550,41 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     for (const answer of [
       await approve(plain.token, proposal),
       await reject(plain.token, proposal),
-      await setPolicy(plain.token, "strict")
+      await setPolicy(plain.token, "strict"),
+      await approveAccount(plain.token, (await seedAccount()).id),
+      await revealAccount(plain.token, (await seedAccount()).id)
     ]) {
       expect(answer.status).toBe(403);
       expect(answer.body.error?.code).toBe("MFA_ENROLMENT_REQUIRED");
     }
+  });
+
+  test("approving pay and publishing or retiring a deduction type need a fresh step-up; rejecting pay does not", async () => {
+    if (!handlerReady) return;
+    const hr = await seedPerson(ALL);
+    const stale = await seedPerson(ALL, { steppedUp: false });
+    const fresh = await seedPerson(ALL);
+    const newProposal = async () =>
+      (await propose(hr.token, await seedEmployment())).body.data!.id as string;
+    const proposal = await newProposal();
+    const typeId = await seedDraftType();
+
+    for (const answer of [
+      await approve(stale.token, proposal),
+      await publishType(stale.token, typeId),
+      await retireType(stale.token, typeId)
+    ]) {
+      expect([answer.status, answer.body.error?.code]).toEqual([
+        403,
+        "STEP_UP_REQUIRED"
+      ]);
+    }
+
+    // The refusals decided nothing: both are still open for the next person.
+    expect((await approve(fresh.token, proposal)).status).toBe(200);
+    expect((await publishType(fresh.token, typeId)).status).toBe(200);
+    expect((await reject(stale.token, await newProposal())).status).toBe(200);
+    expect((await retireType(fresh.token, typeId)).status).toBe(200);
   });
 
   describe("compensation", () => {
@@ -1768,8 +2180,22 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       const typeId = (await draftType(hr.token)).body.data!.id as string;
       const periodId = (await addPeriod(hr.token, "2098-02")).body.data!
         .id as string;
+      const accountId = (await seedAccount(ACCOUNT)).id;
+
+      expect(
+        (await addAccount(hr.token, first, { accountNumber: ACCOUNT })).status
+      ).toBe(202);
+      const setId = (await createRuleSet(hr.token)).body.data!.id as string;
+      const rule = {
+        setId,
+        versionId: (await draftRule(hr.token, setId)).body.data!.id as string
+      };
 
       for (const answer of [
+        await approveAccount(boss.token, accountId),
+        await retireAccount(boss.token, accountId),
+        await editRule(hr.token, rule),
+        await publishRule(boss.token, rule, { revision: 2 }),
         await approve(boss.token, id),
         await reject(boss.token, otherId),
         await publishType(boss.token, typeId),
@@ -1835,6 +2261,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       for (const row of rows) {
         expect(row.text).not.toContain(CANARY_DIGITS);
         expect(row.text).not.toContain("Quillfeather");
+        expect(row.text).not.toContain(ACCOUNT_DIGITS);
+        expect(row.text).not.toContain(HOLDER);
         expect(
           keysOf(row.response_body).filter((key) =>
             /amount|account|salary|gross|totals|^net/i.test(key)
@@ -3474,6 +3902,1254 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           "MFA_ENROLMENT_REQUIRED"
         ]);
       }
+    });
+  });
+
+  describe("pay rules", () => {
+    const code = (answer: Answer) => [answer.status, answer.body.error?.code];
+
+    test("one person drafts and edits, another publishes; no audit row holds a term", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const key = nextKey();
+      const set = await createRuleSet(hr.token, {}, key);
+
+      expect(set.status).toBe(201);
+      expect(set.body.data).toMatchObject({
+        code: "sample-levy",
+        selectionBasis: "work_period",
+        createdBy: hr.userId
+      });
+      expect((await createRuleSet(hr.token, {}, key)).body).toEqual(set.body);
+      const setId = set.body.data!.id as string;
+      const drafted = await draftRule(hr.token, setId);
+
+      expect(drafted.status).toBe(201);
+      expect(drafted.body.data).toMatchObject({
+        ruleSetId: setId,
+        version: 1,
+        revision: 1,
+        calculationKind: "percent",
+        parameters: {
+          rate: "0.5",
+          baseFloor: null,
+          baseCap: null,
+          resultFloor: null,
+          resultCap: null
+        },
+        baseRounding: null,
+        resultRounding: { mode: "down", unit: "0.01" },
+        effectiveFrom: FUTURE,
+        effectiveTo: null,
+        transitionNote: null,
+        citation: "Invented clause 1",
+        status: "draft",
+        contentDigest: null,
+        createdBy: hr.userId,
+        publishedBy: null
+      });
+      const rule = { setId, versionId: drafted.body.data!.id as string };
+      const edited = await editRule(hr.token, rule, {
+        parameters: { rate: "0.123457", baseCap: "87654.5" },
+        citation: "Invented clause CANARYCITE",
+        transitionNote: "Invented note CANARYNOTE"
+      });
+
+      expect(edited.status).toBe(200);
+      expect(edited.body.data).toMatchObject({
+        revision: 2,
+        parameters: { rate: "0.123457", baseCap: "87654.5" }
+      });
+      expect((await readRule(boss.token, rule)).body.data).toEqual(
+        edited.body.data!
+      );
+
+      const publishKey = nextKey();
+      const published = await publishRule(
+        boss.token,
+        rule,
+        { revision: 2 },
+        publishKey
+      );
+
+      expect(published.status).toBe(200);
+      expect(published.body.data).toMatchObject({
+        status: "published",
+        revision: 2,
+        publishedBy: boss.userId
+      });
+      expect(published.body.data!.contentDigest).toMatch(/^[0-9a-f]{64}$/);
+      expect(
+        (await publishRule(boss.token, rule, { revision: 2 }, publishKey)).body
+      ).toEqual(published.body);
+      expect(
+        code(await publishRule(boss.token, rule, { revision: 1 }, publishKey))
+      ).toEqual([409, "IDEMPOTENCY_CONFLICT"]);
+
+      const listed = (await ruleVersions(hr.token, setId)).body.data!
+        .versions as Record<string, unknown>[];
+
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({ version: 1, status: "published" });
+      expect(Object.keys(listed[0]!)).not.toContain("parameters");
+      expect((await ruleSets(hr.token)).body.data!.ruleSets).toEqual([
+        set.body.data!
+      ]);
+
+      const events = [
+        ...(await audits("hr_payroll.pay_rule_set.created")),
+        ...(await audits("hr_payroll.pay_rule_version.drafted")),
+        ...(await audits("hr_payroll.pay_rule_version.edited")),
+        ...(await audits("hr_payroll.pay_rule_version.published"))
+      ];
+
+      // One per act: a replay writes none.
+      expect(events.map((event) => [event.severity, event.attributes])).toEqual(
+        [
+          ["info", { code: "sample-levy" }],
+          ["info", { code: "sample-levy", version: 1, revision: 1 }],
+          ["info", { code: "sample-levy", version: 1, revision: 2 }],
+          [
+            "warning",
+            {
+              code: "sample-levy",
+              version: 1,
+              revision: 2,
+              affectedRuns: 0,
+              correctByReversal: 0
+            }
+          ]
+        ]
+      );
+      expect(events.map((event) => event.text).join("\n")).not.toMatch(
+        /CANARY|0\.123457/
+      );
+    });
+
+    test("a back-dated version is published with one decision per finalized run it affects", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const before = await seedFinalizedRun("2098-12");
+      const first = await seedFinalizedRun("2099-01");
+      const second = await seedFinalizedRun("2099-02");
+      const rule = await seedRule();
+      const entry = (
+        run: { runId: string; periodId: string },
+        key: string
+      ) => ({
+        runId: run.runId,
+        periodId: run.periodId,
+        periodKey: key,
+        status: "finalized"
+      });
+      const expected = [entry(first, "2099-01"), entry(second, "2099-02")];
+      const decide = (runId: string, decision = "no_correction") => ({
+        runId,
+        decision,
+        reason: "Invented reason CANARYREASON"
+      });
+
+      expect((await affectedRuns(boss.token, rule)).body.data).toEqual({
+        versionId: rule.versionId,
+        status: "draft",
+        revision: 1,
+        affectedRuns: expected,
+        affectedRunCount: 2,
+        decisions: []
+      });
+
+      for (const decisions of [
+        [],
+        [decide(first.runId)],
+        [decide(first.runId), decide(second.runId), decide(before.runId)],
+        [decide(first.runId), decide(crypto.randomUUID())]
+      ]) {
+        const refused = await publishRule(boss.token, rule, { decisions });
+
+        expect(code(refused)).toEqual([409, "PAY_RULE_RUN_DECISIONS_MISMATCH"]);
+        expect(refused.body.error!.details).toEqual({
+          affectedRuns: expected,
+          affectedRunCount: 2
+        });
+        expect(JSON.stringify(refused.body)).not.toMatch(
+          /98765\.4321|Quillfeather/
+        );
+      }
+      expect(await rowCounts()).toMatchObject({
+        rules: 0,
+        publications: 0,
+        decisions: 0
+      });
+
+      const decisions = [
+        decide(second.runId, "correct_by_reversal"),
+        decide(first.runId)
+      ];
+
+      expect((await publishRule(boss.token, rule, { decisions })).status).toBe(
+        200
+      );
+      const after = (await affectedRuns(boss.token, rule)).body.data!;
+
+      expect(after).toMatchObject({
+        status: "published",
+        affectedRuns: [],
+        affectedRunCount: 2,
+        decisions: [
+          {
+            ...expected[0]!,
+            decision: "no_correction",
+            reason: "Invented reason CANARYREASON",
+            decidedBy: boss.userId
+          },
+          { ...expected[1]!, decision: "correct_by_reversal" }
+        ]
+      });
+
+      const [event] = await audits("hr_payroll.pay_rule_version.published");
+
+      expect(event!.attributes).toMatchObject({
+        affectedRuns: 2,
+        correctByReversal: 1
+      });
+      expect(event!.text).not.toContain("CANARYREASON");
+    });
+
+    test("two people publish at the same time: one does, the other is told", async () => {
+      if (!handlerReady) return;
+      const one = await seedPerson(ALL);
+      const two = await seedPerson(ALL);
+      const rule = await seedRule();
+      const answers = await Promise.all([
+        publishRule(one.token, rule),
+        publishRule(two.token, rule)
+      ]);
+
+      expect(
+        answers.map(code).sort((a, b) => Number(a[0]) - Number(b[0]))
+      ).toEqual([
+        [200, undefined],
+        [409, "PAY_RULE_VERSION_PUBLISHED"]
+      ]);
+      expect(await rowCounts()).toMatchObject({ publications: 1 });
+    });
+
+    test("each refusal has its own answer", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const again = await seedPerson(ALL, { profileId: hr.profileId });
+      const boss = await seedPerson(ALL);
+      const rule = await seedRule({ author: hr.userId });
+      const other = await seedRule();
+
+      expect((await createRuleSet(hr.token)).status).toBe(201);
+      expect(code(await createRuleSet(boss.token))).toEqual([
+        409,
+        "PAY_RULE_SET_CODE_TAKEN"
+      ]);
+      expect(code(await editRule(boss.token, rule))).toEqual([
+        403,
+        "EDIT_FOREIGN_DRAFT_FORBIDDEN"
+      ]);
+      for (const token of [hr.token, again.token]) {
+        expect(code(await publishRule(token, rule))).toEqual([
+          403,
+          "PUBLISH_OWN_DRAFT_FORBIDDEN"
+        ]);
+      }
+
+      expect((await editRule(hr.token, rule)).status).toBe(200);
+      for (const stale of [
+        await editRule(hr.token, rule),
+        await publishRule(boss.token, rule)
+      ]) {
+        expect(code(stale)).toEqual([409, "PAY_RULE_REVISION_STALE"]);
+        expect(stale.body.error!.details).toEqual({ revision: 2 });
+      }
+
+      expect(
+        (await publishRule(boss.token, rule, { revision: 2 })).status
+      ).toBe(200);
+      for (const closed of [
+        await editRule(hr.token, rule, { revision: 2 }),
+        await publishRule(boss.token, rule, { revision: 2 })
+      ]) {
+        expect(code(closed)).toEqual([409, "PAY_RULE_VERSION_PUBLISHED"]);
+      }
+
+      // A version is found under its own set only.
+      const crossed = { setId: rule.setId, versionId: other.versionId };
+      const unknown = { ...rule, setId: crypto.randomUUID() };
+
+      for (const wrong of [crossed, unknown]) {
+        for (const answer of [
+          await readRule(boss.token, wrong),
+          await editRule(boss.token, wrong),
+          await affectedRuns(boss.token, wrong),
+          await publishRule(boss.token, wrong)
+        ]) {
+          expect(code(answer)).toEqual([404, "RESOURCE_NOT_FOUND"]);
+        }
+      }
+      for (const answer of [
+        await ruleVersions(boss.token, unknown.setId),
+        await draftRule(boss.token, unknown.setId)
+      ]) {
+        expect(code(answer)).toEqual([404, "RESOURCE_NOT_FOUND"]);
+      }
+
+      for (const answer of [
+        await createRuleSet(hr.token, { selectionBasis: "pay_date" }),
+        await createRuleSet(hr.token, { createdBy: hr.userId }),
+        await draftRule(hr.token, rule.setId, { parameters: { rate: 0.5 } }),
+        await draftRule(hr.token, rule.setId, { parameters: {} }),
+        await draftRule(hr.token, rule.setId, { status: "published" }),
+        await publishRule(boss.token, other, { decisions: null }),
+        await publishRule(boss.token, other, { publishedBy: boss.userId }),
+        await readRule(boss.token, { ...other, versionId: "nope" }),
+        await readRule(boss.token, { ...other, setId: "nope" }),
+        await ruleSets(boss.token, "cursor=nope"),
+        await ruleVersions(boss.token, rule.setId, "cursor=nope")
+      ]) {
+        expect(code(answer)).toEqual([400, "VALIDATION_ERROR"]);
+      }
+      for (const answer of [
+        await createRuleSet(hr.token, {}, null),
+        await draftRule(hr.token, rule.setId, {}, null),
+        await editRule(hr.token, rule, {}, null),
+        await publishRule(boss.token, other, {}, null)
+      ]) {
+        expect(code(answer)).toEqual([400, "IDEMPOTENCY_REQUIRED"]);
+      }
+
+      // Terms the engine cannot read were not written by this API.
+      expect(
+        code(await publishRule(boss.token, await seedRule({ parameters: {} })))
+      ).toEqual([409, "PAY_RULE_TERMS_INVALID"]);
+    });
+
+    test("the limits of sets and versions have an answer", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { setId } = await seedRule();
+
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${hr.userId}, true)`;
+        await tx`
+          INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
+          SELECT ${tenantId}::uuid, 'filler-' || n, 'due_date'
+          FROM generate_series(1, 199) AS n`;
+        await tx`
+          INSERT INTO awcms_hr_pay_rule_versions
+            (tenant_id, rule_set_id, calculation_kind, parameters,
+             result_rounding_mode, result_rounding_unit, effective_from, citation)
+          SELECT ${tenantId}::uuid, ${setId}::uuid, 'percent',
+                 ${{ rate: "0.5" }}::jsonb, 'down', 1, ${FUTURE}::date,
+                 'Invented clause 1'
+          FROM generate_series(1, 499)`;
+      });
+
+      for (const answer of [
+        await createRuleSet(hr.token),
+        await draftRule(hr.token, setId)
+      ]) {
+        expect(code(answer)).toEqual([409, "PAY_RULE_LIMIT_REACHED"]);
+      }
+
+      // The pages leave no set out and repeat none.
+      const seen: string[] = [];
+      let cursor: string | null = null;
+
+      do {
+        const page: Record<string, unknown> = (
+          await ruleSets(
+            hr.token,
+            cursor ? `cursor=${encodeURIComponent(cursor)}` : undefined
+          )
+        ).body.data!;
+
+        seen.push(...(page.ruleSets as { id: string }[]).map((row) => row.id));
+        cursor = page.nextCursor as string | null;
+      } while (cursor && seen.length <= 200);
+
+      expect([seen.length, new Set(seen).size]).toEqual([200, 200]);
+    });
+
+    test("publishing needs an enrolled factor and a fresh step-up", async () => {
+      if (!handlerReady) return;
+      const plain = await seedPerson(ALL, {
+        enrolled: false,
+        steppedUp: false
+      });
+      const stale = await seedPerson(ALL, { steppedUp: false });
+      const fresh = await seedPerson(ALL);
+      const rule = await seedRule();
+
+      expect(code(await publishRule(plain.token, rule))).toEqual([
+        403,
+        "MFA_ENROLMENT_REQUIRED"
+      ]);
+      expect(code(await publishRule(stale.token, rule))).toEqual([
+        403,
+        "STEP_UP_REQUIRED"
+      ]);
+      // The refusals published nothing: a draft is what the next one finds.
+      expect((await publishRule(fresh.token, rule)).status).toBe(200);
+    });
+  });
+
+  describe("payout accounts (Issue #959)", () => {
+    const stored = async () =>
+      (await admin()`
+        SELECT id, employment_id, status, account_ciphertext, account_hash,
+               hash_key_id, account_mask, retired_reason_code
+        FROM awcms_hr_payout_accounts WHERE tenant_id = ${tenantId}
+        ORDER BY proposed_at, id
+      `) as Record<string, string | null>[];
+    const of = async (employmentId: string) =>
+      (await stored()).filter((row) => row.employment_id === employmentId);
+
+    test("one person adds, another approves; the number is masked everywhere but in the reveal", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const employmentId = await seedEmployment();
+      const added = await addAccount(hr.token, employmentId);
+
+      expect(added.status).toBe(202);
+      expect(added.body.data).toEqual({ masked: true, received: true });
+
+      const listed = await accounts(hr.token, { employmentId });
+      const [row] = accountRows(listed);
+      const id = row!.id as string;
+
+      expect(row).toMatchObject({
+        employmentId,
+        payoutScheme: "bank",
+        bankCode: "014",
+        holderName: HOLDER,
+        accountMask: `****${ACCOUNT.slice(-4)}`,
+        status: "proposed",
+        proposedBy: hr.userId
+      });
+      expect((await approveAccount(hr.token, id)).body.error?.code).toBe(
+        "APPROVE_OWN_PROPOSAL_FORBIDDEN"
+      );
+
+      const approved = await approveAccount(boss.token, id);
+
+      expect(approved.status).toBe(200);
+      expect(Object.keys(approved.body.data!).sort()).toEqual([
+        "approvedAt",
+        "id",
+        "masked",
+        "proposedAt",
+        "retiredAt",
+        "status"
+      ]);
+
+      const revealed = await revealAccount(boss.token, id);
+
+      expect(revealed.status).toBe(200);
+      expect(revealed.body.data).toEqual({
+        id,
+        payoutScheme: "bank",
+        bankCode: "014",
+        accountNumber: ACCOUNT
+      });
+      expect(
+        JSON.stringify([
+          listed.body,
+          approved.body,
+          (await accounts(hr.token)).body
+        ])
+      ).not.toContain(ACCOUNT_DIGITS);
+    });
+
+    test("nobody adds, approves or retires their own account, also with a second login; they may reveal it", async () => {
+      if (!handlerReady) return;
+      const payee = await seedPerson(ALL);
+      const second = await seedPerson(ALL, { profileId: payee.profileId });
+      const employmentId = await seedEmployment({ profileId: payee.profileId });
+      const { id } = await seedAccount(ACCOUNT, employmentId);
+
+      for (const login of [payee, second]) {
+        for (const answer of [
+          await addAccount(login.token, employmentId),
+          await approveAccount(login.token, id),
+          await retireAccount(login.token, id)
+        ]) {
+          expect(answer.status).toBe(403);
+          expect(answer.body.error?.code).toBe("OWN_PAYOUT_ACCOUNT_FORBIDDEN");
+        }
+      }
+
+      expect((await of(employmentId)).map((row) => row.status)).toEqual([
+        "proposed"
+      ]);
+      expect((await revealAccount(payee.token, id)).status).toBe(200);
+      expect(await audits("hr_payroll.payout_account.revealed")).toHaveLength(
+        1
+      );
+    });
+
+    test("adding answers the same for a new account, a known one and one of another employment; only the audit row knows", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const first = await seedEmployment();
+      const second = await seedEmployment();
+      const answers = [
+        await addAccount(hr.token, first),
+        // The same account with other grouping, waiting.
+        await addAccount(hr.token, first, {
+          accountNumber: `${ACCOUNT.slice(0, 4)}-${ACCOUNT.slice(4)}`
+        }),
+        await addAccount(hr.token, second)
+      ];
+
+      await approveAccount(boss.token, (await of(first))[0]!.id!);
+      // The same account, in force, with another holder: retired first, not changed.
+      answers.push(
+        await addAccount(hr.token, first, { holderName: "Somebody Else" })
+      );
+
+      for (const answer of answers) {
+        expect({ status: answer.status, body: answer.body }).toEqual({
+          status: 202,
+          body: {
+            success: true,
+            data: { masked: true, received: true },
+            meta: {}
+          } as never
+        });
+      }
+
+      expect((await of(first)).map((row) => row.status)).toEqual(["approved"]);
+      expect(await of(second)).toHaveLength(1);
+      expect(
+        (await audits("hr_payroll.payout_account.added")).map((row) => [
+          row.severity,
+          row.attributes.alreadyOnEmployment,
+          row.attributes.onAnotherEmployment
+        ])
+      ).toEqual([
+        ["warning", false, false],
+        ["warning", true, false],
+        ["warning", false, true],
+        ["warning", true, true]
+      ]);
+    });
+
+    test("a second proposal takes the place of the first, and approving one retires the account in force", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const employmentId = await seedEmployment();
+      const latest = async () => (await of(employmentId)).at(-1)!.id!;
+
+      await addAccount(hr.token, employmentId);
+      // The same number with the bank corrected.
+      await addAccount(hr.token, employmentId, { bankCode: "008" });
+      expect((await approveAccount(boss.token, await latest())).status).toBe(
+        200
+      );
+      await addAccount(hr.token, employmentId, {
+        accountNumber: "20000000002"
+      });
+      expect((await approveAccount(boss.token, await latest())).status).toBe(
+        200
+      );
+
+      expect(
+        (await of(employmentId)).map((row) => [
+          row.status,
+          row.retired_reason_code
+        ])
+      ).toEqual([
+        ["retired", "replaced"],
+        ["retired", "replaced"],
+        ["approved", null]
+      ]);
+
+      // A retired account can come back.
+      await addAccount(hr.token, employmentId, { bankCode: "008" });
+      expect((await of(employmentId)).at(-1)!.status).toBe("proposed");
+    });
+
+    test("each refusal has its own code, and retiring keeps the row", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const { id, employmentId } = await seedAccount();
+      const nowhere = crypto.randomUUID();
+      const deleted = await seedEmployment();
+      await admin()`UPDATE awcms_hr_employments SET deleted_at = now() WHERE id = ${deleted}`;
+
+      expect((await retireAccount(hr.token, id)).body.data!.status).toBe(
+        "retired"
+      );
+      expect((await of(employmentId))[0]!.retired_reason_code).toBe(
+        "account_closed"
+      );
+
+      const refusals: [Answer, number, string][] = [
+        [
+          await approveAccount(boss.token, id),
+          409,
+          "PAYOUT_ACCOUNT_INVALID_STATE"
+        ],
+        [
+          await retireAccount(boss.token, id),
+          409,
+          "PAYOUT_ACCOUNT_INVALID_STATE"
+        ],
+        [await approveAccount(boss.token, nowhere), 404, "RESOURCE_NOT_FOUND"],
+        [await retireAccount(boss.token, nowhere), 404, "RESOURCE_NOT_FOUND"],
+        [await revealAccount(boss.token, nowhere), 404, "RESOURCE_NOT_FOUND"],
+        [await addAccount(hr.token, nowhere), 404, "EMPLOYMENT_NOT_FOUND"],
+        [await addAccount(hr.token, deleted), 409, "EMPLOYMENT_NOT_ELIGIBLE"],
+        [
+          await addAccount(hr.token, employmentId, {}, null),
+          400,
+          "IDEMPOTENCY_REQUIRED"
+        ],
+        [
+          await addAccount(hr.token, employmentId, { status: "approved" }),
+          400,
+          "VALIDATION_ERROR"
+        ],
+        [
+          await addAccount(hr.token, employmentId, {
+            accountNumber: Number(ACCOUNT)
+          }),
+          400,
+          "VALIDATION_ERROR"
+        ],
+        [
+          await retireAccount(hr.token, id, undefined, {
+            reasonCode: "Free text"
+          }),
+          400,
+          "VALIDATION_ERROR"
+        ],
+        [await revealAccount(hr.token, id, {}), 400, "VALIDATION_ERROR"],
+        [await revealAccount(hr.token, "x"), 400, "VALIDATION_ERROR"],
+        [await accounts(hr.token, { status: "open" }), 400, "VALIDATION_ERROR"],
+        [
+          await accounts(hr.token, { employmentId: "x" }),
+          400,
+          "VALIDATION_ERROR"
+        ],
+        [await accounts(hr.token, { cursor: "x" }), 400, "VALIDATION_ERROR"]
+      ];
+
+      for (const [answer, status, code] of refusals) {
+        expect([answer.status, answer.body.error?.code]).toEqual([
+          status,
+          code
+        ]);
+      }
+      expect(JSON.stringify(refusals)).not.toContain(ACCOUNT_DIGITS);
+      expect(await audits("hr_payroll.payout_account.revealed")).toHaveLength(
+        0
+      );
+    });
+
+    test("a replayed add writes nothing more, and the same key with another account is a conflict", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const employmentId = await seedEmployment();
+      const key = nextKey();
+
+      await addAccount(hr.token, employmentId, {}, key);
+      const replay = await addAccount(hr.token, employmentId, {}, key);
+      const other = await addAccount(
+        hr.token,
+        employmentId,
+        { accountNumber: "20000000002" },
+        key
+      );
+
+      expect(replay.status).toBe(202);
+      expect(other.body.error?.code).toBe("IDEMPOTENCY_CONFLICT");
+      expect(await of(employmentId)).toHaveLength(1);
+      expect(await audits("hr_payroll.payout_account.added")).toHaveLength(1);
+    });
+
+    test("the stored request hash is over the keyed hash of the number, not over the number", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const employmentId = await seedEmployment();
+      const key = nextKey();
+      const resolved = resolvePayoutAccountRings();
+
+      if (!resolved.ok) throw new Error(resolved.reason);
+
+      await addAccount(hr.token, employmentId, {}, key);
+
+      const rows = (await admin()`
+        SELECT request_hash FROM awcms_idempotency_keys
+        WHERE tenant_id = ${tenantId} AND idempotency_key = ${key}
+      `) as { request_hash: string }[];
+      const input = {
+        employmentId,
+        payoutScheme: "bank" as const,
+        bankCode: "014",
+        holderName: HOLDER,
+        accountNumber: ACCOUNT
+      };
+      const fingerprint = payoutAccountFingerprint(
+        input,
+        tenantId,
+        resolved.rings
+      );
+      const hashOf = (request: unknown) =>
+        computeRequestHash({ actor: hr.userId, request });
+
+      // The first line proves that the other two compare like with like.
+      expect(rows).toEqual([{ request_hash: hashOf(fingerprint) }]);
+      expect(rows[0]!.request_hash).not.toBe(
+        hashOf({ ...fingerprint, account: ACCOUNT })
+      );
+      expect(rows[0]!.request_hash).not.toBe(hashOf(input));
+    });
+
+    test("adding the account in force again retires an open proposal for another one", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const employmentId = await seedEmployment();
+
+      await addAccount(hr.token, employmentId);
+      const inForce = (await of(employmentId))[0]!.id!;
+      await approveAccount(boss.token, inForce);
+      await addAccount(hr.token, employmentId, {
+        accountNumber: "20000000002"
+      });
+      const proposal = (await of(employmentId)).at(-1)!.id!;
+      const again = await addAccount(hr.token, employmentId);
+
+      expect(again.status).toBe(202);
+      expect(again.body.data).toEqual({ masked: true, received: true });
+      expect(
+        (await of(employmentId)).map((row) => [
+          row.id,
+          row.status,
+          row.retired_reason_code
+        ])
+      ).toEqual([
+        [inForce, "approved", null],
+        [proposal, "retired", "replaced"]
+      ]);
+
+      const [retired, ...more] = await audits(
+        "hr_payroll.payout_account.retired"
+      );
+
+      expect(more).toEqual([]);
+      expect(retired!.text).toContain(proposal);
+      expect(retired!.attributes).toEqual({
+        employmentId,
+        reasonCode: "replaced",
+        wasInForce: false
+      });
+    });
+
+    test("a proposal is not approved when the employment was linked to its proposer later", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const { id, employmentId, proposer } = await seedAccount();
+
+      await admin()`
+        UPDATE awcms_hr_employments SET last_tenant_user_id = ${proposer}
+        WHERE id = ${employmentId}`;
+
+      const refused = await approveAccount(boss.token, id);
+
+      expect([refused.status, refused.body.error?.code]).toEqual([
+        403,
+        "OWN_PAYOUT_ACCOUNT_FORBIDDEN"
+      ]);
+      expect((await of(employmentId))[0]!.status).toBe("proposed");
+      // The way out: withdraw it, and somebody else adds it again.
+      expect((await retireAccount(boss.token, id)).status).toBe(200);
+    });
+
+    test("the list is paged without a gap and is private", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { proposer, employmentId } = await seedAccount();
+      await admin().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_hr_payout_accounts
+            (id, tenant_id, employment_id, payout_scheme, bank_code, holder_name,
+             account_ciphertext, account_hash, hash_key_id, account_mask, status,
+             proposed_at, proposed_by, retired_at, retired_by, retired_reason_code)
+          SELECT gen_random_uuid(), tenant_id, employment_id, payout_scheme,
+                 bank_code, holder_name, account_ciphertext, account_hash,
+                 hash_key_id, account_mask, 'retired', now(), ${proposer}, now(),
+                 ${proposer}, 'seeded'
+          FROM awcms_hr_payout_accounts, generate_series(1, 60)
+          WHERE employment_id = ${employmentId}`;
+      });
+      const first = await accounts(hr.token);
+      const second = await accounts(hr.token, {
+        cursor: first.body.data!.nextCursor as string
+      });
+      const ids = [...accountRows(first), ...accountRows(second)].map(
+        (row) => row.id
+      );
+
+      expect(accountRows(first)).toHaveLength(50);
+      expect(new Set(ids).size).toBe(61);
+      expect(second.body.data!.nextCursor).toBeNull();
+      expect(
+        accountRows(await accounts(hr.token, { status: "proposed" }))
+      ).toHaveLength(1);
+    });
+
+    describe("the reveal", () => {
+      test("needs a fresh step-up, says who and which account in the audit row, and never the number", async () => {
+        if (!handlerReady) return;
+        const stale = await seedPerson(ALL, { steppedUp: false });
+        const boss = await seedPerson(ALL);
+        const { id, employmentId } = await seedAccount(ACCOUNT);
+        const refused = await revealAccount(stale.token, id);
+
+        expect(refused.status).toBe(403);
+        expect(refused.body.error?.code).toBe("STEP_UP_REQUIRED");
+        // Approving asks for the same.
+        expect((await approveAccount(stale.token, id)).body.error?.code).toBe(
+          "STEP_UP_REQUIRED"
+        );
+        expect((await of(employmentId))[0]!.status).toBe("proposed");
+        // The same answer for an id that does not exist.
+        expect(
+          (await revealAccount(stale.token, crypto.randomUUID())).body.error
+            ?.code
+        ).toBe("STEP_UP_REQUIRED");
+        expect(await audits("hr_payroll.payout_account.revealed")).toHaveLength(
+          0
+        );
+        expect((await revealAccount(boss.token, id)).status).toBe(200);
+
+        const [row, ...more] = await audits(
+          "hr_payroll.payout_account.revealed"
+        );
+        const [secret] = await of(employmentId);
+
+        expect(more).toEqual([]);
+        expect(row!.severity).toBe("warning");
+        expect(row!.attributes).toEqual({
+          employmentId,
+          reasonCode: "transfer_check",
+          stepUp: "verified"
+        });
+        expect(row!.text).toContain(boss.userId);
+        expect(row!.text).toContain(id);
+        for (const hidden of [
+          ACCOUNT_DIGITS,
+          secret!.account_mask!,
+          secret!.account_hash!,
+          secret!.account_ciphertext!
+        ]) {
+          expect(row!.text).not.toContain(hidden);
+        }
+      });
+
+      test("when the audit row cannot be written, nothing is returned", async () => {
+        if (!handlerReady) return;
+        const boss = await seedPerson(ALL);
+        const { id } = await seedAccount(ACCOUNT);
+
+        await admin()`
+          ALTER TABLE awcms_audit_events ADD CONSTRAINT hr_payroll_test_probe
+          CHECK (action <> 'hr_payroll.payout_account.revealed') NOT VALID`;
+
+        try {
+          const answer = await revealAccount(boss.token, id).catch(() => null);
+
+          if (answer) {
+            expect(answer.status).toBeGreaterThanOrEqual(500);
+            expect(JSON.stringify(answer.body)).not.toContain(ACCOUNT_DIGITS);
+          }
+        } finally {
+          await admin()`
+            ALTER TABLE awcms_audit_events DROP CONSTRAINT hr_payroll_test_probe`;
+        }
+      });
+
+      test(`one login gets ${PAYOUT_REVEAL_LIMIT} per window, the next is 429 and audited once, and another login is not affected`, async () => {
+        if (!handlerReady) return;
+        const boss = await seedPerson(ALL);
+        const other = await seedPerson(ALL);
+        const { id } = await seedAccount(ACCOUNT);
+        const statuses: number[] = [];
+
+        for (let index = 0; index < PAYOUT_REVEAL_LIMIT; index += 1) {
+          statuses.push((await revealAccount(boss.token, id)).status);
+        }
+
+        expect(statuses).toEqual(Array(PAYOUT_REVEAL_LIMIT).fill(200));
+
+        for (const target of [id, crypto.randomUUID()]) {
+          const over = await revealAccount(boss.token, target);
+
+          expect(over.status).toBe(429);
+          expect(over.body.error?.code).toBe("RATE_LIMITED");
+          expect(over.body.data).toBeUndefined();
+        }
+
+        const refusals = await audits(
+          "hr_payroll.payout_account.reveal_refused"
+        );
+
+        expect(refusals).toHaveLength(1);
+        expect(refusals[0]!.severity).toBe("warning");
+        expect((await revealAccount(other.token, id)).status).toBe(200);
+
+        // The window rolls: one row grows older than it, and one reveal is free.
+        await admin().begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`
+            UPDATE awcms_audit_events
+            SET created_at = created_at - make_interval(secs => ${PAYOUT_REVEAL_WINDOW_SECONDS})
+            WHERE id = (SELECT id FROM awcms_audit_events
+                        WHERE tenant_id = ${tenantId}
+                          AND action = 'hr_payroll.payout_account.revealed'
+                          AND actor_tenant_user_id = ${boss.userId}
+                        ORDER BY created_at LIMIT 1)`;
+        });
+        expect((await revealAccount(boss.token, id)).status).toBe(200);
+        expect((await revealAccount(boss.token, id)).status).toBe(429);
+      });
+
+      test("simultaneous reveals of one login do not pass the limit together", async () => {
+        if (!handlerReady) return;
+        const boss = await seedPerson(ALL);
+        const { id } = await seedAccount(ACCOUNT);
+
+        for (let index = 0; index < PAYOUT_REVEAL_LIMIT - 1; index += 1) {
+          await revealAccount(boss.token, id);
+        }
+
+        const statuses = (
+          await Promise.all([
+            revealAccount(boss.token, id),
+            revealAccount(boss.token, id),
+            revealAccount(boss.token, id)
+          ])
+        ).map((answer) => answer.status);
+
+        expect(statuses.sort()).toEqual([200, 429, 429]);
+      });
+
+      test("a value that cannot be opened is one uniform 500, audited with the reason, and counts", async () => {
+        if (!handlerReady) return;
+        const boss = await seedPerson(ALL);
+        const one = await seedAccount(ACCOUNT);
+        const two = await seedAccount("20000000002");
+        // The ciphertext of one row in another, as a session with raw SQL could do.
+        await admin().begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`
+            UPDATE awcms_hr_payout_accounts a
+            SET account_ciphertext = b.account_ciphertext
+            FROM awcms_hr_payout_accounts b
+            WHERE a.id = ${one.id} AND b.id = ${two.id}`;
+        });
+        const moved = await revealAccount(boss.token, one.id);
+
+        setPayoutRings();
+        const lostKey = await revealAccount(boss.token, two.id);
+
+        expect(moved.status).toBe(500);
+        expect(moved.body).toEqual(lostKey.body);
+        expect(moved.body.error?.code).toBe("DECRYPTION_FAILED");
+
+        const failures = await audits(
+          "hr_payroll.payout_account.reveal_failed"
+        );
+
+        expect(failures).toHaveLength(2);
+        for (const failure of failures) {
+          expect(failure.severity).toBe("warning");
+          expect(typeof failure.attributes.failure).toBe("string");
+          expect(failure.text).not.toContain(ACCOUNT_DIGITS);
+        }
+      });
+    });
+
+    test("without keys adding, revealing and re-keying are 503 and store nothing; the masked list works", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { id, employmentId } = await seedAccount(ACCOUNT);
+      const other = await seedEmployment();
+
+      for (const missing of PAYOUT_RING_NAMES) {
+        setPayoutRings();
+        delete process.env[missing];
+
+        for (const answer of [
+          await addAccount(hr.token, other),
+          await revealAccount(hr.token, id),
+          await rekeyAccounts(hr.token)
+        ]) {
+          expect(answer.status).toBe(503);
+          expect(answer.body.error?.code).toBe("PAYOUT_ENCRYPTION_UNAVAILABLE");
+        }
+      }
+
+      expect(await of(other)).toEqual([]);
+      expect(
+        accountRows(await accounts(hr.token, { employmentId }))[0]!.accountMask
+      ).toBe(`****${ACCOUNT.slice(-4)}`);
+    });
+
+    test("a key rotation moves every row, retired ones too, and afterwards the old keys are not needed", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const kept = await seedAccount(ACCOUNT);
+      const gone = await seedAccount("20000000002");
+      await approveAccount(boss.token, kept.id);
+      await retireAccount(hr.token, gone.id);
+
+      const newEncryption = randomRing(["e2"]);
+      const newHash = randomRing(["h2"]);
+      process.env.HR_PAYOUT_ENCRYPTION_KEYS = `${newEncryption},${process.env.HR_PAYOUT_ENCRYPTION_KEYS}`;
+      process.env.HR_PAYOUT_HASH_KEYS = `${newHash},${process.env.HR_PAYOUT_HASH_KEYS}`;
+
+      // Before the rotation: still readable, and still found as a duplicate.
+      expect((await revealAccount(hr.token, kept.id)).status).toBe(200);
+      await addAccount(hr.token, kept.employmentId);
+      expect(await of(kept.employmentId)).toHaveLength(1);
+
+      // What an operator sees before an old key leaves a ring.
+      const readiness = async () =>
+        (
+          await Promise.all([
+            checkPayoutAccountKeyIds("ciphertext"),
+            checkPayoutAccountKeyIds("hash")
+          ])
+        ).map((result) => [result.status, result.evidence]);
+
+      expect(await readiness()).toEqual([
+        ["fail", expect.stringContaining("e1=2")],
+        ["fail", expect.stringContaining("h1=2")]
+      ]);
+
+      const moved = await rekeyAccounts(hr.token);
+
+      expect(moved.body.data).toEqual({
+        rekeyed: 2,
+        unreadable: 0,
+        duplicate: 0,
+        remaining: 0,
+        next: null
+      });
+      expect((await rekeyAccounts(hr.token)).body.data!.rekeyed).toBe(0);
+      expect(await readiness()).toEqual([
+        ["pass", expect.stringMatching(/e2=2.*retained backup/)],
+        ["pass", expect.stringMatching(/h2=2.*retained backup/)]
+      ]);
+
+      process.env.HR_PAYOUT_ENCRYPTION_KEYS = newEncryption;
+      process.env.HR_PAYOUT_HASH_KEYS = newHash;
+
+      for (const row of await stored()) {
+        expect(row.account_ciphertext).toStartWith("v2:e2:");
+        expect(row.hash_key_id).toBe("h2");
+      }
+      expect((await revealAccount(hr.token, kept.id)).body.data).toMatchObject({
+        accountNumber: ACCOUNT
+      });
+      expect((await revealAccount(hr.token, gone.id)).body.data).toMatchObject({
+        accountNumber: "20000000002"
+      });
+      await addAccount(hr.token, kept.employmentId);
+      expect(await of(kept.employmentId)).toHaveLength(1);
+
+      const [audit] = await audits("hr_payroll.payout_account.rekeyed");
+
+      expect(audit!.attributes).toEqual({
+        rekeyed: 2,
+        unreadable: 0,
+        duplicate: 0,
+        remaining: 0
+      });
+    });
+
+    test("a row that cannot be opened is counted, left as it is, and does not stop the others", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const lost = await seedAccount("30000000003");
+      setPayoutRings();
+      const good = await seedAccount(ACCOUNT);
+      process.env.HR_PAYOUT_ENCRYPTION_KEYS = `${randomRing(["e2"])},${process.env.HR_PAYOUT_ENCRYPTION_KEYS}`;
+
+      const before = (await of(lost.employmentId))[0]!.account_ciphertext;
+      const { data } = (await rekeyAccounts(hr.token)).body;
+
+      expect(data).toMatchObject({ rekeyed: 1, unreadable: 1, remaining: 1 });
+      expect((await of(lost.employmentId))[0]!.account_ciphertext).toBe(
+        before!
+      );
+      expect((await revealAccount(hr.token, good.id)).status).toBe(200);
+    });
+
+    test("every answer matches the published contract", async () => {
+      if (!handlerReady) return;
+      const doc = await loadBundledContract();
+      const schema = (name: string) =>
+        createContractValidator(doc, `/components/schemas/${name}`);
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const { id } = await seedAccount(ACCOUNT);
+      const checks: [string, unknown][] = [
+        [
+          "HrPayrollPayoutAccountAcknowledgement",
+          (await addAccount(hr.token, await seedEmployment())).body.data
+        ],
+        ["HrPayrollPayoutAccount", accountRows(await accounts(hr.token))[0]],
+        [
+          "HrPayrollPayoutAccountReceipt",
+          (await approveAccount(boss.token, id)).body.data
+        ],
+        [
+          "HrPayrollPayoutAccountRevealed",
+          (await revealAccount(boss.token, id)).body.data
+        ],
+        [
+          "HrPayrollPayoutAccountRekeyResult",
+          (await rekeyAccounts(hr.token)).body.data
+        ],
+        [
+          "HrPayrollPayoutAccountReceipt",
+          (await retireAccount(hr.token, id)).body.data
+        ]
+      ];
+
+      for (const [name, data] of checks) {
+        const validate = schema(name);
+
+        expect([name, validate(data)]).toEqual([
+          name,
+          { valid: true, errors: "" }
+        ]);
+        if (name !== "HrPayrollPayoutAccountRevealed") {
+          expect(
+            validate({ ...(data as object), accountNumber: ACCOUNT }).valid
+          ).toBe(false);
+        }
+      }
+    });
+
+    test("the canary number is in no table, log line, refusal or raw database error, and the holder in one table", async () => {
+      if (!handlerReady) return;
+      const priorLevel = process.env.LOG_LEVEL;
+      const { lines, restore } = captureConsole();
+      const quiet: Answer[] = [];
+      let raised: unknown = null;
+
+      process.env.LOG_LEVEL = "debug";
+
+      try {
+        log("info", "payout_canary_capture_probe");
+
+        const hr = await seedPerson(ALL);
+        const boss = await seedPerson(ALL);
+        const payee = await seedPerson(ALL);
+        const employmentId = await seedEmployment();
+        const own = await seedEmployment({ profileId: payee.profileId });
+        const key = nextKey();
+
+        quiet.push(
+          await addAccount(hr.token, employmentId, {}, key),
+          await addAccount(hr.token, employmentId, { bankCode: "008" }, key),
+          await addAccount(hr.token, employmentId),
+          await addAccount(payee.token, own),
+          await addAccount(hr.token, crypto.randomUUID()),
+          await addAccount(hr.token, employmentId, { bankCode: ACCOUNT }),
+          await addAccount(hr.token, employmentId, { holderName: ACCOUNT }),
+          await addAccount(hr.token, employmentId, {
+            accountNumber: `${ACCOUNT}!`
+          })
+        );
+        const id = (await of(employmentId))[0]!.id!;
+
+        quiet.push(
+          await approveAccount(boss.token, id),
+          await accounts(hr.token),
+          await rekeyAccounts(hr.token)
+        );
+        expect((await revealAccount(boss.token, id)).status).toBe(200);
+        // A row the database refuses for a reason the store does not know.
+        await admin()`
+          ALTER TABLE awcms_hr_payout_accounts ADD CONSTRAINT hr_payroll_test_probe
+          CHECK (bank_code <> 'PROBE') NOT VALID`;
+        try {
+          const broken = await addAccount(hr.token, await seedEmployment(), {
+            bankCode: "PROBE"
+          }).catch((error: unknown) => {
+            raised = error;
+            return null;
+          });
+
+          expect(broken).toBeNull();
+        } finally {
+          await admin()`
+            ALTER TABLE awcms_hr_payout_accounts DROP CONSTRAINT hr_payroll_test_probe`;
+        }
+        quiet.push(await retireAccount(hr.token, id));
+      } finally {
+        restore();
+        if (priorLevel === undefined) delete process.env.LOG_LEVEL;
+        else process.env.LOG_LEVEL = priorLevel;
+      }
+
+      // Before anything scrubs it: PostgreSQL prints the refused row in DETAIL, and
+      // that row has the ciphertext, the hash and the mask only.
+      const error = raised as Error & { detail?: string; constraint?: string };
+
+      expect(error.constraint).toBe("hr_payroll_test_probe");
+      expect(error.detail).toContain("PROBE");
+      for (const text of [
+        error.detail,
+        error.stack,
+        error.message,
+        JSON.stringify(error, Object.getOwnPropertyNames(error))
+      ]) {
+        expect(text ?? "").not.toContain(ACCOUNT_DIGITS);
+      }
+      expect(JSON.stringify(quiet)).not.toContain(ACCOUNT_DIGITS);
+      expect(lines.join("\n")).toContain("payout_canary_capture_probe");
+      expect(lines.join("\n")).not.toContain(ACCOUNT_DIGITS);
+
+      const holding = async (text: string) => {
+        const tables = (await admin()`
+          SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+          ORDER BY tablename
+        `) as { tablename: string }[];
+        const found: string[] = [];
+
+        for (const { tablename } of tables) {
+          const hit = (await admin().unsafe(
+            `SELECT 1 FROM "${tablename}" AS r
+             WHERE row_to_json(r)::text LIKE '%${text}%' LIMIT 1`
+          )) as unknown[];
+
+          if (hit.length > 0) found.push(tablename);
+        }
+
+        return found;
+      };
+
+      expect(await holding(ACCOUNT_DIGITS)).toEqual([]);
+      expect(await holding(HOLDER)).toEqual(["awcms_hr_payout_accounts"]);
     });
   });
 

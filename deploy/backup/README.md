@@ -227,7 +227,8 @@ variables as the backup (`deploy/cron/awcms.crontab`):
   `--apply` (`docs/awcms/restore-drill.md`, section 5, step 7).
 - The list also holds revoked role grants, business-scope assignments, machine
   credentials and delegated access grants, and the same command revokes them
-  again (ADR-0208).
+  again (ADR-0208). It holds changed passwords and second factors too: the command
+  takes the old ones away, and those people set them up again (ADR-0209).
 - Opt-outs, deactivations and other revoked access also return with a restore and
   are not in the list: review them by hand (same section, step 8).
 
@@ -254,7 +255,8 @@ line, where `ps` shows it.
 
 It does not end MFA recovery codes: a used one works again. Nor does it repeat
 revocations or deactivations made after the backup. `erasures:replay` repeats the
-final revocations (ADR-0208); review the rest by hand (restore drill, section 5,
+final revocations (ADR-0208) and takes away passwords and second factors that were
+changed (ADR-0209); review the rest by hand (restore drill, section 5,
 steps 7 and 8).
 
 ## The hold on outbound messages
