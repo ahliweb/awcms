@@ -12,3 +12,8 @@ Approving a payout account now asks for the account number again (#959, owner de
   `409 PAYOUT_ACCOUNT_SHARED_UNCONFIRMED` and goes through with
   `acknowledgeSharedAccount: true`.
 - The approval needs the payout account keys (`503` without them).
+- A person who has revealed an account number, under any login, may not approve
+  it (`403 PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`).
+- An approval is refused (`403 PAYOUT_ACCOUNT_NOT_INDEPENDENT`) when the
+  proposer or the approver is paid to the number and the account is for another
+  employee.

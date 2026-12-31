@@ -39,6 +39,10 @@ type Prepared = {
  * it pays, also when they use another login, and with 409 when it is no longer a
  * proposal. Needs a recent step-up.
  *
+ * Also 403 for whoever has revealed the number, under any login of theirs, and
+ * when the proposer or the approver is paid to the number through an account of
+ * another employee (`hr-payroll-payout-store.ts` says which check comes when).
+ *
  * The approver sends the account number again from the source document. A number
  * that does not match is 409, audited, and counted against the login: over
  * `PAYOUT_APPROVAL_MISMATCH_LIMIT` the answer is 429 and nothing is compared. An

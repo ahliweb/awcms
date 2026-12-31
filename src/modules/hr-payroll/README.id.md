@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8bbddf3edfdd52d554974c8ad3768b3744a28b6b191049728ccb9b32e5405d02 -->
+<!-- i18n-source-hash: sha256:0eec18d07abb8119d88fdca15e772a32eeba1ae7f06bfc3b9196f65a214745fb -->
 
 # `hr_payroll`
 
@@ -158,7 +158,7 @@ mengubah penolakan menjadi status yang tepat.
   role aplikasi yang sudah dikuasai orang lain. Sesi itu juga dapat menimpa ciphertext
   rekening yang tersimpan.
 - **Penyetuju rekening pembayaran mengetik ulang nomornya** dan hanya melihat empat karakter
-  terakhirnya. Kecocokan tidak membuktikan bahwa dua orang membacanya dari formulir kertas: penyetuju yang memegang `reveal` dapat membacanya lebih dulu, dan baris audit `approved` lalu memuat `approverRevealedIt`. Nomor yang salah dibatasi per login, bukan per rekening. Rekening yang
+  terakhirnya. Siapa pun yang pernah membuka (reveal) nomor itu, lewat login mana pun, tidak boleh menyetujuinya, dan rekening yang juga membayar pengusul atau penyetuju tidak disetujui untuk karyawan lain (`docs/awcms/hr-payroll.id.md` bagian 7.1). Nomor yang salah dibatasi per login, bukan per rekening. Rekening yang
   dimiliki karyawan lain diperbolehkan setelah `acknowledgeSharedAccount`.
 - **Belum ada run yang memakai rekening pembayaran.** #960 harus menolak atau menandai run
   yang kepegawaiannya mengganti rekening setelah persetujuan.

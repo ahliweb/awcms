@@ -29,6 +29,7 @@ import type {
 } from "../domain/hr-payroll-validation";
 import { setPayrollActor, type PayrollActor } from "./hr-payroll-actor";
 import {
+  lockRevealsForApproval,
   PAYOUT_APPROVE_MISMATCH,
   PAYOUT_REVEALED
 } from "./hr-payroll-payout-reveal-limit";
@@ -168,6 +169,10 @@ export type PayoutAccountRefusal =
   | { outcome: "employment_deleted" }
   | { outcome: "own_account" }
   | { outcome: "own_proposal" }
+  /** The approver, under any login, has opened this number. */
+  | { outcome: "revealed_by_approver" }
+  /** The proposer or the approver is paid to this number as well. */
+  | { outcome: "not_independent" }
   /** The number typed at the approval is not the one of the proposal. */
   | { outcome: "number_mismatch" }
   /** The hash of the row is under a key that is gone, so nothing can be compared. */
@@ -349,6 +354,7 @@ type LockedAccount = {
   };
   /** The person who added it is the one it pays: the employment was linked later. */
   proposerIsPaid: boolean;
+  proposedBy: string;
 };
 
 async function lockAccount(
@@ -373,7 +379,7 @@ async function lockAccount(
     actorTenantUserId
   );
   const rows = (await tx`
-    SELECT status, payout_scheme, account_hash, hash_key_id,
+    SELECT status, payout_scheme, account_hash, hash_key_id, proposed_by,
            awcms_hr_payroll_same_person(tenant_id, ${actorTenantUserId}::uuid, proposed_by) AS proposed_it,
            awcms_hr_payroll_is_payee(tenant_id, proposed_by, employment_id) AS proposer_is_paid
     FROM awcms_hr_payout_accounts
@@ -383,6 +389,7 @@ async function lockAccount(
     status: PayoutAccountStatus;
     proposed_it: boolean;
     proposer_is_paid: boolean;
+    proposed_by: string;
   })[];
 
   return {
@@ -392,7 +399,8 @@ async function lockAccount(
     own: employment!.own,
     deleted: employment!.deleted,
     proposedIt: rows[0]!.proposed_it,
-    proposerIsPaid: rows[0]!.proposer_is_paid
+    proposerIsPaid: rows[0]!.proposer_is_paid,
+    proposedBy: rows[0]!.proposed_by
   };
 }
 
@@ -429,43 +437,155 @@ async function anotherEmployeeHasIt(
 
 const APPROVE_SHARED_UNCONFIRMED =
   "hr_payroll.payout_account.approve_shared_unconfirmed";
+const APPROVE_AFTER_REVEAL = "hr_payroll.payout_account.approve_after_reveal";
+const APPROVE_NOT_INDEPENDENT =
+  "hr_payroll.payout_account.approve_not_independent";
 
-/**
- * What the trail already says about this approver and this account, for the
- * approved row. Neither refuses anything. `revealed` counts every login of the
- * same person; `warned` is this login, which got the warning about a shared
- * account and then came back.
- */
-async function earlierOfApprover(
+/** A refused approval. Returned by the caller, not thrown, so the row stays. */
+async function auditRefusedApproval(
+  tx: Bun.SQL,
+  tenantId: string,
+  actor: PayrollActor,
+  accountId: string,
+  action: string,
+  message: string,
+  /** Ids and flags. Never a number. */
+  attributes: Record<string, unknown>
+): Promise<void> {
+  await recordAuditEvent(tx, {
+    tenantId,
+    actorTenantUserId: actor.actorTenantUserId,
+    moduleKey: HR_PAYROLL_MODULE_KEY,
+    action,
+    resourceType: "payout_account",
+    resourceId: accountId,
+    severity: "warning",
+    message,
+    attributes,
+    correlationId: actor.correlationId
+  });
+}
+
+/** Whether the approver, under any login, has revealed this row. */
+async function approverRevealedRow(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string,
   id: string
-): Promise<{ revealed: boolean; warned: boolean }> {
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT EXISTS (
+      SELECT 1 FROM awcms_audit_events
+      WHERE tenant_id = ${tenantId} AND resource_type = 'payout_account'
+        AND resource_id = ${id} AND action = ${PAYOUT_REVEALED}
+        AND awcms_hr_payroll_same_person(
+              tenant_id, ${actorTenantUserId}::uuid, actor_tenant_user_id)
+    ) AS revealed_this_row
+  `) as { revealed_this_row: boolean }[];
+
+  return rows[0]!.revealed_this_row;
+}
+
+/**
+ * The same for every row that has the number, retired ones too: adding it again
+ * makes a new row. Asked only after the typed number matched, because it says that
+ * two rows carry one number.
+ */
+async function approverRevealedNumber(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  candidates: string[]
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT EXISTS (
+      SELECT 1 FROM awcms_audit_events ev
+      WHERE ev.tenant_id = ${tenantId} AND ev.resource_type = 'payout_account'
+        AND ev.action = ${PAYOUT_REVEALED}
+        AND ev.resource_id IN (
+          SELECT a.id::text FROM awcms_hr_payout_accounts a
+          WHERE a.tenant_id = ${tenantId}
+            AND a.account_hash = ANY(${tx.array(candidates, "text")})
+        )
+        AND awcms_hr_payroll_same_person(
+              ev.tenant_id, ${actorTenantUserId}::uuid, ev.actor_tenant_user_id)
+    ) AS revealed_this_number
+  `) as { revealed_this_number: boolean }[];
+
+  return rows[0]!.revealed_this_number;
+}
+
+/**
+ * Whether the proposer or the approver is paid to this number through a live
+ * account of a DIFFERENT employee. An employment is theirs when it pays them
+ * (`awcms_hr_payroll_is_payee`) or when its linked login, now or last, is the same
+ * person as theirs, so another login of theirs counts. Only booleans leave.
+ */
+async function decidersWithTheAccount(
+  tx: Bun.SQL,
+  tenantId: string,
+  employmentId: string,
+  candidates: string[],
+  proposedBy: string,
+  approverId: string
+): Promise<{ proposer: boolean; approver: boolean }> {
   const rows = (await tx`
     SELECT
-      EXISTS (
-        SELECT 1 FROM awcms_audit_events
-        WHERE tenant_id = ${tenantId} AND resource_type = 'payout_account'
-          AND resource_id = ${id} AND action = ${PAYOUT_REVEALED}
-          AND awcms_hr_payroll_same_person(
-                tenant_id, ${actorTenantUserId}::uuid, actor_tenant_user_id)
-      ) AS revealed,
-      EXISTS (
-        SELECT 1 FROM awcms_audit_events
-        WHERE tenant_id = ${tenantId} AND resource_type = 'payout_account'
-          AND resource_id = ${id} AND action = ${APPROVE_SHARED_UNCONFIRMED}
-          AND actor_tenant_user_id = ${actorTenantUserId}
-      ) AS warned
-  `) as { revealed: boolean; warned: boolean }[];
+      COALESCE(bool_or(
+        awcms_hr_payroll_is_payee(e.tenant_id, ${proposedBy}::uuid, e.id)
+        OR awcms_hr_payroll_same_person(e.tenant_id, ${proposedBy}::uuid, e.tenant_user_id)
+        OR awcms_hr_payroll_same_person(e.tenant_id, ${proposedBy}::uuid, e.last_tenant_user_id)
+      ), false) AS proposer_has_it,
+      COALESCE(bool_or(
+        awcms_hr_payroll_is_payee(e.tenant_id, ${approverId}::uuid, e.id)
+        OR awcms_hr_payroll_same_person(e.tenant_id, ${approverId}::uuid, e.tenant_user_id)
+        OR awcms_hr_payroll_same_person(e.tenant_id, ${approverId}::uuid, e.last_tenant_user_id)
+      ), false) AS approver_has_it
+    FROM awcms_hr_payout_accounts a
+    JOIN awcms_hr_employments e
+      ON e.tenant_id = a.tenant_id AND e.id = a.employment_id
+    WHERE a.tenant_id = ${tenantId} AND a.status <> 'retired'
+      AND a.account_hash = ANY(${tx.array(candidates, "text")})
+      AND e.profile_id <> (
+        SELECT profile_id FROM awcms_hr_employments
+        WHERE tenant_id = ${tenantId} AND id = ${employmentId}
+      )
+  `) as { proposer_has_it: boolean; approver_has_it: boolean }[];
 
-  return rows[0]!;
+  return {
+    proposer: rows[0]!.proposer_has_it,
+    approver: rows[0]!.approver_has_it
+  };
+}
+
+/** Whether this login got the shared account warning for this row before. */
+async function approverWasWarned(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  id: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT EXISTS (
+      SELECT 1 FROM awcms_audit_events
+      WHERE tenant_id = ${tenantId} AND resource_type = 'payout_account'
+        AND resource_id = ${id} AND action = ${APPROVE_SHARED_UNCONFIRMED}
+        AND actor_tenant_user_id = ${actorTenantUserId}
+    ) AS warned
+  `) as { warned: boolean }[];
+
+  return rows[0]!.warned;
 }
 
 /**
  * Puts a proposal in force and retires the account it replaces, together. The
  * approver types the number again; its caller has counted the wrong ones already
  * (`refuseApprovalOverLimit`). A refusal is returned, so its audit row stays.
+ *
+ * Refused for whoever has revealed the number, and when the proposer or the
+ * approver is paid to it too (owner decisions, 1 January 2027). The second, and
+ * the first for another row with the number, are asked after the typed number
+ * matched: before that they would say what the number is or who else has it.
  */
 export async function approvePayoutAccount(
   tx: Bun.SQL,
@@ -478,6 +598,8 @@ export async function approvePayoutAccount(
   rings: IdentifierRings
 ): Promise<PayoutAccountDecision> {
   await setPayrollActor(tx, actor.actorTenantUserId);
+  // Before any read: a reveal running now has committed, or waits for this one.
+  await lockRevealsForApproval(tx, tenantId);
 
   const current = await lockAccount(tx, tenantId, id, actor.actorTenantUserId);
 
@@ -489,6 +611,24 @@ export async function approvePayoutAccount(
   if (current.proposedIt) return { outcome: "own_proposal" };
   if (current.proposerIsPaid) return { outcome: "own_account" };
   if (current.deleted) return { outcome: "employment_deleted" };
+
+  const refuseRevealed = async (): Promise<PayoutAccountDecision> => {
+    await auditRefusedApproval(
+      tx,
+      tenantId,
+      actor,
+      id,
+      APPROVE_AFTER_REVEAL,
+      "Approval refused: the approver has revealed the number.",
+      { employmentId: current.employmentId }
+    );
+
+    return { outcome: "revealed_by_approver" };
+  };
+
+  if (await approverRevealedRow(tx, tenantId, actor.actorTenantUserId, id)) {
+    return refuseRevealed();
+  }
 
   // The number is compared last, so only somebody who may approve gets to guess.
   const matches = matchesStoredAccount(
@@ -521,15 +661,56 @@ export async function approvePayoutAccount(
     return { outcome: matches === null ? "unreadable" : "number_mismatch" };
   }
 
+  const candidates = accountHashCandidates(
+    confirmation.accountNumber,
+    { tenantId, scheme: current.sealed.payout_scheme },
+    rings
+  );
+
+  if (
+    await approverRevealedNumber(
+      tx,
+      tenantId,
+      actor.actorTenantUserId,
+      candidates
+    )
+  ) {
+    return refuseRevealed();
+  }
+
+  const deciders = await decidersWithTheAccount(
+    tx,
+    tenantId,
+    current.employmentId,
+    candidates,
+    current.proposedBy,
+    actor.actorTenantUserId
+  );
+
+  // Before the shared account warning: an acknowledgement does not lift this.
+  if (deciders.proposer || deciders.approver) {
+    await auditRefusedApproval(
+      tx,
+      tenantId,
+      actor,
+      id,
+      APPROVE_NOT_INDEPENDENT,
+      "Approval refused: the proposer or the approver is paid to this account.",
+      {
+        employmentId: current.employmentId,
+        proposerHasIt: deciders.proposer,
+        approverHasIt: deciders.approver
+      }
+    );
+
+    return { outcome: "not_independent" };
+  }
+
   const onAnotherEmployee = await anotherEmployeeHasIt(
     tx,
     tenantId,
     current.employmentId,
-    accountHashCandidates(
-      confirmation.accountNumber,
-      { tenantId, scheme: current.sealed.payout_scheme },
-      rings
-    )
+    candidates
   );
 
   if (onAnotherEmployee && !confirmation.acknowledgeSharedAccount) {
@@ -550,7 +731,7 @@ export async function approvePayoutAccount(
     return { outcome: "shared_account" };
   }
 
-  const earlier = await earlierOfApprover(
+  const warned = await approverWasWarned(
     tx,
     tenantId,
     actor.actorTenantUserId,
@@ -582,8 +763,7 @@ export async function approvePayoutAccount(
     replacedAccountId: replaced,
     stepUp,
     onAnotherEmployee,
-    sharedWarningGiven: earlier.warned,
-    approverRevealedIt: earlier.revealed
+    sharedWarningGiven: warned
   });
 
   return { outcome: "ok", account: toMasked(rows[0]!) };

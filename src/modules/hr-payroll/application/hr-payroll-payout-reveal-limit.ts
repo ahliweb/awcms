@@ -8,6 +8,9 @@
  * it counts per process, and it can be set to report only.
  *
  * It counts per login and tenant. A person with two logins has it twice.
+ *
+ * It also orders reveals against approvals: whoever has revealed a number may not
+ * approve it, and that is read from the same trail.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { HR_PAYROLL_MODULE_KEY } from "../domain/hr-payroll-permissions";
@@ -32,6 +35,38 @@ export const PAYOUT_APPROVE_MISMATCH =
   "hr_payroll.payout_account.approve_mismatch";
 export const PAYOUT_APPROVE_REFUSED =
   "hr_payroll.payout_account.approve_refused";
+
+const revealOrderKey = (tenantId: string) =>
+  `hr_payroll:payout_reveal_order:${tenantId}`;
+
+/**
+ * Held to the end of a reveal's transaction, before the row is read. Reveals share
+ * it, so they do not wait for each other.
+ */
+export async function lockRevealAgainstApprovals(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<void> {
+  await tx`
+    SELECT pg_advisory_xact_lock_shared(
+      hashtextextended(${revealOrderKey(tenantId)}, 0))
+  `;
+}
+
+/**
+ * Held to the end of an approval's transaction. So an approval sees every reveal
+ * that ran before it, also one sent at the same time. One lock per tenant, because
+ * one number can be on several rows and one person can have several logins.
+ */
+export async function lockRevealsForApproval(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<void> {
+  await tx`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended(${revealOrderKey(tenantId)}, 0))
+  `;
+}
 
 type Limit = {
   lockName: string;

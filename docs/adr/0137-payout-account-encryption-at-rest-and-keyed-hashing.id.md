@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0137-payout-account-encryption-at-rest-and-keyed-hashing.md)
 
-<!-- i18n-source-hash: sha256:af89d710b279eee04df289470e41af1c7c10581446ad5c13ac96e13ddab202d6 -->
+<!-- i18n-source-hash: sha256:4e546560ffa3605fca884ab8039e1e6e67146d346859da25d3082da3e059e54c -->
 
 # ADR-0137 — Enkripsi at-rest rekening pembayaran, hashing berkunci, dan reveal teraudit (diputuskan sebelum tabelnya ada)
 
@@ -99,7 +99,7 @@ Helper bersama `src/lib/security/field-encryption.ts` sudah mendarat dan memperj
 
 Tabel, route, dan kedua ring kunci sudah dibangun (`sql/1390`, `sql/1391`, `docs/awcms/hr-payroll.id.md` §7.1) dan dimatikan bersama bagian `hr_payroll` lainnya (#1449). Di tempat teks di atas menyisakan pilihan atau tidak dapat diikuti persis:
 
-- **Dua orang (temuan PS-12).** `payout_accounts.update` menambah usulan dan izin baru `payout_accounts.approve` memberlakukannya: berisiko tinggi, dengan `requiresMfaEnrolment` dan step-up yang sama seperti reveal. Alternatifnya adalah pemberitahuan kepada pegawai di luar sistem. Itu butuh saluran kedua yang mungkin tidak dimiliki pegawai tanpa login, dan baru memberi tahu setelah perubahan terjadi. Penyetuju melihat mask, bukan nomornya, dan sejak keputusan pemilik 31 Desember 2026 mengetik ulang nomornya: ia dibandingkan sebagai hash berkunci, yang salah diaudit tanpa nomor, dan setelah 5 kali dalam satu jam bergulir satu login ditolak.
+- **Dua orang (temuan PS-12).** `payout_accounts.update` menambah usulan dan izin baru `payout_accounts.approve` memberlakukannya: berisiko tinggi, dengan `requiresMfaEnrolment` dan step-up yang sama seperti reveal. Alternatifnya adalah pemberitahuan kepada pegawai di luar sistem. Itu butuh saluran kedua yang mungkin tidak dimiliki pegawai tanpa login, dan baru memberi tahu setelah perubahan terjadi. Penyetuju melihat mask, bukan nomornya, dan sejak keputusan pemilik 31 Desember 2026 mengetik ulang nomornya: ia dibandingkan sebagai hash berkunci, yang salah diaudit tanpa nomor, dan setelah 5 kali dalam satu jam bergulir satu login ditolak. Menurut keputusan pemilik 1 Januari 2027, orang yang pernah membuka (reveal) nomornya tidak boleh menyetujuinya, dan persetujuan ditolak bila pengusul atau penyetuju dibayar ke nomor itu sementara rekeningnya untuk karyawan lain.
 - **Keunikan.** `(tenant_id, employment_id, account_hash)` unik di antara baris yang tidak dipensiunkan, karena penghapusan adalah cap waktu dan rekening yang dipensiunkan boleh kembali.
 - **Rotasi adalah route tiap tenant, bukan job latar.** Saklar yang mematikan payroll ada di chokepoint otorisasi, dan job tidak melewatinya; hanya `awcms_app` yang boleh memegang hak pada tabel payroll. `POST /payout-accounts/rekey` memindahkan kedua bagian per 200 baris dan diaudit dengan hitungan. Akibatnya, seseorang di tiap tenant harus memanggilnya; `security:readiness` menghitung sisanya di semua tenant. Tenant yang ditangguhkan atau modul yang dinonaktifkan ditolak, jadi kunci lama tetap ada sampai tenant itu dipindahkan. Id kunci tidak pernah dipakai ulang untuk kunci lain.
 - **Rekening yang sama pada kepegawaian lain** dicatat di baris audit dan tidak menolak penambahan. Menurut keputusan pemilik hari yang sama ia tetap diperbolehkan; persetujuan butuh pengakuan eksplisit bila karyawan lain memiliki rekening itu.

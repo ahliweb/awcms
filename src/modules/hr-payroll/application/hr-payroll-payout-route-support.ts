@@ -51,6 +51,25 @@ export function payoutAccountRefusal(refusal: PayoutAccountRefusal): Response {
         "APPROVE_OWN_PROPOSAL_FORBIDDEN",
         "The person who added an account cannot approve it."
       );
+    case "revealed_by_approver":
+      return fail(
+        403,
+        "PAYOUT_ACCOUNT_REVEALED_BY_APPROVER",
+        "You have revealed this account number, under this login or another one of yours, so another person has to approve it.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
+    case "not_independent":
+      // Does not say whether the proposer or the approver has the account.
+      return fail(
+        403,
+        "PAYOUT_ACCOUNT_NOT_INDEPENDENT",
+        "This proposal needs other people. Ask another approver; if it is refused again, withdraw it and have another person add it.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
     case "number_mismatch":
       return fail(
         409,
