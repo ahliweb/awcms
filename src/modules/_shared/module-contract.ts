@@ -1506,7 +1506,17 @@ export type LifecycleRowCondition =
    * shared address keeps the row (ADR-0203). A NULL address counts as not
    * restricted, so the column must be NOT NULL.
    */
-  | { personByAddress: string };
+  | { personByAddress: string }
+  /**
+   * At least this many rows of the same group (the columns of `groupBy`, within
+   * the tenant) stand above this one in `orderBy`: a "keep the last N" rule.
+   * `orderBy` must be unique within a group (Issue #1397).
+   */
+  | {
+      newerRowsAtLeast: number;
+      groupBy: readonly string[];
+      orderBy: string;
+    };
 
 /**
  * Which rows of a `generic` table may be purged once they are old enough
@@ -2262,8 +2272,12 @@ export type SubjectDataDescriptor = {
  * `4.40.0` (Issue #2322, ADR-0206): added the optional
  * `ModuleInboxConversationSource.channelProviders`. MINOR: additive, and
  * omitting it lets the source name no channel account.
+ *
+ * `4.41.0` (Issue #1397): `purgeableRows` accepts the condition
+ * `newerRowsAtLeast`, which keeps the last rows of a group. MINOR: a new
+ * alternative, no descriptor changes meaning.
  */
-export const MODULE_CONTRACT_VERSION = "4.40.0";
+export const MODULE_CONTRACT_VERSION = "4.41.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

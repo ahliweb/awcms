@@ -137,7 +137,9 @@ describe("the descriptor, the ledger, and the scope statement", () => {
       "awcms_idempotency_keys",
       "awcms_domain_events",
       "awcms_domain_event_consumer_effects",
-      "awcms_domain_event_activity_daily"
+      "awcms_domain_event_activity_daily",
+      // Issue #1397: kept forever.
+      "awcms_domain_event_replays"
     ]);
     expect(descriptors[0]!.executionMode).toBe("delegated");
     expect(descriptors[0]!.cursorColumn).toBe("updated_at");

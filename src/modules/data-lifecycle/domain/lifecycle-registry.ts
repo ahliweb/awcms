@@ -91,6 +91,7 @@ function describePurgeableRowsProblems(
       ...statement.anyOf.flat().flatMap((condition) => {
         if ("in" in condition) return [condition.in];
         if ("match" in condition) return [Object.keys(condition.match)];
+        if ("groupBy" in condition) return [condition.groupBy];
 
         return [];
       })
@@ -101,7 +102,9 @@ function describePurgeableRowsProblems(
       .flatMap((condition) =>
         "where" in condition
           ? [...condition.where]
-          : "match" in condition || "personByAddress" in condition
+          : "match" in condition ||
+              "personByAddress" in condition ||
+              "newerRowsAtLeast" in condition
             ? []
             : [condition]
       ) as readonly Record<string, unknown>[];
@@ -117,6 +120,20 @@ function describePurgeableRowsProblems(
     ) {
       problems.push(
         'purgeableRows: a condition must be one of `in: [...]`, `before: "cutoff"`, `olderThanDays: <whole days>` or `isNull: true`.'
+      );
+    }
+
+    if (
+      statement.anyOf
+        .flat()
+        .some(
+          (condition) =>
+            "newerRowsAtLeast" in condition &&
+            !isDayCount(condition.newerRowsAtLeast)
+        )
+    ) {
+      problems.push(
+        "purgeableRows: newerRowsAtLeast must be a whole number above zero."
       );
     }
 

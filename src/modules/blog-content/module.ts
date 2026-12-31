@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { softDeletedRowLifecycle } from "../_shared/soft-delete-retention";
 
 export const blogContentModule = defineModule({
   key: "blog_content",
@@ -505,6 +506,127 @@ export const blogContentModule = defineModule({
    * purging one they already soft-deleted, which is a decision, not an age.
    */
   dataLifecycle: [
+    {
+      key: "blog_content.blog_revisions",
+      tableName: "awcms_blog_revisions",
+      ownerModuleKey: "blog_content",
+      scope: "tenant",
+      cursorColumn: "created_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 1,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 1,
+      partition: {
+        eligible: false,
+        rationale:
+          "Bounded per article by the last 50 revisions; no range needs to be dropped."
+      },
+      archive: {
+        archivable: false,
+        rationale: "Superseded drafts of an article; the article itself stays."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): the last 50 revisions of an article are kept. The count decides; the one day of age only spares what was written today."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "created_at"],
+          purpose: "awcms_blog_revisions_tenant_created_idx (sql/1450)."
+        }
+      ],
+      batchLimit: 1000,
+      backupRestoreNotes:
+        "A purged revision comes back only from a database backup taken before the purge.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "resource_type", in: ["post"] },
+            {
+              newerRowsAtLeast: 50,
+              groupBy: ["resource_type", "resource_id"],
+              orderBy: "revision_number"
+            }
+          ]
+        ],
+        reason:
+          "A post keeps its 50 newest revisions. Every revision of a page is kept (owner decision of 1 January 2027, Issue #1397)."
+      }
+    },
+    softDeletedRowLifecycle({
+      key: "blog_content.blog_ads",
+      keptNote:
+        "Owner decision of 1 January 2027 (Issue #1397): a removed ad that still has placements stays, as an exception to the 180 days.",
+      tableName: "awcms_blog_ads",
+      ownerModuleKey: "blog_content",
+      indexName: "awcms_blog_ads_tenant_deleted_idx (sql/1450).",
+      keptWhile: [
+        { noRowIn: "awcms_blog_ad_placements", match: { ad_id: "id" } }
+      ]
+    }),
+    softDeletedRowLifecycle({
+      key: "blog_content.blog_menus",
+      keptNote:
+        "Owner decision of 1 January 2027 (Issue #1397): a removed menu that still has items stays, as an exception to the 180 days.",
+      tableName: "awcms_blog_menus",
+      ownerModuleKey: "blog_content",
+      indexName: "awcms_blog_menus_tenant_deleted_idx (sql/1450).",
+      keptWhile: [
+        { noRowIn: "awcms_blog_menu_items", match: { menu_id: "id" } }
+      ]
+    }),
+    softDeletedRowLifecycle({
+      key: "blog_content.blog_terms",
+      tableName: "awcms_blog_terms",
+      ownerModuleKey: "blog_content",
+      indexName: "awcms_blog_terms_tenant_deleted_idx (sql/1450).",
+      keptWhile: [
+        { noRowIn: "awcms_blog_post_terms", match: { term_id: "id" } },
+        { noRowIn: "awcms_blog_terms", match: { parent_id: "id" } }
+      ]
+    }),
+    softDeletedRowLifecycle({
+      key: "blog_content.blog_redirects",
+      tableName: "awcms_blog_redirects",
+      ownerModuleKey: "blog_content",
+      indexName: "awcms_blog_redirects_tenant_deleted_idx (sql/1450)."
+    }),
+    softDeletedRowLifecycle({
+      key: "blog_content.blog_templates",
+      tableName: "awcms_blog_templates",
+      ownerModuleKey: "blog_content",
+      indexName: "awcms_blog_templates_tenant_deleted_idx (sql/1450).",
+      stateColumns: ["is_active"]
+    }),
+    softDeletedRowLifecycle({
+      key: "blog_content.blog_widgets",
+      tableName: "awcms_blog_widgets",
+      ownerModuleKey: "blog_content",
+      indexName: "awcms_blog_widgets_tenant_deleted_idx (sql/1450).",
+      stateColumns: ["is_active"]
+    }),
+    softDeletedRowLifecycle({
+      key: "blog_content.news_portal_ad_placements",
+      tableName: "awcms_news_portal_ad_placements",
+      ownerModuleKey: "blog_content",
+      indexName:
+        "awcms_news_portal_ad_placements_tenant_deleted_idx (sql/1450).",
+      keptWhile: [
+        { noRowIn: "awcms_blog_ads", match: { id: "source_legacy_ad_id" } }
+      ]
+    }),
+    softDeletedRowLifecycle({
+      key: "blog_content.news_portal_homepage_sections",
+      tableName: "awcms_news_portal_homepage_sections",
+      ownerModuleKey: "blog_content",
+      indexName:
+        "awcms_news_portal_homepage_sections_tenant_deleted_idx (sql/1450).",
+      stateColumns: ["is_enabled", "ends_at"]
+    }),
     {
       key: "blog_content.blog_institutions",
       tableName: "awcms_blog_institutions",

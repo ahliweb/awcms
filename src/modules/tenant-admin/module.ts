@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { keptForeverLifecycle } from "../_shared/soft-delete-retention";
 import { FINANCIAL_RECORD_WINDOW } from "../_shared/financial-record-retention";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { PLATFORM_SECTION_TENANT } from "../_shared/platform-sidebar-sections";
@@ -44,6 +45,27 @@ export const tenantAdminModule = defineModule({
    * except for the status transitions, which record who suspended a customer.
    */
   dataLifecycle: [
+    keptForeverLifecycle({
+      key: "tenant_admin.offices",
+      tableName: "awcms_offices",
+      ownerModuleKey: "tenant_admin",
+      cursorColumn: "deleted_at",
+      approvedPeriodDays: 180,
+      indexColumns: ["tenant_id", "deleted_at"],
+      indexName: "awcms_offices_tenant_deleted_idx (sql/002).",
+      what: "a removed office, which ten-year records and business scopes still name,"
+    }),
+    keptForeverLifecycle({
+      key: "tenant_admin.tenant_status_transitions",
+      tableName: "awcms_tenant_status_transitions",
+      ownerModuleKey: "tenant_admin",
+      cursorColumn: "created_at",
+      approvedPeriodDays: 730,
+      indexColumns: ["tenant_id", "created_at"],
+      indexName:
+        "awcms_tenant_status_transitions_tenant_created_idx (sql/092).",
+      what: "the append-only history of tenant status changes"
+    }),
     {
       key: "tenant_admin.tenants",
       tableName: "awcms_tenants",

@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { softDeletedRowLifecycle } from "../_shared/soft-delete-retention";
 import { PLATFORM_SECTION_EMAIL } from "../_shared/platform-sidebar-sections";
 
 /**
@@ -626,6 +627,13 @@ export const emailModule = defineModule({
     ]
   },
   dataLifecycle: [
+    softDeletedRowLifecycle({
+      key: "email.templates",
+      tableName: "awcms_email_templates",
+      ownerModuleKey: "email",
+      indexName: "awcms_email_templates_tenant_deleted_idx (sql/1450).",
+      stateColumns: ["is_active"]
+    }),
     {
       key: EMAIL_ATTEMPTS_LIFECYCLE_KEY,
       tableName: "awcms_email_delivery_attempts",

@@ -81,8 +81,10 @@ describe("seo_distribution module descriptor (ADR-0038 discovery + ADR-0039 redi
     // ADR-0038 shipped no dataLifecycle; ADR-0039's redirect scope adds the
     // privacy-minimized 404-observations table, which MUST be governed.
     const lifecycle = seoDistributionModule.dataLifecycle ?? [];
+    // Issue #1397 adds the soft-deleted redirects.
     expect(lifecycle.map((d) => d.key)).toEqual([
-      "seo_distribution.not_found_observations"
+      "seo_distribution.not_found_observations",
+      "seo_distribution.redirects"
     ]);
     expect(lifecycle[0]?.tableName).toBe("awcms_seo_not_found_observations");
     expect(lifecycle[0]?.executionMode).toBe("generic");

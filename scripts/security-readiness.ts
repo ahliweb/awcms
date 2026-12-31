@@ -2352,7 +2352,7 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // conflict — so INSERT alone raises `permission denied`. Proven in production
   // by an email that WAS delivered and then failed to be recorded.
   awcms_email_delivery_attempts: ["INSERT", "DELETE", "SELECT"],
-  awcms_email_templates: ["SELECT"],
+  awcms_email_templates: ["SELECT", "DELETE"],
   awcms_email_suppression_list: ["SELECT"],
   // `sql/410` (ADR-0164): the guard trigger of `awcms_email_messages` reads the
   // category allow-list as the inserting role. SELECT only, never a write verb.
@@ -2397,7 +2397,7 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_sync_push_batches: ["SELECT", "DELETE"],
   // sql/1430: SELECT is COLUMN-ONLY (WORKER_COLUMN_GRANTS), never `token_hash`.
   awcms_theming_preview_sessions: ["DELETE"],
-  awcms_reporting_scheduled_exports: ["SELECT"],
+  awcms_reporting_scheduled_exports: ["SELECT", "DELETE"],
   // sql/191 (Issue #1969): DELETE for reporting:exports:purge, bounded per row by
   // a RESTRICTIVE floor (REPORTING_EXPORT_RETENTION_FLOOR_POLICIES). Still no
   // UPDATE: `expires_at`, the clock the floor rests on, is not the worker's to move
@@ -2531,7 +2531,7 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // blog_content — the same sweep records a revision per post it publishes
   // (sql/397): INSERT the append-only snapshot, SELECT the post's latest
   // revision number. No UPDATE/DELETE: history is never rewritten.
-  awcms_blog_revisions: ["INSERT", "SELECT"],
+  awcms_blog_revisions: ["INSERT", "SELECT", "DELETE"],
   // blog_content — site-search:reconcile (sql/136, Issue #625). SELECT-only:
   // the index engine reads each registered search source and writes exclusively
   // to its own awcms_site_search_* tables, so an UPDATE here would be a
@@ -2548,7 +2548,7 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // — and would have gone red without them, which is the point: #625 was this
   // same gap one table shallower, and it was found in CI at night rather than
   // in review.
-  awcms_blog_terms: ["SELECT"],
+  awcms_blog_terms: ["SELECT", "DELETE"],
   awcms_blog_institutions: ["SELECT"],
   awcms_blog_post_institutions: ["SELECT"],
   // blog_content — blog:ads:ingest (sql/079, ADR-0044 §4 Fase 2). SELECT-only
@@ -2557,9 +2557,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // who has read the residue report. SELECT + INSERT on the successor table —
   // it may add rows and read back what it already added (idempotency), never
   // rewrite one.
-  awcms_blog_ads: ["SELECT"],
+  awcms_blog_ads: ["SELECT", "DELETE"],
   awcms_blog_ad_placements: ["SELECT"],
-  awcms_news_portal_ad_placements: ["SELECT", "INSERT"],
+  awcms_news_portal_ad_placements: ["SELECT", "INSERT", "DELETE"],
   // news_portal — news-media:reconcile (sql/041): SELECT the reconciliation
   // snapshot, UPDATE claiming pending_upload/uploaded rows to `failed`, DELETE
   // hard-deleting expired `failed` rows and (Issue #1819) soft-deleted rows
@@ -2894,10 +2894,19 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_crm_follow_up_tasks: ["DELETE", "SELECT", "INSERT", "UPDATE"],
   awcms_crm_follow_up_task_actions: ["DELETE", "SELECT", "INSERT"],
   awcms_crm_follow_up_stop_signals: ["SELECT", "INSERT"],
-  awcms_crm_follow_up_notifications: ["DELETE", "SELECT", "INSERT", "UPDATE"]
+  awcms_crm_follow_up_notifications: ["DELETE", "SELECT", "INSERT", "UPDATE"],
   // `awcms_hr_commission_intake_settings` is deliberately absent: the worker
   // holds only a COLUMN-level SELECT on (tenant_id, commission_intake_enabled)
   // (see WORKER_COLUMN_GRANTS), which the port and the intake insert trigger read.
+  // sql/1450 (Issue #1397): the age purge of soft-deleted rows, each bounded by
+  // a RESTRICTIVE floor (SOFT_DELETE_RETENTION_FLOOR_POLICIES).
+  awcms_blog_menus: ["SELECT", "DELETE"],
+  awcms_blog_redirects: ["SELECT", "DELETE"],
+  awcms_blog_templates: ["SELECT", "DELETE"],
+  awcms_blog_widgets: ["SELECT", "DELETE"],
+  awcms_seo_redirects: ["SELECT", "DELETE"],
+  // SELECT on this one is COLUMN-ONLY (WORKER_COLUMN_GRANTS).
+  awcms_news_portal_homepage_sections: ["DELETE"]
 };
 
 /**
@@ -3048,6 +3057,16 @@ export const WORKER_COLUMN_GRANTS: Record<
     UPDATE: ["status", "decided_by", "decided_at", "updated_at"]
   },
   awcms_hr_employments: { UPDATE: ["updated_at"] },
+  // sql/1450 (Issue #1397): only what the age purge and its dry run read.
+  awcms_blog_menu_items: { SELECT: ["tenant_id", "menu_id"] },
+  awcms_business_scope_assignment_events: {
+    SELECT: ["id", "tenant_id", "occurred_at"]
+  },
+  awcms_roles: { SELECT: ["id", "tenant_id", "deleted_at"] },
+  awcms_offices: { SELECT: ["id", "tenant_id", "deleted_at"] },
+  awcms_tenant_status_transitions: {
+    SELECT: ["id", "tenant_id", "created_at"]
+  },
   // sql/1430 (Issue #1397): the age purge of preview sessions reads these only.
   awcms_theming_preview_sessions: {
     SELECT: ["id", "tenant_id", "expires_at"]
@@ -3148,8 +3167,9 @@ export const WORKER_COLUMN_GRANTS: Record<
     SELECT: ["tenant_id", "logo_media_id", "favicon_media_id"]
   },
   awcms_theming_config_versions: { SELECT: ["tenant_id", "config"] },
+  // sql/870, plus the two columns the age purge reads (sql/1450).
   awcms_news_portal_homepage_sections: {
-    SELECT: ["tenant_id", "config_json"]
+    SELECT: ["tenant_id", "config_json", "id", "deleted_at"]
   },
   // sql/610 (Issue #1686): exactly the columns analytics:purge writes (the
   // raw-detail clear and the anonymisation). `last_seen_at`, `first_seen_at`,
@@ -4721,6 +4741,43 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   command: "d" as const,
   expression
 }));
+
+/**
+ * sql/1450 (Issue #1397): the worker purges only rows removed at least 180 days
+ * ago from these tables; a live row has no `deleted_at` and never qualifies.
+ */
+export const SOFT_DELETE_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  "awcms_blog_ads",
+  "awcms_blog_menus",
+  "awcms_blog_terms",
+  "awcms_blog_redirects",
+  "awcms_blog_templates",
+  "awcms_blog_widgets",
+  "awcms_news_portal_ad_placements",
+  "awcms_news_portal_homepage_sections",
+  "awcms_email_templates",
+  "awcms_reporting_scheduled_exports",
+  "awcms_seo_redirects"
+].map((table) => ({
+  table,
+  policy: `${table}_worker_retention_floor`,
+  role: WORKER_ROLE,
+  command: "d" as const,
+  expression: "(deleted_at < (now() - '180 days'::interval))"
+}));
+
+/**
+ * sql/1450 (Issue #1397): the worker deletes a revision only when it belongs to
+ * a post and 50 newer ones exist. A trigger, because a policy cannot count rows
+ * of its own table.
+ */
+export const BLOG_REVISIONS_PURGE_FLOOR_TRIGGER: PinnedTrigger = {
+  table: "awcms_blog_revisions",
+  trigger: "awcms_blog_revisions_purge_floor",
+  fn: "awcms_blog_revisions_purge_floor",
+  events: "delete",
+  body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN OLD; END IF; IF OLD.resource_type <> 'post' OR NOT EXISTS ( SELECT 1 FROM awcms_blog_revisions n WHERE n.tenant_id = OLD.tenant_id AND n.resource_type = OLD.resource_type AND n.resource_id = OLD.resource_id AND n.revision_number > OLD.revision_number OFFSET 49 ) THEN RAISE EXCEPTION 'the newest 50 revisions of a post, and every revision of a page, are kept' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+};
 
 /**
  * sql/1430 (Issue #1397): the floors under the age purge of the two tables where
@@ -12804,6 +12861,21 @@ export async function checkWorkerSetupRoleGrants(
       );
 
       if (subjectRequestMark) findings.push(subjectRequestMark);
+
+      // sql/1450 (Issue #1397): a live or recently removed row is never purged.
+      for (const pin of SOFT_DELETE_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/1450: and only a post revision beyond the newest 50.
+      const revisionFloor = await pinTriggerFunction(
+        sql,
+        BLOG_REVISIONS_PURGE_FLOOR_TRIGGER
+      );
+
+      if (revisionFloor) findings.push(revisionFloor);
 
       // sql/1430 (Issue #1397): push batches and effect markers never go early.
       for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) {

@@ -306,6 +306,11 @@ async function fetchRawById(
   return rows[0] ?? null;
 }
 
+/**
+ * Removing a provider destroys its stored client secret in the same statement
+ * (owner decision of 31 December 2026, Issue #1397). The row itself stays: its
+ * 180-day purge is approved and not built yet.
+ */
 export async function softDeleteAuthProvider(
   tx: Bun.SQL,
   tenantId: string,
@@ -315,7 +320,8 @@ export async function softDeleteAuthProvider(
 ): Promise<boolean> {
   const rows = await tx`
     UPDATE awcms_auth_providers
-    SET deleted_at = now(), deleted_by = ${actorTenantUserId}, delete_reason = ${reason}
+    SET deleted_at = now(), deleted_by = ${actorTenantUserId}, delete_reason = ${reason},
+        client_secret_ciphertext = NULL
     WHERE tenant_id = ${tenantId} AND id = ${providerId} AND deleted_at IS NULL
     RETURNING id
   `;

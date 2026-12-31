@@ -102,6 +102,11 @@ export function findPurgeableRowsProblems(
           continue;
         }
 
+        if ("newerRowsAtLeast" in condition) {
+          need(tableName, [...condition.groupBy, condition.orderBy]);
+          continue;
+        }
+
         need(tableName, Object.values(condition.match));
         if ("personVia" in condition) {
           need(condition.personVia, [
