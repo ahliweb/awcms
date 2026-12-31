@@ -89,9 +89,9 @@ test.describe("removing a newsletter address", () => {
     await expect(dialog).toBeHidden();
     await expect(page.getByText(email, { exact: true })).toHaveCount(1);
 
-    // Focus is set here because the shared admin client locks a button while its
-    // question is open, so the browser cannot give focus back to it.
-    await button.focus();
+    // The answer was no: focus is back on the button, so the next key press
+    // acts on it without a search from the top of the page.
+    await expect(button).toBeFocused();
     await page.keyboard.press("Enter");
     await dialog.locator("#confirm-dialog-confirm").focus();
     await page.keyboard.press("Enter");

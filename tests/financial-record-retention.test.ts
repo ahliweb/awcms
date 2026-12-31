@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 
 import { listModules } from "../src/modules";
 import { planLifecycleDryRun } from "../src/modules/data-lifecycle/application/dry-run-planner";
+import { purgeCandidates } from "../src/modules/data-lifecycle/domain/purgeable-rows";
 import { validateLifecycleDescriptorShape } from "../src/modules/data-lifecycle/domain/lifecycle-registry";
 import { FINANCIAL_RECORD_RETENTION_DAYS } from "../src/modules/_shared/financial-record-retention";
 
@@ -258,5 +259,26 @@ describe("the floor holds for every module", () => {
         defaultRetentionDays: 30
       })
     ).not.toContain("financial_tax");
+  });
+});
+
+describe("the purge of tax snapshots asks what the database asks", () => {
+  const snapshots = listModules()
+    .flatMap((module) => module.dataLifecycle ?? [])
+    .find((descriptor) => descriptor.key === "tax.snapshots")!;
+
+  // One row that the trigger of sql/1130 refuses rolls its whole batch back, so
+  // the purge must not select a row whose tax date is still inside the period.
+  test("a row goes only when its tax date is past the cutoff as well", () => {
+    const cutoff = new Date("2026-01-01T00:00:00Z");
+    const { where } = purgeCandidates(snapshots, "tenant", cutoff);
+
+    expect(where).toContain("r.created_at < $2::timestamptz");
+    expect(where).toContain("r.tax_date < $2::timestamptz");
+    // On its last day the database still refuses the row, and the cutoff comes
+    // from another clock: the default has to stay above the floor.
+    expect(snapshots.defaultRetentionDays).toBe(
+      FINANCIAL_RECORD_RETENTION_DAYS + 2
+    );
   });
 });
