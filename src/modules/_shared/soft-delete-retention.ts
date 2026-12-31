@@ -1,0 +1,125 @@
+/**
+ * The two shapes Issue #1397 repeats across modules: a table whose soft-deleted
+ * rows are purged, and a history that the owner keeps forever.
+ */
+import type {
+  HighVolumeTableDescriptor,
+  LifecyclePurgeableRows,
+  LifecycleRowCondition
+} from "./module-contract";
+
+/** Owner decision of 31 December 2026: soft-deleted content and configuration. */
+export const SOFT_DELETED_RETENTION_DAYS = 180;
+
+/**
+ * A `generic` descriptor over `deleted_at`. A live row has no `deleted_at` and
+ * so is never older than the cutoff. `keptWhile` lists the references that keep
+ * a removed row: the purge never removes or changes another table's row.
+ */
+export function softDeletedRowLifecycle(input: {
+  key: string;
+  tableName: string;
+  ownerModuleKey: string;
+  indexName: string;
+  keptWhile?: readonly Extract<LifecycleRowCondition, { noRowIn: string }>[];
+  /** State-like columns, for a table with no `keptWhile`. */
+  stateColumns?: readonly string[];
+}): HighVolumeTableDescriptor {
+  const reason =
+    "Only a soft-deleted row has a deleted_at, so a live row never goes.";
+  const purgeableRows: LifecyclePurgeableRows = input.keptWhile
+    ? {
+        rows: "only",
+        anyOf: [input.keptWhile],
+        reason: `${reason} A removed row stays while another row still refers to it.`
+      }
+    : {
+        rows: "all",
+        stateColumns: ["deleted_at", ...(input.stateColumns ?? [])],
+        reason
+      };
+
+  return {
+    key: input.key,
+    tableName: input.tableName,
+    ownerModuleKey: input.ownerModuleKey,
+    scope: "tenant",
+    cursorColumn: "deleted_at",
+    retentionClass: "operational_queue",
+    retentionMinDays: SOFT_DELETED_RETENTION_DAYS,
+    retentionMaxDays: 3650,
+    defaultRetentionDays: SOFT_DELETED_RETENTION_DAYS,
+    partition: {
+      eligible: false,
+      rationale:
+        "Rows an administrator authors; the bounded purge on the (tenant_id, deleted_at) index is enough."
+    },
+    archive: {
+      archivable: false,
+      rationale:
+        "A removed row is kept for the restore window only; nothing obliges a copy of it afterwards."
+    },
+    deletion: {
+      mode: "hard_delete",
+      rationale:
+        "Owner decision of 31 December 2026 (Issue #1397): soft-deleted content and configuration is purged after 180 days, after which it cannot be restored."
+    },
+    legalHold: { applicable: true, precedence: "overrides_retention" },
+    requiredIndexes: [
+      { columns: ["tenant_id", "deleted_at"], purpose: input.indexName }
+    ],
+    batchLimit: 1000,
+    backupRestoreNotes:
+      "A purged row comes back only from a database backup taken before the purge.",
+    executionMode: "generic",
+    purgeableRows
+  };
+}
+
+/**
+ * A history that age never removes (owner decision of 1 January 2027, an
+ * exception to the periods approved on 31 December 2026). The day counts only
+ * satisfy the descriptor shape: `rows: "none"` selects no row, whatever they say.
+ */
+export function keptForeverLifecycle(input: {
+  key: string;
+  tableName: string;
+  ownerModuleKey: string;
+  cursorColumn: string;
+  approvedPeriodDays: number;
+  indexColumns: readonly string[];
+  indexName: string;
+  what: string;
+}): HighVolumeTableDescriptor {
+  const reason = `Owner decision of 1 January 2027 (Issue #1397): ${input.what} is append-only history and is kept forever, as an exception to the period of ${input.approvedPeriodDays} days.`;
+
+  return {
+    key: input.key,
+    tableName: input.tableName,
+    ownerModuleKey: input.ownerModuleKey,
+    scope: "tenant",
+    cursorColumn: input.cursorColumn,
+    retentionClass: "audit_security",
+    retentionMinDays: input.approvedPeriodDays,
+    retentionMaxDays: input.approvedPeriodDays,
+    defaultRetentionDays: input.approvedPeriodDays,
+    partition: {
+      eligible: false,
+      rationale:
+        "One row per administrative act, not per request; no range needs to be dropped."
+    },
+    archive: {
+      archivable: false,
+      rationale: "The rows stay in the table, so there is nothing to archive."
+    },
+    deletion: { mode: "hard_delete", rationale: reason },
+    legalHold: { applicable: true, precedence: "overrides_retention" },
+    requiredIndexes: [
+      { columns: input.indexColumns, purpose: input.indexName }
+    ],
+    batchLimit: 1000,
+    backupRestoreNotes: "Included in ordinary database backups.",
+    executionMode: "generic",
+    purgeableRows: { rows: "none", reason }
+  };
+}

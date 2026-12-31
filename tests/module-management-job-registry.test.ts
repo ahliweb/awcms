@@ -73,6 +73,10 @@ describe("fetchModuleJobs", () => {
       expect.objectContaining({
         moduleKey: "module_management",
         command: "bun run config:validate"
+      }),
+      expect.objectContaining({
+        moduleKey: "module_management",
+        command: "bun run modules:health-checks:purge"
       })
     ]);
   });
@@ -132,6 +136,7 @@ describe("fetchModuleJobs", () => {
         "bun run idn-regions:rollback",
         "bun run inventory:balances:reconcile",
         "bun run logs:audit:purge",
+        "bun run modules:health-checks:purge",
         "bun run news-media:reconcile",
         "bun run omes:repository-progress:poll",
         "bun run omnichannel-inbox:sla",

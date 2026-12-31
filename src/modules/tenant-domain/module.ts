@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { softDeletedRowLifecycle } from "../_shared/soft-delete-retention";
 import { PLATFORM_SECTION_TENANT } from "../_shared/platform-sidebar-sections";
 
 /**
@@ -153,7 +154,7 @@ export const tenantDomainModule = defineModule({
       action: "set_primary",
       description: "Set a tenant domain as the active primary domain"
     }
-  ]
+  ],
   // NO `settings` BLOCK, and its absence is the decision — finding D7.
   //
   // This declared `defaults: { defaultVerificationMethod: "manual" }`, and
@@ -172,4 +173,18 @@ export const tenantDomainModule = defineModule({
   // security control's job by accident. The block stays deleted on the original
   // ground: a value in the descriptor that nothing reads is a claim about
   // behaviour, and this module makes none.
+  dataLifecycle: [
+    softDeletedRowLifecycle({
+      key: "tenant_domain.domains",
+      tableName: "awcms_tenant_domains",
+      ownerModuleKey: "tenant_domain",
+      indexName: "awcms_tenant_domains_deleted_idx (sql/046).",
+      keptWhile: [
+        {
+          noRowIn: "awcms_engagement_source_domains",
+          match: { tenant_domain_id: "id" }
+        }
+      ]
+    })
+  ]
 });

@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { softDeletedRowLifecycle } from "../_shared/soft-delete-retention";
 import {
   SEO_CONFIG_ACTIVITY_CODE,
   SEO_MODULE_KEY,
@@ -256,6 +257,13 @@ export const seoDistributionModule = defineModule({
     }
   ],
   dataLifecycle: [
+    softDeletedRowLifecycle({
+      key: "seo_distribution.redirects",
+      tableName: "awcms_seo_redirects",
+      ownerModuleKey: "seo_distribution",
+      indexName: "awcms_seo_redirects_deleted_idx (sql/060).",
+      stateColumns: ["state", "effective_until"]
+    }),
     {
       key: SEO_NOT_FOUND_LIFECYCLE_KEY,
       tableName: "awcms_seo_not_found_observations",

@@ -152,7 +152,10 @@ describe("the dry run counts what the delete would remove", () => {
 });
 
 describe("the descriptors and the ledger agree", () => {
-  const descriptors = emailModule.dataLifecycle ?? [];
+  // `email.templates` (Issue #1397) is generic and not part of the queue job.
+  const descriptors = (emailModule.dataLifecycle ?? []).filter(
+    (descriptor) => descriptor.tableName !== "awcms_email_templates"
+  );
 
   test("both tables carry a descriptor and both are delegated", () => {
     expect(descriptors.map((d) => d.tableName).sort()).toEqual([

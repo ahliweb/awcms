@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { keptForeverLifecycle } from "../_shared/soft-delete-retention";
 import {
   SAMPLE_RECORDED_EVENT_TYPE,
   SAMPLE_RECORDED_EVENT_VERSION
@@ -336,6 +337,16 @@ export const domainEventRuntimeModule = defineModule({
     }
   ],
   dataLifecycle: [
+    keptForeverLifecycle({
+      key: "domain_event_runtime.event_replays",
+      tableName: "awcms_domain_event_replays",
+      ownerModuleKey: "domain_event_runtime",
+      cursorColumn: "created_at",
+      approvedPeriodDays: 180,
+      indexColumns: ["tenant_id", "created_at"],
+      indexName: "awcms_domain_event_replays_tenant_created_idx (sql/1450).",
+      what: "the history of event replays"
+    }),
     {
       key: DOMAIN_EVENT_DELIVERIES_LIFECYCLE_KEY,
       tableName: "awcms_domain_event_deliveries",

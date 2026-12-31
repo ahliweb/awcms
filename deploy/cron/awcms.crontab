@@ -284,6 +284,9 @@ AWCMS_LOG=/var/log/awcms
 
 # data_lifecycle — descriptor: "Daily".
 20 4 * * * $AWCMS_RUN data-lifecycle:archive-purge >> $AWCMS_LOG/data-lifecycle-archive-purge.log 2>&1
+# Module health check results older than 90 days (Issue #1397). The first run
+# deletes the whole backlog: run it with --dry-run first, then enable.
+# 41 3 * * * $AWCMS_RUN modules:health-checks:purge >> $AWCMS_LOG/module-health-checks-purge.log 2>&1
 
 # data_lifecycle — tells people by e-mail that their inactive account will be
 # erased (ADR-0184, Issue #2405). A person approves each erasure 72 hours later

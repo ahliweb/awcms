@@ -1,4 +1,8 @@
 import { defineModule } from "../_shared/module-contract";
+import {
+  keptForeverLifecycle,
+  softDeletedRowLifecycle
+} from "../_shared/soft-delete-retention";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { turnstileChallengeProvider } from "./infrastructure/turnstile-challenge-provider";
 import { PLATFORM_SECTION_ACCESS } from "../_shared/platform-sidebar-sections";
@@ -1626,6 +1630,27 @@ export const identityAccessModule = defineModule({
     ]
   },
   dataLifecycle: [
+    softDeletedRowLifecycle({
+      key: "identity_access.auth_providers",
+      tableName: "awcms_auth_providers",
+      ownerModuleKey: "identity_access",
+      indexName: "awcms_auth_providers_tenant_deleted_idx (sql/1450).",
+      keptWhile: [
+        { noRowIn: "awcms_external_identities", match: { provider_id: "id" } },
+        { noRowIn: "awcms_oidc_auth_requests", match: { provider_id: "id" } }
+      ]
+    }),
+    keptForeverLifecycle({
+      key: "identity_access.business_scope_assignment_events",
+      tableName: "awcms_business_scope_assignment_events",
+      ownerModuleKey: "identity_access",
+      cursorColumn: "occurred_at",
+      approvedPeriodDays: 730,
+      indexColumns: ["tenant_id", "assignment_id", "occurred_at"],
+      indexName:
+        "awcms_business_scope_assignment_events_assignment_idx (sql/027).",
+      what: "the history of business scope assignments"
+    }),
     /**
      * `awcms_public_form_challenge_burns` (sql/470) — Issue #1524, the shared
      * single-use ledger of the public-form challenge seam. GLOBAL (no tenant,
