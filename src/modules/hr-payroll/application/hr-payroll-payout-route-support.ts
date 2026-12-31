@@ -51,6 +51,52 @@ export function payoutAccountRefusal(refusal: PayoutAccountRefusal): Response {
         "APPROVE_OWN_PROPOSAL_FORBIDDEN",
         "The person who added an account cannot approve it."
       );
+    case "revealed_by_approver":
+      return fail(
+        403,
+        "PAYOUT_ACCOUNT_REVEALED_BY_APPROVER",
+        "You have revealed this account number, under this login or another one of yours, so another person has to approve it.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
+    case "not_independent":
+      // Does not say whether the proposer or the approver has the account.
+      return fail(
+        403,
+        "PAYOUT_ACCOUNT_NOT_INDEPENDENT",
+        "This proposal needs other people. Ask another approver; if it is refused again, withdraw it and have another person add it.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
+    case "number_mismatch":
+      return fail(
+        409,
+        "PAYOUT_ACCOUNT_NUMBER_MISMATCH",
+        "The account number typed does not match this proposal. Check it against the source document.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
+    case "unreadable":
+      return fail(
+        500,
+        "DECRYPTION_FAILED",
+        "The account number could not be read.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
+    case "shared_account":
+      return fail(
+        409,
+        "PAYOUT_ACCOUNT_SHARED_UNCONFIRMED",
+        "Another employee has or had this account. Check that this is intended, then approve again with acknowledgeSharedAccount set to true.",
+        {},
+        undefined,
+        { "cache-control": "no-store" }
+      );
     case "invalid_state":
       return fail(
         409,

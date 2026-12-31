@@ -505,6 +505,10 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # Antrean/arsip). Visits EVERY tenant, whatever its status: an inactive or
 # suspended tenant's expired rows are purged like any other's. A legal hold on
 # the tenant or on a sync_storage descriptor skips that table for the tenant.
+# The push batches are not part of this job (data-lifecycle:archive-purge
+# deletes them after 90 days): to keep what a node sent, hold
+# sync_storage.sync_push_batches together with sync_storage.sync_inbox and
+# sync_storage.sync_conflicts.
 #   FIRST RUN: Both clocks describe facts already in the past (received_at,
 #   resolved_at), so every inbox row received more than 90 days ago and every
 #   conflict resolved more than 90 days ago is due on the first pass and is

@@ -441,10 +441,11 @@ describe("retention", () => {
     }
   });
 
-  test("the period of a retired payout account is named as not decided", () => {
-    expect(
-      descriptor("hr_payroll.payout_accounts").deletion.rationale
-    ).toContain("NOT DECIDED");
+  test("the period of a retired payout account is named as decided and not built", () => {
+    const { rationale } = descriptor("hr_payroll.payout_accounts").deletion;
+
+    expect(rationale).toContain("NOT BUILT");
+    expect(rationale).toContain("180 days");
   });
 
   test("the live configuration says that age never purges it", () => {

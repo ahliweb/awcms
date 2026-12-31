@@ -19,10 +19,16 @@ import {
   toPayoutAccountAcknowledgement,
   toPayoutAccountReceipt
 } from "../src/modules/hr-payroll/application/hr-payroll-payout-receipt";
-import { requirePayoutRings } from "../src/modules/hr-payroll/application/hr-payroll-payout-route-support";
 import {
+  payoutAccountRefusal,
+  requirePayoutRings
+} from "../src/modules/hr-payroll/application/hr-payroll-payout-route-support";
+import {
+  PAYOUT_APPROVAL_MISMATCH_LIMIT,
+  PAYOUT_APPROVAL_MISMATCH_WINDOW_SECONDS,
   PAYOUT_REVEAL_LIMIT,
-  PAYOUT_REVEAL_WINDOW_SECONDS
+  PAYOUT_REVEAL_WINDOW_SECONDS,
+  refuseApprovalOverLimit
 } from "../src/modules/hr-payroll/application/hr-payroll-payout-reveal-limit";
 import {
   addPayoutAccount,
@@ -33,6 +39,8 @@ import { redactSensitiveAttributes } from "../src/modules/_shared/redaction";
 import {
   accountHashCandidates,
   maskAccountNumber,
+  matchesStoredAccount,
+  payoutApprovalFingerprint,
   payoutAccountFingerprint,
   planAccountRekey,
   protectAccountNumber,
@@ -40,6 +48,7 @@ import {
 } from "../src/modules/hr-payroll/domain/hr-payroll-payout-account";
 import {
   validatePayoutAccount,
+  validatePayoutApproval,
   validateReason,
   validateRekey
 } from "../src/modules/hr-payroll/domain/hr-payroll-validation";
@@ -51,6 +60,7 @@ const OTHER_ROW = "a9590000-0000-4000-8000-000000000002";
 const EMPLOYMENT = "a9590000-0000-4000-8000-0000000000e1";
 /** Sixteen digits that belong to nobody. */
 const NUMBER = Array.from({ length: 16 }, (_, i) => (i * 7) % 10).join("");
+const WRONG_TAIL = `${NUMBER.slice(0, -1)}${(Number(NUMBER.at(-1)) + 1) % 10}`;
 
 /** Different bytes, because the ring refuses a key that repeats one. */
 const material = (seed: number, length: number) =>
@@ -371,11 +381,18 @@ describe("the store decides before the trigger does", () => {
     same?: object[];
     openProposal?: string;
     account?: object;
+    shared?: boolean;
+    warned?: boolean;
+    revealedRow?: boolean;
+    revealedNumber?: boolean;
+    deciders?: { proposer?: boolean; approver?: boolean };
   }) {
     const seen = {
       retired: [] as unknown[],
       inserted: 0,
       approved: 0,
+      statements: [] as string[],
+      revealHashes: [] as string[],
       audits: [] as {
         action: string;
         resource_id: string;
@@ -389,6 +406,25 @@ describe("the store decides before the trigger does", () => {
         seen.audits.push(...(values[0] as typeof seen.audits));
         return [];
       }
+      seen.statements.push(text);
+      if (text.includes("AS revealed_this_row")) {
+        return [{ revealed_this_row: answers.revealedRow ?? false }];
+      }
+      if (text.includes("AS revealed_this_number")) {
+        seen.revealHashes = values.find(Array.isArray) as string[];
+        return [{ revealed_this_number: answers.revealedNumber ?? false }];
+      }
+      if (text.includes("AS proposer_has_it")) {
+        return [
+          {
+            proposer_has_it: answers.deciders?.proposer ?? false,
+            approver_has_it: answers.deciders?.approver ?? false
+          }
+        ];
+      }
+      if (text.includes("AS warned")) {
+        return [{ warned: answers.warned ?? false }];
+      }
       if (text.includes("INSERT INTO awcms_hr_payout_accounts")) {
         seen.inserted += 1;
         return [];
@@ -401,6 +437,9 @@ describe("the store decides before the trigger does", () => {
         if (values.at(-1) !== "proposed" || !answers.openProposal) return [];
         seen.retired.push(answers.openProposal);
         return [{ id: answers.openProposal }];
+      }
+      if (text.includes("AS shared")) {
+        return [{ shared: answers.shared ?? false }];
       }
       if (text.includes("FROM awcms_hr_employments")) {
         return [{ deleted: false, own: false }];
@@ -490,19 +529,335 @@ describe("the store decides before the trigger does", () => {
     expect([seen.retired, seen.inserted]).toEqual([[], 0]);
   });
 
+  const eligible = () => ({
+    ...stored(OLD, PROPOSAL),
+    status: "proposed",
+    proposed_it: false,
+    proposer_is_paid: false,
+    proposed_by: OTHER_ROW
+  });
+  const approve = (tx: Bun.SQL, accountNumber = NUMBER, acknowledge = false) =>
+    approvePayoutAccount(
+      tx,
+      TENANT,
+      ACTOR,
+      PROPOSAL,
+      "verified",
+      { accountNumber, acknowledgeSharedAccount: acknowledge },
+      OLD
+    );
+  const WRONG = `${NUMBER.slice(0, -5)}00000`;
+
   test("a proposal of the person it pays is not approved by anybody", async () => {
-    const account = { status: "proposed", proposed_it: false };
-    const refused = fakeTx({ account: { ...account, proposer_is_paid: true } });
-    const allowed = fakeTx({
-      account: { ...account, proposer_is_paid: false }
+    const refused = fakeTx({
+      account: { ...eligible(), proposer_is_paid: true }
     });
-    const approve = (tx: Bun.SQL) =>
-      approvePayoutAccount(tx, TENANT, ACTOR, PROPOSAL, "verified");
+    const allowed = fakeTx({ account: eligible() });
 
     expect(await approve(refused.tx)).toEqual({ outcome: "own_account" });
     expect([refused.seen.approved, refused.seen.audits]).toEqual([0, []]);
     expect((await approve(allowed.tx)).outcome).toBe("ok");
     expect(allowed.seen.approved).toBe(1);
+  });
+
+  test("the number typed again has to be the stored one, and the trail never has it", async () => {
+    const wrong = fakeTx({ account: eligible(), shared: true });
+
+    expect(await approve(wrong.tx, WRONG, true)).toEqual({
+      outcome: "number_mismatch"
+    });
+    expect(wrong.seen.approved).toBe(0);
+    expect(
+      wrong.seen.audits.map((entry) => [
+        entry.action,
+        entry.resource_id,
+        entry.attributes
+      ])
+    ).toEqual([
+      [
+        "hr_payroll.payout_account.approve_mismatch",
+        PROPOSAL,
+        { employmentId: EMPLOYMENT }
+      ]
+    ]);
+    const trail = JSON.stringify(wrong.seen.audits);
+    for (const text of [WRONG, NUMBER, NUMBER.slice(-4)]) {
+      expect(trail).not.toContain(text);
+    }
+  });
+
+  test("a number that cannot be compared is refused, not counted as a guess", async () => {
+    const gone = fakeTx({
+      account: { ...eligible(), hash_key_id: "gone" }
+    });
+
+    expect(await approve(gone.tx)).toEqual({ outcome: "unreadable" });
+    expect(gone.seen.approved).toBe(0);
+    expect(gone.seen.audits.map((entry) => entry.action)).toEqual([
+      "hr_payroll.payout_account.approve_failed"
+    ]);
+  });
+
+  test("an account another employee has needs the approver to say they saw that", async () => {
+    const warned = fakeTx({ account: eligible(), shared: true });
+
+    expect(await approve(warned.tx)).toEqual({ outcome: "shared_account" });
+    expect(warned.seen.approved).toBe(0);
+    expect(
+      warned.seen.audits.map((entry) => [
+        entry.action,
+        entry.resource_id,
+        entry.attributes
+      ])
+    ).toEqual([
+      [
+        "hr_payroll.payout_account.approve_shared_unconfirmed",
+        PROPOSAL,
+        { employmentId: EMPLOYMENT }
+      ]
+    ]);
+
+    const confirmed = fakeTx({ account: eligible(), shared: true });
+
+    expect((await approve(confirmed.tx, NUMBER, true)).outcome).toBe("ok");
+    expect(confirmed.seen.audits.at(-1)!.attributes).toMatchObject({
+      onAnotherEmployee: true,
+      sharedWarningGiven: false
+    });
+  });
+
+  test("the approved row says whether the approver had been warned", async () => {
+    const { tx, seen } = fakeTx({
+      account: eligible(),
+      shared: true,
+      warned: true
+    });
+
+    expect((await approve(tx, NUMBER, true)).outcome).toBe("ok");
+    expect(seen.audits.at(-1)!.attributes).toMatchObject({
+      sharedWarningGiven: true
+    });
+  });
+
+  test("who revealed this proposal is refused before the number is compared", async () => {
+    const { tx, seen } = fakeTx({ account: eligible(), revealedRow: true });
+
+    // A wrong number gets the same answer, so it is not a guess.
+    for (const number of [NUMBER, WRONG]) {
+      expect(await approve(tx, number, true)).toEqual({
+        outcome: "revealed_by_approver"
+      });
+    }
+    expect(seen.approved).toBe(0);
+    expect(
+      seen.audits.map((entry) => [entry.action, entry.attributes])
+    ).toEqual(
+      Array.from({ length: 2 }, () => [
+        "hr_payroll.payout_account.approve_after_reveal",
+        { employmentId: EMPLOYMENT }
+      ])
+    );
+  });
+
+  test("a reveal of the number on another row and a decider paid to it are asked only after the match", async () => {
+    for (const [answers, outcome] of [
+      [{ revealedNumber: true }, "revealed_by_approver"],
+      [{ deciders: { proposer: true } }, "not_independent"],
+      [{ deciders: { approver: true } }, "not_independent"]
+    ] as const) {
+      const wrong = fakeTx({ account: eligible(), ...answers });
+
+      expect(await approve(wrong.tx, WRONG, true)).toEqual({
+        outcome: "number_mismatch"
+      });
+      expect(wrong.seen.statements.join(" ")).not.toContain(
+        "account_hash = ANY"
+      );
+
+      const right = fakeTx({ account: eligible(), shared: true, ...answers });
+
+      // The acknowledgement of a shared account does not lift it.
+      expect(await approve(right.tx, NUMBER, true)).toEqual({ outcome });
+      expect(right.seen.approved).toBe(0);
+      expect(right.seen.audits).toHaveLength(1);
+      const trail = JSON.stringify(right.seen.audits);
+      for (const text of [NUMBER, NUMBER.slice(-4)]) {
+        expect(trail).not.toContain(text);
+      }
+    }
+  });
+
+  test("the refusal for a decider paid to the account records which, and answers neither", async () => {
+    const { tx, seen } = fakeTx({
+      account: eligible(),
+      deciders: { proposer: true }
+    });
+
+    expect(await approve(tx)).toEqual({ outcome: "not_independent" });
+    expect(seen.audits[0]).toMatchObject({
+      action: "hr_payroll.payout_account.approve_not_independent",
+      attributes: {
+        employmentId: EMPLOYMENT,
+        proposerHasIt: true,
+        approverHasIt: false
+      }
+    });
+
+    const answer = payoutAccountRefusal({ outcome: "not_independent" });
+
+    expect(answer.status).toBe(403);
+    expect((await answer.json()).error.code).toBe(
+      "PAYOUT_ACCOUNT_NOT_INDEPENDENT"
+    );
+  });
+
+  test("accounts once in force count, and a reveal counts for either scheme", async () => {
+    const { tx, seen } = fakeTx({ account: eligible() });
+
+    expect((await approve(tx)).outcome).toBe("ok");
+
+    for (const marker of ["AS proposer_has_it", "AS shared"]) {
+      expect(seen.statements.find((text) => text.includes(marker))).toContain(
+        "(a.status <> 'retired' OR a.approved_at IS NOT NULL)"
+      );
+    }
+    for (const scheme of ["bank", "wallet"] as const) {
+      expect(seen.revealHashes).toContain(
+        accountHashCandidates(NUMBER, { tenantId: TENANT, scheme }, OLD)[0]!
+      );
+    }
+  });
+
+  test("an approval locks out reveals before it reads anything", async () => {
+    const { tx, seen } = fakeTx({ account: eligible() });
+
+    await approve(tx);
+
+    const lock = seen.statements.findIndex((text) =>
+      text.includes("pg_advisory_xact_lock(")
+    );
+    const read = seen.statements.findIndex((text) => text.includes("FROM "));
+
+    expect(lock).toBeGreaterThan(-1);
+    expect(lock).toBeLessThan(read);
+
+    const reveal = readFileSync(
+      `${REPO_ROOT}/src/pages/api/v1/hr-payroll/payout-accounts/[id]/reveal.ts`,
+      "utf8"
+    );
+
+    expect(reveal.indexOf("await lockRevealAgainstApprovals(")).toBeGreaterThan(
+      -1
+    );
+    expect(reveal.indexOf("await lockRevealAgainstApprovals(")).toBeLessThan(
+      reveal.indexOf("await getSealedPayoutAccount(")
+    );
+  });
+});
+
+describe("guessing the number at the approval", () => {
+  test("the stored hash is compared under the key it was made with", () => {
+    const row = stored();
+
+    expect(matchesStoredAccount(row, NUMBER, TENANT, NEW)).toBe(true);
+    expect(matchesStoredAccount(row, `${NUMBER}1`, TENANT, NEW)).toBe(false);
+    expect(matchesStoredAccount(row, NUMBER, OTHER_TENANT, NEW)).toBe(false);
+    expect(
+      matchesStoredAccount({ ...row, hash_key_id: "gone" }, NUMBER, TENANT, NEW)
+    ).toBeNull();
+  });
+
+  test("the limit counts wrong numbers only and audits the first refusal", async () => {
+    expect([
+      PAYOUT_APPROVAL_MISMATCH_LIMIT,
+      PAYOUT_APPROVAL_MISMATCH_WINDOW_SECONDS
+    ]).toEqual([5, 3600]);
+
+    const run = async (used: number, refused: number) => {
+      const audits: { action: string }[] = [];
+      const statements: unknown[][] = [];
+      const tx = (async (parts: TemplateStringsArray, ...values: unknown[]) => {
+        const text = parts.join("?");
+
+        if (text.includes("INSERT INTO awcms_audit_events")) {
+          audits.push(...(values[0] as typeof audits));
+          return [];
+        }
+        statements.push(values);
+        return text.includes("count(*)")
+          ? [{ used, refused, retry_after: 1200 }]
+          : [];
+      }) as unknown as Bun.SQL;
+
+      return {
+        retryAfter: await refuseApprovalOverLimit(tx, TENANT, {
+          actorTenantUserId: ROW
+        }),
+        audits: audits.map((entry) => entry.action),
+        counted: JSON.stringify(statements.at(-1))
+      };
+    };
+
+    expect((await run(4, 0)).retryAfter).toBeNull();
+    const first = await run(5, 0);
+    expect([first.retryAfter, first.audits]).toEqual([
+      1200,
+      ["hr_payroll.payout_account.approve_refused"]
+    ]);
+    expect((await run(9, 1)).audits).toEqual([]);
+    expect(first.counted).toContain("approve_mismatch");
+    expect(first.counted).not.toContain("payout_account.approved");
+  });
+
+  test("the approve route limits guesses and never hands the replay check a number", () => {
+    const route = readFileSync(
+      `${REPO_ROOT}/src/pages/api/v1/hr-payroll/payout-accounts/[id]/approve.ts`,
+      "utf8"
+    );
+
+    for (const call of [
+      "requirePayoutRings()",
+      "refuseApprovalOverLimit(",
+      "payoutApprovalFingerprint(",
+      'rateLimit: { class: "sensitive_write" }'
+    ]) {
+      expect(route).toContain(call);
+    }
+    const fingerprint = payoutApprovalFingerprint(NUMBER, TENANT, OLD);
+
+    expect(fingerprint).not.toContain(NUMBER);
+    expect(fingerprint).not.toBe(
+      payoutApprovalFingerprint(WRONG_TAIL, TENANT, OLD)
+    );
+  });
+
+  test("the body of an approval is the number and the acknowledgement, nothing else", () => {
+    const grouped = `${NUMBER.slice(0, 4)} ${NUMBER.slice(4, 8)}-${NUMBER.slice(8)}`;
+
+    expect(validatePayoutApproval({ accountNumber: grouped })).toEqual({
+      valid: true,
+      value: { accountNumber: NUMBER, acknowledgeSharedAccount: false }
+    });
+    expect(
+      validatePayoutApproval({
+        accountNumber: NUMBER,
+        acknowledgeSharedAccount: true
+      }).valid
+    ).toBe(true);
+
+    for (const bad of [
+      null,
+      {},
+      { accountNumber: Number(NUMBER) },
+      { accountNumber: "123" },
+      { accountNumber: NUMBER, acknowledgeSharedAccount: "yes" },
+      { accountNumber: NUMBER, status: "approved" }
+    ]) {
+      const result = validatePayoutApproval(bad);
+
+      expect(result.valid).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(NUMBER);
+    }
   });
 });
 
@@ -876,8 +1231,11 @@ describe("the deployment", () => {
       "docs/awcms/hr-payroll.md",
       "docs/awcms/hr-payroll.id.md"
     ]) {
-      expect(readFileSync(`${REPO_ROOT}/${file}`, "utf8")).toContain(
-        `PAYOUT_REVEAL_LIMIT = ${PAYOUT_REVEAL_LIMIT}`
+      const text = readFileSync(`${REPO_ROOT}/${file}`, "utf8");
+
+      expect(text).toContain(`PAYOUT_REVEAL_LIMIT = ${PAYOUT_REVEAL_LIMIT}`);
+      expect(text).toContain(
+        `PAYOUT_APPROVAL_MISMATCH_LIMIT = ${PAYOUT_APPROVAL_MISMATCH_LIMIT}`
       );
     }
   });
@@ -887,6 +1245,10 @@ describe("the deployment", () => {
       employmentId: EMPLOYMENT,
       alreadyOnEmployment: false,
       onAnotherEmployment: true,
+      onAnotherEmployee: true,
+      sharedWarningGiven: true,
+      proposerHasIt: true,
+      approverHasIt: true,
       replacedAccountId: ROW,
       reasonCode: "replaced",
       wasInForce: true,

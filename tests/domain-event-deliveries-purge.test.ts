@@ -129,12 +129,15 @@ describe("the descriptor, the ledger, and the scope statement", () => {
   test("the deliveries table is described, and it is delegated", () => {
     // `awcms_idempotency_keys` is the module's second descriptor (Issue #1034,
     // generic engine) and `awcms_domain_events` the third (Issue #1694,
-    // `tests/domain-event-events-purge.test.ts`); this file is about the
+    // `tests/domain-event-events-purge.test.ts`); the last two are Issue #1397
+    // (`tests/operational-history-retention.test.ts`). This file is about the
     // delegated deliveries one.
     expect(descriptors.map((d) => d.tableName)).toEqual([
       "awcms_domain_event_deliveries",
       "awcms_idempotency_keys",
-      "awcms_domain_events"
+      "awcms_domain_events",
+      "awcms_domain_event_consumer_effects",
+      "awcms_domain_event_activity_daily"
     ]);
     expect(descriptors[0]!.executionMode).toBe("delegated");
     expect(descriptors[0]!.cursorColumn).toBe("updated_at");

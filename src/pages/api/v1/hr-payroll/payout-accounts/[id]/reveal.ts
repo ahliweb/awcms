@@ -1,6 +1,7 @@
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
+  lockRevealAgainstApprovals,
   PAYOUT_REVEALED,
   PAYOUT_REVEAL_FAILED,
   refuseRevealOverLimit
@@ -39,6 +40,9 @@ const NO_STORE = { "cache-control": "no-store" };
  * its hash or its mask. It is in the same transaction: if it cannot be written,
  * nothing is answered. A stored value that cannot be opened is a uniform 500, and
  * an audit row with the reason.
+ *
+ * Whoever reveals a number may not approve it, so a reveal and an approval of one
+ * tenant do not run at once.
  *
  * No `Idempotency-Key`: a stored answer would be a second copy of the number.
  */
@@ -95,6 +99,8 @@ export const POST = defineTenantRoute<{ id: string; reasonCode: string }>({
         { ...NO_STORE, "retry-after": String(retryAfter) }
       );
     }
+
+    await lockRevealAgainstApprovals(tx, tenantId);
 
     const account = await getSealedPayoutAccount(tx, tenantId, prepared.id);
 

@@ -200,6 +200,52 @@ export const themingModule = defineModule({
         "Create a short-lived, non-indexable preview session for the draft theme config (audited)"
     }
   ],
+  dataLifecycle: [
+    {
+      key: "theming.preview_sessions",
+      tableName: "awcms_theming_preview_sessions",
+      ownerModuleKey: "theming",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 7,
+      retentionMaxDays: 90,
+      defaultRetentionDays: 7,
+      partition: {
+        eligible: false,
+        rationale:
+          "One short-lived row per preview an editor opens. Low volume; the bounded purge on the (tenant, cursor) index is enough."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A preview token is a credential for an unpublished theme; it is not kept."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): a preview session is deleted 7 days after it expires."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_theming_preview_sessions_tenant_expires_idx (sql/033)."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Nothing to restore: an expired preview token is unusable.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at"],
+        reason:
+          "The period counts from the expiry, so a live session never goes."
+      }
+    }
+  ],
   // Issue #1397: legacy tables whose row count does not follow time or traffic.
   exemptions: {
     boundedByDesign: [
