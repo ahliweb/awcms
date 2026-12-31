@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 506   |
+| Migrations                          | 507   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
@@ -570,8 +570,9 @@
 | 502 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
 | 503 | `sql/1360_awcms_inbox_source_projection_grants.sql`                       |
 | 504 | `sql/1370_awcms_executed_erasures_credential_changes.sql`                 |
-| 505 | `sql/1372_awcms_identities_link_remaining_principals.sql`                 |
-| 506 | `sql/1420_awcms_principals_mfa_reenrollment.sql`                          |
+| 505 | `sql/1371_awcms_inbox_source_module.sql`                                  |
+| 506 | `sql/1372_awcms_identities_link_remaining_principals.sql`                 |
+| 507 | `sql/1420_awcms_principals_mfa_reenrollment.sql`                          |
 
 ### Tables & Row-Level Security
 

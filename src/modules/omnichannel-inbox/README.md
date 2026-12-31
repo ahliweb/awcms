@@ -283,7 +283,7 @@ A module of the app declares a source in its own `module.ts` (`inboxConversation
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-The payloads are closed: the outbox refuses any other field. An instant is written as `Date.toISOString()` writes it. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; `sql/1360` grants the projector `contact_ref` and the response stamps, which its guard trigger moves only with a real reply event.
+The payloads are closed: the outbox refuses any other field. An instant is written as `Date.toISOString()` writes it. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; `sql/1360` grants the projector `contact_ref` and the response stamps, which its guard trigger moves only with a real reply event. `sql/1371` keeps the declaring module in `source_module`: the customer-state sweep of the SLA job applies only events of that module.
 
 - **Channel account.** An interaction may name one only of a provider listed in the source's `channelProviders`; otherwise it is not projected. Without one the conversation is tenant-wide.
 - **Reply.** It moves the response stamps and ends a wait that began at or before it. It writes no history entry.

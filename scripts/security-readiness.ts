@@ -3377,7 +3377,7 @@ export const WORKER_COLUMN_GRANTS: Record<
   // adds `contact_ref` and the response stamps; the worker guard trigger moves
   // the stamps only to what a stored reply event says. The worker may also
   // append events, so for a neutral source this is not proof of a real reply
-  // (residual risk, inbox README).
+  // (residual risk, inbox README). sql/1371 adds `source_module`, on INSERT only.
   awcms_inbox_conversations: {
     SELECT: [
       "id",
@@ -3415,7 +3415,8 @@ export const WORKER_COLUMN_GRANTS: Record<
       "business_scope_id",
       "first_inbound_at",
       "last_inbound_at",
-      "contact_ref"
+      "contact_ref",
+      "source_module"
     ],
     UPDATE: [
       "business_scope_type",
