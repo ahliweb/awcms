@@ -1,12 +1,12 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "23bf779034e6492a6210cb189d2c3d72e606c33e4b1df748428cbad4087c057f",
-  "contentSha256": "c22e576c8ad134ad30fd4761d6f1891ec332572221416d38438a9f685ab31323",
+  "contractSha256": "a255d560943245fea4b45cf2eabd50917ce657a2dd9c8bbda8699c89d4667aa8",
+  "contentSha256": "b82526e4fba44e2868291ad92920f6258db0e33e29cb815674d100fecb158ce6",
   "summary": {
-    "operations": 848,
-    "fixtures": 2208,
-    "declared": 142,
+    "operations": 849,
+    "fixtures": 2209,
+    "declared": 143,
     "generated": 2066,
     "skipped": 9
   },
@@ -13482,6 +13482,37 @@
         }
       },
       "operationId": "revokeChannelConnection"
+    },
+    "GET /api/v1/channel-accounts/provider-apps": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "provider": "instagram",
+                  "appId": "123456789012345",
+                  "createdAt": "2027-01-01T00:00:00.000Z",
+                  "createdByTenantUserId": "5b0b7a9e-2f7a-4d3e-9a55-6a2b1f0c9d11",
+                  "updatedAt": "2027-01-01T00:00:00.000Z",
+                  "updatedByTenantUserId": "5b0b7a9e-2f7a-4d3e-9a55-6a2b1f0c9d11"
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "listChannelProviderApps"
     },
     "PUT /api/v1/channel-accounts/provider-apps/{provider}": {
       "responses": {
