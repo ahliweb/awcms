@@ -18,7 +18,8 @@ import { requireStepUp } from "../../../../../../modules/identity-access/applica
  * `POST /api/v1/hr-payroll/runs/{id}/finalize` — finalize an approved run, or an approved
  * reversal, which also turns the run it undoes into `reversed`. Names the
  * `calculationRevision` the caller read (409 when it is another one). Refused with 403 for a person the run pays
- * and, when the run is `strict`, for whoever prepared it. High-risk: an enrolled factor, a
+ * and, when the run is `strict`, for whoever prepared it. 409 when a payout account of an
+ * employee the run pays changed after the approval. High-risk: an enrolled factor, a
  * recent step-up and an `Idempotency-Key`. Audited; the end of the original run has its own
  * `critical` row.
  */

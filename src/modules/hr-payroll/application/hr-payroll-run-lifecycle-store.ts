@@ -8,8 +8,8 @@
  * functions of the database first, only to answer with the right status; if the two ever
  * differ, the trigger refuses and the request fails with a 500 and no change. It waits for
  * the row and the tenant lock in the order of the triggers (the run, then the run it
- * undoes, then the tenant), and asks in a second statement, which sees what the previous
- * writer committed.
+ * undoes, then for a step the employments of the run, then the tenant), and asks in a
+ * second statement, which sees what the previous writer committed.
  *
  * No amount leaves the database: the figures are compared inside it, and the lines of a
  * reversal are written from the original by the database itself. An audit row names
@@ -100,6 +100,7 @@ export type RunRefusalReason =
   | "finalizer_pays"
   | "stale_revision"
   | "changed_after_calculation"
+  | "payout_account_changed"
   | "deduction_type_withdrawn"
   | "recovery_problem"
   | "reversal_open"
@@ -382,6 +383,7 @@ type Facts = {
   approved: boolean;
   finalized: boolean;
   changed: boolean;
+  payout_changed: boolean;
   withdrawn_type: boolean;
   recovery_problem: boolean;
   reversal_open: boolean;
@@ -418,6 +420,7 @@ async function readFacts(
              (r.line_count, r.employee_count, r.gross_total, r.deduction_total,
               r.withholding_total, r.employer_total, r.recovery_total, r.claim_total,
               r.net_total, r.totals_digest) AS changed,
+           awcms_hr_payroll_run_payout_changed(r.tenant_id, r.id) AS payout_changed,
            r.kind <> 'reversal' AND EXISTS (
              SELECT 1 FROM awcms_hr_payroll_run_lines l
              JOIN awcms_hr_payroll_deduction_types t
@@ -480,12 +483,19 @@ function findProblem(
     if (facts.recovery_problem) return "recovery_problem";
   }
 
-  return step === "paid" && facts.reversal_open ? "reversal_open" : null;
+  if (step === "paid" && facts.reversal_open) return "reversal_open";
+
+  // Finding PS-12: the database refuses the same (`sql/1470`).
+  return step !== "approved" && facts.payout_changed
+    ? "payout_account_changed"
+    : null;
 }
 
 /**
  * Approves, finalizes or records the payment of the calculation the caller read.
  * Finalizing a reversal also turns the run it undoes into `reversed`, by a trigger.
+ * Finalize and pay are refused when a payout account of an employee the run pays changed
+ * after the approval; that refusal is audited and names no account and no employee.
  */
 export async function takeRunStep(
   tx: Bun.SQL,
@@ -510,6 +520,11 @@ export async function takeRunStep(
     ? await lockRun(tx, tenantId, current.reversesRunId)
     : null;
 
+  // Waits for a payout account that is being approved or retired, so that the facts
+  // below see it. Before the tenant lock, as `sql/1470` says.
+  if (current.kind !== "reversal") {
+    await tx`SELECT awcms_hr_payroll_lock_run_payees(${tenantId}::uuid, ${id}::uuid)`;
+  }
   await lockPayrollTenant(tx, tenantId, "shared");
 
   const problem = findProblem(
@@ -519,6 +534,26 @@ export async function takeRunStep(
     calculationRevision
   );
 
+  if (problem === "payout_account_changed") {
+    await recordAuditEvent(tx, {
+      tenantId,
+      actorTenantUserId: actor.actorTenantUserId,
+      moduleKey: HR_PAYROLL_MODULE_KEY,
+      action: "hr_payroll.run.payout_account_changed",
+      resourceType: "payroll_run",
+      resourceId: current.id,
+      severity: "critical",
+      message:
+        "Payroll run: step refused, a payout account changed after the approval.",
+      attributes: {
+        periodId: current.periodId,
+        kind: current.kind,
+        calculationRevision: current.calculationRevision,
+        step
+      },
+      correlationId: actor.correlationId
+    });
+  }
   if (problem) return refuse(problem);
 
   const rows = (await tx`

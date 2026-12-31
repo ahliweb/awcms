@@ -19,7 +19,8 @@ import { requireStepUp } from "../../../../../../modules/identity-access/applica
  * no bank and moves no money. Names the `calculationRevision` the caller read (409 when it
  * is another one; the database itself does not ask a payment for it). Refused with 403 for
  * whoever approved the run and for a person it pays, and when the run is `strict` for
- * whoever prepared or finalized it. 409 while a reversal of the run is open. High-risk: an
+ * whoever prepared or finalized it. 409 while a reversal of the run is open, and when a payout account of an
+ * employee the run pays changed after the approval. High-risk: an
  * enrolled factor, a recent step-up and an `Idempotency-Key`. Audited.
  */
 export const POST = defineTenantRoute<RunStepPrepared>({
