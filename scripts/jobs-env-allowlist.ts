@@ -1697,6 +1697,11 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
       "developer or CI gate that shells out to a tool in the repository checkout (`restore-drill` runs `pg_dump`/`pg_restore` and `db:migrate` against throwaway loopback clusters, Issue #968); it is not a job and nothing a job imports reaches it"
   })),
   {
+    file: "scripts/ci-evidence-verify.ts",
+    reason:
+      "developer command that runs `git rev-parse` and `gh` to read the CI evidence of a commit (Issue #2056); it is not a job and nothing a job imports reaches it"
+  },
+  {
     file: "scripts/edge-cache-vcl-smoke.ts",
     reason:
       "CI gate that runs `docker` and `curl` against a throwaway Varnish container (Issue #2220); it is not a job and nothing a job imports reaches it"
