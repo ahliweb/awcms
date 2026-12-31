@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2361462545a276c657dc7867f6acb286fcfddd7173ee2afb4ca2ed0d659117f6 -->
+<!-- i18n-source-hash: sha256:4aa2bab56c4a550cd1cfc87c11325717a2006eea3e2dfdb3eec5bc058372e705 -->
 
 # Architecture Decision Records (ADR)
 
@@ -364,5 +364,6 @@ _Kolom:_ ADR — Judul — Status
 | [0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md) | **`Usulan` — modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sumber yang dideklarasikan.** Issue #2322, irisan 1 dari 2: kontrak dan skema (`sql/1232`), belum ada proyeksi. |
 | [0207](0207-a-restore-ends-sessions-links-and-short-lived-codes.id.md) | **`Usulan` — pemulihan mengakhiri sesi, tautan, dan kode berumur pendek.** Issue #2437: `restore-postgres.sh --target` menjalankan `end-restored-access.sql`; tanpa migrasi. |
 | [0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md) | **`Usulan` — pemulihan mengulang pencabutan akses yang bersifat final.** Issue #2437: hibah peran, cakupan bisnis, kredensial mesin, dan hak akses titipan yang dicabut setelah cadangan dicantumkan dan diulang (`sql/1330`); batas cakupan terakhir diserahkan ke manusia. |
+| [0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.id.md) | **`Usulan` — pemulihan membuat kata sandi atau faktor kedua yang berubah diatur ulang.** Issue #2437: perubahan sesudah cadangan dicantumkan (`sql/1370`); replay mengambil kata sandi dan faktor lama, dan `identity:reset-link` melayani akun tanpa kotak surat. |
 
 ADR spesifik skop fondasi ERP & integrasi bisnis ditambahkan mulai nomor berikutnya seiring keputusan diambil.
