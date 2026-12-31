@@ -279,7 +279,6 @@ describe("the decisions", () => {
       "data_lifecycle.subject_requests",
       "domain_event_runtime.consumer_effects",
       "hr_workforce.attendance_location_evidence",
-      "identity_access.auth_providers",
       "identity_access.delegated_access_grants",
       "identity_access.invitations",
       "identity_access.password_reset_tokens",
@@ -295,10 +294,9 @@ describe("the decisions", () => {
       "reporting.rebuild_runs",
       "reporting.scheduled_exports",
       "site_search.index_runs",
-      "tax.snapshots",
-      "tenant_domain.domains"
+      "tax.snapshots"
     ]);
-    expect(keys("all").length).toBe(generic.length - 33);
+    expect(keys("all").length).toBe(generic.length - 31);
   });
 });
 

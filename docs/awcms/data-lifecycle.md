@@ -183,7 +183,7 @@ The database also refuses the worker's delete of a push batch younger than 90
 days, and of an effect marker that is younger than 180 days or still has a
 delivery (`sql/1430`, pinned by `security:readiness`).
 
-### Removed content and configuration, revisions, health checks (Issue #1397)
+### Removed content and configuration and revisions (Issue #1397)
 
 By the owner's decision of 31 December 2026. A legal hold on the descriptor or on
 the tenant stops the purge.
@@ -191,30 +191,26 @@ the tenant stops the purge.
 **Soft-deleted rows, 180 days after `deleted_at`.** A live or restored row has no
 `deleted_at` and never goes. A purged row cannot be restored.
 
-| Descriptor                                   | A removed row stays anyway                                   |
-| -------------------------------------------- | ------------------------------------------------------------ |
-| `blog_content.blog_ads`                      | while an ad placement refers to it                           |
-| `blog_content.blog_menus`                    | while it has menu items                                      |
-| `blog_content.blog_terms`                    | while a post or a child term refers to it                    |
-| `blog_content.blog_redirects`                |                                                              |
-| `blog_content.blog_templates`                |                                                              |
-| `blog_content.blog_widgets`                  |                                                              |
-| `blog_content.news_portal_ad_placements`     | while the legacy ad it was ingested from exists              |
-| `blog_content.news_portal_homepage_sections` |                                                              |
-| `seo_distribution.redirects`                 |                                                              |
-| `email.templates`                            |                                                              |
-| `tenant_domain.domains`                      | while an engagement source lists it                          |
-| `reporting.scheduled_exports`                | while one of its export runs exists                          |
-| `identity_access.auth_providers`             | while an external identity or a sign-in request refers to it |
+| Descriptor                                   | A removed row stays anyway                      |
+| -------------------------------------------- | ----------------------------------------------- |
+| `blog_content.blog_ads`                      | while an ad placement refers to it              |
+| `blog_content.blog_menus`                    | while it has menu items                         |
+| `blog_content.blog_terms`                    | while a post or a child term refers to it       |
+| `blog_content.blog_redirects`                |                                                 |
+| `blog_content.blog_templates`                |                                                 |
+| `blog_content.blog_widgets`                  |                                                 |
+| `blog_content.news_portal_ad_placements`     | while the legacy ad it was ingested from exists |
+| `blog_content.news_portal_homepage_sections` |                                                 |
+| `seo_distribution.redirects`                 |                                                 |
+| `email.templates`                            |                                                 |
+| `reporting.scheduled_exports`                | while one of its export runs exists             |
 
 - **Other rows.** `blog_content.blog_revisions` keeps the newest 50 revisions of
   each post; an older one goes once it is also a day old. Revisions of pages all
-  stay. `module_management.module_health_checks` goes 90 days after `checked_at`,
-  by `bun run modules:health-checks:purge`; the table has no tenant, so no legal
-  hold applies, and its crontab line ships commented out.
+  stay.
 - **The secret of a removed SSO provider** is cleared in the same statement that
   removes the provider. `sql/1450` also clears it for providers removed earlier.
-  A provider that still has linked accounts keeps its row, without the secret.
+  Its row stays.
 - **Kept forever** (owner decision of 1 January 2027), as an exception to the
   periods of 730, 730 and 180 days:
   `identity_access.business_scope_assignment_events`,
@@ -227,7 +223,11 @@ the tenant stops the purge.
   (`tenant_admin.offices`), which other records still name; a removed menu that
   still has items and a removed ad that still has placements. Every revision of a
   page is kept.
-- **Not built here:** workflow history. It is decided at 1,825 days (1 January 2027) and comes in a later change.
+- **Not built here:** the purge of removed SSO providers and of removed tenant
+  domains (both decided at 180 days; the checks they need would widen what
+  `awcms_worker` can read), module health checks (decided at 90 days; the worker
+  gets no access to that global catalog), and workflow history (decided at 1,825
+  days on 1 January 2027).
 
 **Deploy step for `sql/1450`: hold the purge until you have looked,** with the
 same five steps as for `sql/1430` above. The first run deletes every row that was
@@ -295,7 +295,7 @@ Named in the privacy policy only:
 
 No notice, because nothing about a person is erased automatically:
 
-- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `tenant_domain.domains` 180, `reporting.scheduled_exports` 180, `identity_access.auth_providers` 180, `blog_content.blog_revisions` 1, `module_management.module_health_checks` 90
+- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1
 - **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180, `identity_access.roles` 180, `tenant_admin.offices` 180 (kept forever whatever the number says)
 
 An identifier that was deleted on its own, without its profile, is also erased after 90

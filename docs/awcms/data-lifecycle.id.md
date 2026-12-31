@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:66fafb7f5608402ccbefab30ecfe54e6db6c4a3f9e52454e0cf36cbb5c56eedb -->
+<!-- i18n-source-hash: sha256:6a9e86147da9b82758523a65ebb77913d819eadd6e99f6913aca1c98fe0c320c -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -185,7 +185,7 @@ Database juga menolak penghapusan oleh worker atas batch push yang lebih muda da
 90 hari, dan atas penanda efek yang lebih muda dari 180 hari atau masih punya
 delivery (`sql/1430`, di-pin oleh `security:readiness`).
 
-### Konten dan konfigurasi yang dihapus, revisi, health check (Isu #1397)
+### Konten dan konfigurasi yang dihapus dan revisi (Isu #1397)
 
 Menurut keputusan pemilik 31 Desember 2026. Legal hold atas deskriptor atau
 tenant menghentikan purge.
@@ -194,32 +194,26 @@ tenant menghentikan purge.
 sudah dipulihkan tidak punya `deleted_at` dan tidak pernah dihapus. Baris yang
 sudah dipurge tidak dapat dipulihkan.
 
-| Deskriptor                                   | Baris yang dihapus tetap tinggal                                  |
-| -------------------------------------------- | ----------------------------------------------------------------- |
-| `blog_content.blog_ads`                      | selama ada penempatan iklan yang merujuknya                       |
-| `blog_content.blog_menus`                    | selama masih punya item menu                                      |
-| `blog_content.blog_terms`                    | selama ada post atau term anak yang merujuknya                    |
-| `blog_content.blog_redirects`                |                                                                   |
-| `blog_content.blog_templates`                |                                                                   |
-| `blog_content.blog_widgets`                  |                                                                   |
-| `blog_content.news_portal_ad_placements`     | selama iklan lama asal ingest-nya masih ada                       |
-| `blog_content.news_portal_homepage_sections` |                                                                   |
-| `seo_distribution.redirects`                 |                                                                   |
-| `email.templates`                            |                                                                   |
-| `tenant_domain.domains`                      | selama ada sumber engagement yang mencantumkannya                 |
-| `reporting.scheduled_exports`                | selama salah satu run ekspornya masih ada                         |
-| `identity_access.auth_providers`             | selama ada identitas eksternal atau permintaan masuk yang merujuk |
+| Deskriptor                                   | Baris yang dihapus tetap tinggal               |
+| -------------------------------------------- | ---------------------------------------------- |
+| `blog_content.blog_ads`                      | selama ada penempatan iklan yang merujuknya    |
+| `blog_content.blog_menus`                    | selama masih punya item menu                   |
+| `blog_content.blog_terms`                    | selama ada post atau term anak yang merujuknya |
+| `blog_content.blog_redirects`                |                                                |
+| `blog_content.blog_templates`                |                                                |
+| `blog_content.blog_widgets`                  |                                                |
+| `blog_content.news_portal_ad_placements`     | selama iklan lama asal ingest-nya masih ada    |
+| `blog_content.news_portal_homepage_sections` |                                                |
+| `seo_distribution.redirects`                 |                                                |
+| `email.templates`                            |                                                |
+| `reporting.scheduled_exports`                | selama salah satu run ekspornya masih ada      |
 
 - **Baris lain.** `blog_content.blog_revisions` menyimpan 50 revisi terbaru tiap
   post; yang lebih lama dihapus setelah berumur satu hari juga. Semua revisi page
-  tetap ada. `module_management.module_health_checks` dihapus 90 hari setelah
-  `checked_at` oleh `bun run modules:health-checks:purge`; tabelnya tidak punya
-  tenant, jadi legal hold tidak berlaku, dan baris crontab-nya dikirim dalam
-  keadaan dikomentari.
+  tetap ada.
 - **Secret penyedia SSO yang dihapus** dikosongkan dalam pernyataan yang sama
   dengan penghapusannya. `sql/1450` juga mengosongkannya untuk penyedia yang
-  dihapus sebelumnya. Penyedia yang masih punya akun tertaut tetap punya baris,
-  tanpa secret.
+  dihapus sebelumnya. Barisnya tetap ada.
 - **Disimpan selamanya** (keputusan pemilik 1 Januari 2027), sebagai pengecualian
   dari masa 730, 730, dan 180 hari:
   `identity_access.business_scope_assignment_events`,
@@ -232,8 +226,11 @@ sudah dipurge tidak dapat dipulihkan.
   dihapus (`tenant_admin.offices`), yang masih disebut catatan lain; menu yang
   dihapus tetapi masih punya item dan iklan yang dihapus tetapi masih punya
   penempatan. Semua revisi page disimpan.
-- **Belum dibangun di sini:** riwayat workflow. Sudah diputuskan 1.825 hari
-  (1 Januari 2027) dan menyusul di perubahan berikutnya.
+- **Belum dibangun di sini:** purge penyedia SSO dan domain tenant yang dihapus
+  (keduanya diputuskan 180 hari; pemeriksaan yang dibutuhkan akan memperluas apa
+  yang dapat dibaca `awcms_worker`), health check modul (diputuskan 90 hari;
+  worker tidak diberi akses ke katalog global itu), dan riwayat workflow
+  (diputuskan 1.825 hari pada 1 Januari 2027).
 
 **Langkah deploy untuk `sql/1450`: tahan purge sampai Anda melihat hasilnya,**
 dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run pertama
@@ -304,7 +301,7 @@ Hanya disebut di kebijakan privasi:
 
 Tanpa pemberitahuan, karena tidak ada data tentang orang yang dihapus otomatis:
 
-- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `tenant_domain.domains` 180, `reporting.scheduled_exports` 180, `identity_access.auth_providers` 180, `blog_content.blog_revisions` 1, `module_management.module_health_checks` 90
+- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1
 - **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180, `identity_access.roles` 180, `tenant_admin.offices` 180 (disimpan selamanya, apa pun angkanya)
 
 Pengenal yang dihapus sendiri, tanpa profilnya, juga dihapus permanen setelah 90 hari.

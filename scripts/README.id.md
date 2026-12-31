@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:fda848c57c636caeedcc3c7731f3dfb71b3f5f27b628981d3f629eceadeb3afd -->
+<!-- i18n-source-hash: sha256:bf83ece3ef4d289383c980bc52e8367a9203463904d4f63d51f63885e2bfca9f -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-214 target menjalankan berkas di `scripts/`; 81 di antaranya
+213 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -184,7 +184,6 @@ terjadwal, atau oleh workflow CI tertentu.
 | `modules:composition:inventory:check`               | `module-composition-inventory-check.ts`             | ✅   |
 | `modules:composition:inventory:generate`            | `module-composition-inventory-generate.ts`          | —    |
 | `modules:dag:check`                                 | `validate-module-graph.ts`                          | ✅   |
-| `modules:health-checks:purge`                       | `module-health-checks-purge.ts`                     | —    |
 | `modules:jobs:check`                                | `module-job-registry-check.ts`                      | ✅   |
 | `modules:routes:check`                              | `validate-module-routes.ts`                         | ✅   |
 | `modules:table-writes:check`                        | `table-write-ownership-check.ts`                    | ✅   |

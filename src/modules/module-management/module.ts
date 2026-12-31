@@ -241,64 +241,6 @@ export const moduleManagementModule = defineModule({
         "On-demand — run before every deploy, first stage of any go-live preflight.",
       environmentNotes: "No database connection required.",
       safeInOfflineLan: true
-    },
-    {
-      command: "bun run modules:health-checks:purge",
-      schedule: {
-        mode: "cron",
-        expression: "41 3 * * *",
-        backlog: "review-before-first-run",
-        backlogNote:
-          "Every health check result older than 90 days is due on the first pass and is deleted at once and irreversibly. Run with --dry-run first, then enable the crontab line."
-      },
-      purpose:
-        "Deletes module health check results 90 days after checked_at (owner decision of 31 December 2026, Issue #1397).",
-      recommendedSchedule: "Daily, off-peak.",
-      environmentNotes:
-        "Database-only operation. The table is instance-wide, so no tenant legal hold applies to it.",
-      safeInOfflineLan: true
-    }
-  ],
-  dataLifecycle: [
-    {
-      key: "module_management.module_health_checks",
-      tableName: "awcms_module_health_checks",
-      ownerModuleKey: "module_management",
-      scope: "global",
-      cursorColumn: "checked_at",
-      retentionClass: "operational_queue",
-      retentionMinDays: 90,
-      retentionMaxDays: 90,
-      defaultRetentionDays: 90,
-      partition: {
-        eligible: false,
-        rationale: "One row per health check run; kept for 90 days only."
-      },
-      archive: {
-        archivable: false,
-        rationale: "A machine status of the past has no further use."
-      },
-      deletion: {
-        mode: "hard_delete",
-        rationale:
-          "Owner decision of 31 December 2026 (Issue #1397): purged after 90 days."
-      },
-      legalHold: { applicable: false, precedence: "not_applicable" },
-      requiredIndexes: [
-        {
-          columns: ["checked_at"],
-          purpose: "awcms_module_health_checks_checked_at_idx (sql/1450)."
-        }
-      ],
-      batchLimit: 5000,
-      backupRestoreNotes: "Nothing to restore.",
-      executionMode: "delegated",
-      existingAdopter: {
-        jobCommand: "bun run modules:health-checks:purge",
-        purgeFunctionRef:
-          "src/modules/module-management/application/health-check-purge.ts#purgeExpiredHealthChecks",
-        description: "Bounded age delete of the instance-wide health history."
-      }
     }
   ],
   // Issue #1397: legacy tables whose row count does not follow time or traffic.

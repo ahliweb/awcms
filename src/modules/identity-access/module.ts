@@ -1,8 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
-import {
-  keptForeverLifecycle,
-  softDeletedRowLifecycle
-} from "../_shared/soft-delete-retention";
+import { keptForeverLifecycle } from "../_shared/soft-delete-retention";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { turnstileChallengeProvider } from "./infrastructure/turnstile-challenge-provider";
 import { PLATFORM_SECTION_ACCESS } from "../_shared/platform-sidebar-sections";
@@ -1630,16 +1627,6 @@ export const identityAccessModule = defineModule({
     ]
   },
   dataLifecycle: [
-    softDeletedRowLifecycle({
-      key: "identity_access.auth_providers",
-      tableName: "awcms_auth_providers",
-      ownerModuleKey: "identity_access",
-      indexName: "awcms_auth_providers_tenant_deleted_idx (sql/1450).",
-      keptWhile: [
-        { noRowIn: "awcms_external_identities", match: { provider_id: "id" } },
-        { noRowIn: "awcms_oidc_auth_requests", match: { provider_id: "id" } }
-      ]
-    }),
     keptForeverLifecycle({
       key: "identity_access.roles",
       tableName: "awcms_roles",

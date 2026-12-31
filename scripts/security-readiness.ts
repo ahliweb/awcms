@@ -2909,12 +2909,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_blog_templates: ["SELECT", "DELETE"],
   awcms_blog_widgets: ["SELECT", "DELETE"],
   awcms_seo_redirects: ["SELECT", "DELETE"],
-  // SELECT on these three is COLUMN-ONLY (WORKER_COLUMN_GRANTS).
-  awcms_auth_providers: ["DELETE"],
-  awcms_tenant_domains: ["DELETE"],
-  awcms_news_portal_homepage_sections: ["DELETE"],
-  // sql/1450: modules:health-checks:purge.
-  awcms_module_health_checks: ["SELECT", "DELETE"]
+  // SELECT on this one is COLUMN-ONLY (WORKER_COLUMN_GRANTS).
+  awcms_news_portal_homepage_sections: ["DELETE"]
 };
 
 /**
@@ -3066,12 +3062,7 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   awcms_hr_employments: { UPDATE: ["updated_at"] },
   // sql/1450 (Issue #1397): only what the age purge and its dry run read.
-  awcms_auth_providers: { SELECT: ["id", "tenant_id", "deleted_at"] },
   awcms_blog_menu_items: { SELECT: ["tenant_id", "menu_id"] },
-  awcms_engagement_source_domains: {
-    SELECT: ["tenant_id", "tenant_domain_id"]
-  },
-  awcms_external_identities: { SELECT: ["tenant_id", "provider_id"] },
   awcms_business_scope_assignment_events: {
     SELECT: ["id", "tenant_id", "occurred_at"]
   },
@@ -3300,9 +3291,7 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_sessions: { SELECT: ["id", "tenant_id", "expires_at"] },
   awcms_mfa_challenges: { SELECT: ["id", "tenant_id", "expires_at"] },
   awcms_session_handoff_codes: { SELECT: ["id", "tenant_id", "expires_at"] },
-  awcms_oidc_auth_requests: {
-    SELECT: ["id", "tenant_id", "expires_at", "provider_id"]
-  },
+  awcms_oidc_auth_requests: { SELECT: ["id", "tenant_id", "expires_at"] },
   // The next four carry the columns of their `purgeableRows` (sql/1210).
   // sql/1290 (Issue #2463): the account that accepted, to skip a restricted
   // person. sql/1300: the invited address, to match an invitation nobody
@@ -4772,9 +4761,7 @@ export const SOFT_DELETE_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   "awcms_news_portal_homepage_sections",
   "awcms_email_templates",
   "awcms_reporting_scheduled_exports",
-  "awcms_auth_providers",
-  "awcms_seo_redirects",
-  "awcms_tenant_domains"
+  "awcms_seo_redirects"
 ].map((table) => ({
   table,
   policy: `${table}_worker_retention_floor`,

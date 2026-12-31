@@ -337,16 +337,6 @@ export const domainEventRuntimeModule = defineModule({
     }
   ],
   dataLifecycle: [
-    keptForeverLifecycle({
-      key: "domain_event_runtime.event_replays",
-      tableName: "awcms_domain_event_replays",
-      ownerModuleKey: "domain_event_runtime",
-      cursorColumn: "created_at",
-      approvedPeriodDays: 180,
-      indexColumns: ["tenant_id", "created_at"],
-      indexName: "awcms_domain_event_replays_tenant_created_idx (sql/1450).",
-      what: "the append-only history of event replays"
-    }),
     {
       key: DOMAIN_EVENT_DELIVERIES_LIFECYCLE_KEY,
       tableName: "awcms_domain_event_deliveries",
@@ -592,7 +582,17 @@ export const domainEventRuntimeModule = defineModule({
         "Included in ordinary full-database backup and restore; no archive artifact exists.",
       executionMode: "generic",
       purgeableRows: { rows: "all", reason: "Daily counts without any state." }
-    }
+    },
+    keptForeverLifecycle({
+      key: "domain_event_runtime.event_replays",
+      tableName: "awcms_domain_event_replays",
+      ownerModuleKey: "domain_event_runtime",
+      cursorColumn: "created_at",
+      approvedPeriodDays: 180,
+      indexColumns: ["tenant_id", "created_at"],
+      indexName: "awcms_domain_event_replays_tenant_created_idx (sql/1450).",
+      what: "the append-only history of event replays"
+    })
   ],
   // Issue #1397: legacy tables whose row count does not follow time or traffic.
   exemptions: {

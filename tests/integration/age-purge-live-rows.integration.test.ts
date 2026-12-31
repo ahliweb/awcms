@@ -1208,16 +1208,36 @@ suite("the age purge spares rows that still count (#2434)", () => {
     ).toEqual([
       // a: no action, so the parent waits (`noRowIn`); c: goes with its parent;
       // n: the reference is cleared.
+      // Longer period than its job, so the job waits for it (`noRowIn`).
+      // awcms_offices and awcms_roles are kept forever (#1397): the purge selects
+      // no row of them, so nothing waits on these references.
+      "awcms_blog_ads <- awcms_blog_ad_placements (a)",
+      "awcms_blog_menus <- awcms_blog_menu_items (a)",
+      "awcms_blog_terms <- awcms_blog_post_terms (a)",
+      "awcms_blog_terms <- awcms_blog_terms (a)",
       "awcms_delegated_access_grants <- awcms_abac_decision_logs (a)",
       "awcms_delegated_access_grants <- awcms_audit_events (a)",
       "awcms_inbox_conversations <- awcms_inbox_activity (c)",
       "awcms_inbox_conversations <- awcms_inbox_conversation_tags (c)",
       "awcms_inbox_conversations <- awcms_inbox_notes (c)",
       "awcms_invitations <- awcms_invitation_policies (c)",
+      "awcms_offices <- awcms_hr_attendance_events (a)",
+      "awcms_offices <- awcms_hr_employment_terms (a)",
+      "awcms_offices <- awcms_hr_geofences (a)",
+      "awcms_offices <- awcms_hr_shift_assignments (a)",
+      "awcms_offices <- awcms_hr_shift_templates (a)",
+      "awcms_offices <- awcms_inventory_locations (a)",
+      "awcms_offices <- awcms_offices (a)",
       "awcms_omes_enrollments <- awcms_omes_worker_nonces (c)",
-      // Longer period than its job, so the job waits for it (`noRowIn`).
       "awcms_omes_jobs <- awcms_omes_worker_results (c)",
-      "awcms_omes_operation_requests <- awcms_omes_jobs (n)"
+      "awcms_omes_operation_requests <- awcms_omes_jobs (n)",
+      "awcms_reporting_scheduled_exports <- awcms_reporting_export_runs (a)",
+      "awcms_roles <- awcms_access_assignments (a)",
+      "awcms_roles <- awcms_access_policies (a)",
+      "awcms_roles <- awcms_business_scope_assignments (a)",
+      "awcms_roles <- awcms_delegated_access_grants (a)",
+      "awcms_roles <- awcms_invitation_policies (a)",
+      "awcms_roles <- awcms_role_permissions (a)"
     ]);
   });
 });

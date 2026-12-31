@@ -5,8 +5,7 @@
 --   * soft-deleted content and configuration: 180 days after `deleted_at`;
 --   * revisions of a post: the newest 50 are kept;
 --   * the client secret of a removed SSO provider: cleared on removal (the row
---     itself falls under the 180 days);
---   * module health check results: 90 days;
+--     itself stays; its purge is not part of this migration);
 --   * three append-only histories: kept forever. The worker gets no DELETE on
 --     them, only what the dry-run count reads.
 --
@@ -37,16 +36,12 @@ CREATE INDEX IF NOT EXISTS awcms_email_templates_tenant_deleted_idx
   ON awcms_email_templates (tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS awcms_reporting_scheduled_exports_tenant_deleted_idx
   ON awcms_reporting_scheduled_exports (tenant_id, deleted_at);
-CREATE INDEX IF NOT EXISTS awcms_auth_providers_tenant_deleted_idx
-  ON awcms_auth_providers (tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS awcms_roles_tenant_deleted_idx
   ON awcms_roles (tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS awcms_blog_revisions_tenant_created_idx
   ON awcms_blog_revisions (tenant_id, created_at);
 CREATE INDEX IF NOT EXISTS awcms_domain_event_replays_tenant_created_idx
   ON awcms_domain_event_replays (tenant_id, created_at);
-CREATE INDEX IF NOT EXISTS awcms_module_health_checks_checked_at_idx
-  ON awcms_module_health_checks (checked_at);
 
 -- 2. The grants.
 GRANT SELECT, DELETE ON awcms_blog_ads TO awcms_worker;
@@ -62,22 +57,12 @@ GRANT SELECT (id, deleted_at)
 GRANT DELETE ON awcms_news_portal_homepage_sections TO awcms_worker;
 GRANT SELECT, DELETE ON awcms_email_templates TO awcms_worker;
 GRANT SELECT, DELETE ON awcms_reporting_scheduled_exports TO awcms_worker;
--- Column-only: never the secret, the client id or the issuer.
-GRANT SELECT (id, tenant_id, deleted_at) ON awcms_auth_providers TO awcms_worker;
-GRANT DELETE ON awcms_auth_providers TO awcms_worker;
 GRANT SELECT, DELETE ON awcms_seo_redirects TO awcms_worker;
-GRANT DELETE ON awcms_tenant_domains TO awcms_worker;
 
 GRANT DELETE ON awcms_blog_revisions TO awcms_worker;
-GRANT SELECT, DELETE ON awcms_module_health_checks TO awcms_worker;
 
 -- The rows that keep a removed row: the purge only asks whether one exists.
 GRANT SELECT (tenant_id, menu_id) ON awcms_blog_menu_items TO awcms_worker;
-GRANT SELECT (tenant_id, tenant_domain_id)
-  ON awcms_engagement_source_domains TO awcms_worker;
-GRANT SELECT (tenant_id, provider_id)
-  ON awcms_external_identities TO awcms_worker;
-GRANT SELECT (provider_id) ON awcms_oidc_auth_requests TO awcms_worker;
 
 -- Kept forever: the dry run counts these (and finds nothing to delete).
 GRANT SELECT (id, tenant_id, occurred_at)
@@ -214,31 +199,11 @@ CREATE POLICY awcms_reporting_scheduled_exports_worker_retention_floor
   TO awcms_worker
   USING (deleted_at < now() - interval '180 days');
 
-DROP POLICY IF EXISTS awcms_auth_providers_worker_retention_floor
-  ON awcms_auth_providers;
-
-CREATE POLICY awcms_auth_providers_worker_retention_floor
-  ON awcms_auth_providers
-  AS RESTRICTIVE
-  FOR DELETE
-  TO awcms_worker
-  USING (deleted_at < now() - interval '180 days');
-
 DROP POLICY IF EXISTS awcms_seo_redirects_worker_retention_floor
   ON awcms_seo_redirects;
 
 CREATE POLICY awcms_seo_redirects_worker_retention_floor
   ON awcms_seo_redirects
-  AS RESTRICTIVE
-  FOR DELETE
-  TO awcms_worker
-  USING (deleted_at < now() - interval '180 days');
-
-DROP POLICY IF EXISTS awcms_tenant_domains_worker_retention_floor
-  ON awcms_tenant_domains;
-
-CREATE POLICY awcms_tenant_domains_worker_retention_floor
-  ON awcms_tenant_domains
   AS RESTRICTIVE
   FOR DELETE
   TO awcms_worker

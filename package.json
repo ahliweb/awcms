@@ -124,7 +124,6 @@
     "data-lifecycle:account-erasure-notices:queue": "bun scripts/data-lifecycle-account-erasure-notices.ts",
     "data-lifecycle:retained-profile-anonymization:run": "bun scripts/data-lifecycle-retained-profile-anonymization.ts",
     "form-drafts:purge": "bun scripts/form-draft-purge.ts",
-    "modules:health-checks:purge": "bun scripts/module-health-checks-purge.ts",
     "site-search:reconcile": "bun scripts/site-search-reconcile.ts",
     "idn-regions:import": "bun scripts/idn-regions-import.ts",
     "idn-regions:activate": "bun scripts/idn-regions-activate.ts",

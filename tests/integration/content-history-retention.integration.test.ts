@@ -33,10 +33,6 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { runDataLifecycleArchivePurge } from "../../src/modules/data-lifecycle/application/archive-purge-job";
 import type { ArchivePort } from "../../src/modules/data-lifecycle/domain/archive-port";
 import { softDeleteAuthProvider } from "../../src/modules/identity-access/application/auth-provider-directory";
-import {
-  countExpiredHealthChecks,
-  purgeExpiredHealthChecks
-} from "../../src/modules/module-management/application/health-check-purge";
 
 const TENANT = "a1397100-0000-4000-8000-00000000000a";
 
@@ -139,14 +135,6 @@ function provider(removed: number | null, secret: string) {
   });
 }
 
-function healthCheck(days: number) {
-  return seed("awcms_module_health_checks", {
-    module_key: text("tenant_admin"),
-    status: text("healthy"),
-    checked_at: ago(days)
-  });
-}
-
 function statusTransition(days: number) {
   return seed("awcms_tenant_status_transitions", {
     tenant_id: text(TENANT),
@@ -220,8 +208,6 @@ suite("retention of content and configuration (#1397)", () => {
       const emptyMenu = await menu(181);
       const usedMenu = await menu(181);
       await menuItem(usedMenu);
-      const removedProvider = await provider(181, "NULL");
-      const liveProvider = await provider(null, text("ciphertext"));
       const history = await statusTransition(5000);
 
       expect((await run()).descriptorFailures).toEqual([]);
@@ -232,9 +218,6 @@ suite("retention of content and configuration (#1397)", () => {
       expect(await present("awcms_blog_menus", [emptyMenu, usedMenu])).toEqual([
         usedMenu
       ]);
-      expect(
-        await present("awcms_auth_providers", [removedProvider, liveProvider])
-      ).toEqual([liveProvider]);
       expect(
         await present("awcms_tenant_status_transitions", [history])
       ).toEqual([history]);
@@ -331,18 +314,6 @@ suite("retention of content and configuration (#1397)", () => {
     await expect(provider(1, text("ciphertext"))).rejects.toThrow(
       /secret_source_check/
     );
-  });
-
-  workerTest("health checks go after 90 days, younger ones stay", async () => {
-    const old = await healthCheck(91);
-    const young = await healthCheck(89);
-    const worker = getWorkerRoleSql();
-
-    expect(await countExpiredHealthChecks(worker)).toBe(1);
-    expect(await purgeExpiredHealthChecks(worker)).toBe(1);
-    expect(await present("awcms_module_health_checks", [old, young])).toEqual([
-      young
-    ]);
   });
 
   test("the floors are the reviewed ones", async () => {

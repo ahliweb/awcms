@@ -135,11 +135,6 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled retention purge (crm-follow-up:retention:purge, ADR-0159 O4, Issue #1485) — same tolerant-of-delay profile as social-publishing:retention:purge; purgeCrmFollowUp passes workClass: "maintenance" explicitly.'
   },
-  "scripts/module-health-checks-purge.ts": {
-    workClass: "maintenance",
-    rationale:
-      "Scheduled retention purge (modules:health-checks:purge, Issue #1397) — same tolerant-of-delay profile as form-draft-purge."
-  },
   "scripts/form-draft-purge.ts": {
     workClass: "maintenance",
     rationale:

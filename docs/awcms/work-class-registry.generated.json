@@ -3196,12 +3196,6 @@
       "rationale": "Scheduled, sliced stock-ledger verification (inventory:balances:reconcile, Issue #2098, ADR-0126), daily off-peak — read-only against the ledger, so a late or skipped pass only leaves the stored verdicts older (their age is shown, never hidden) and never changes stock. Each stock location is its own short tenant transaction and its own bounded statement through the narrow SECURITY DEFINER functions of sql/950, and every pick and every proof passes workClass: \"maintenance\" explicitly, including under --dry-run."
     },
     {
-      "path": "scripts/module-health-checks-purge.ts",
-      "workClass": "maintenance",
-      "source": "registry",
-      "rationale": "Scheduled retention purge (modules:health-checks:purge, Issue #1397) — same tolerant-of-delay profile as form-draft-purge."
-    },
-    {
       "path": "scripts/news-media-r2-reconcile.ts",
       "workClass": "maintenance",
       "source": "registry",

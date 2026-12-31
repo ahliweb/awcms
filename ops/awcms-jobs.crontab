@@ -499,13 +499,6 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 #   without one is still erased at once.
 # 50 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/data-lifecycle-retained-profile-anonymization-run.lock $AWCMS_RUN_JOB data-lifecycle:retained-profile-anonymization:run >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED data-lifecycle:retained-profile-anonymization:run: the previous run still holds the lock" >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log; else exit $s; fi; }
 
-# module_management — Deletes module health check results 90 days after
-# checked_at (owner decision of 31 December 2026, Issue #1397).
-#   FIRST RUN: Every health check result older than 90 days is due on the first
-#   pass and is deleted at once and irreversibly. Run with --dry-run first, then
-#   enable the crontab line.
-# 41 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/modules-health-checks-purge.lock $AWCMS_RUN_JOB modules:health-checks:purge >> $AWCMS_JOB_LOG/modules-health-checks-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED modules:health-checks:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/modules-health-checks-purge.log; else exit $s; fi; }
-
 # sync_storage — Deletes sync inbox rows 90 days after received_at (whatever
 # their status, processed or not) and RESOLVED sync conflicts 90 days after
 # resolved_at; an open conflict is never deleted (Issue #1695, class

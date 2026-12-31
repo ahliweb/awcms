@@ -1,6 +1,6 @@
 /**
  * Issue #1397, second slice: removed content and configuration, post revisions,
- * removed SSO secrets, module health checks, and the three histories kept
+ * removed SSO secrets, and the tables kept
  * forever. What is provable without a database; the deletes themselves are in
  * `tests/integration/content-history-retention.integration.test.ts`.
  */
@@ -37,8 +37,8 @@ const KEPT_FOREVER = [
 ];
 
 describe("soft-deleted rows", () => {
-  test("thirteen tables, each counted from deleted_at, never under 180 days", () => {
-    expect(SOFT_DELETED).toHaveLength(13);
+  test("eleven tables, each counted from deleted_at, never under 180 days", () => {
+    expect(SOFT_DELETED).toHaveLength(11);
 
     for (const table of SOFT_DELETED) {
       const descriptor = descriptorOf(table);
@@ -58,10 +58,6 @@ describe("soft-deleted rows", () => {
       });
       expect(WORKER_ROLE_GRANTS[table]).toContain("DELETE");
     }
-  });
-
-  test("a secret-bearing table is not readable as a whole by the worker", () => {
-    expect(WORKER_ROLE_GRANTS.awcms_auth_providers).toEqual(["DELETE"]);
   });
 });
 
