@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "931357601432dba53bd810806ff57060030671f9d0f29fb50d903d2a10ecac2a",
-  "contentSha256": "1e864a29374d6da44af0dbb03a1cdc1dbdf3f7789d9730e0c2de0c64220696b1",
+  "contractSha256": "12891ff2ea800c2ddeb3023cbb311b3855e128c2ed7d5f1b7aef8e81dbcc61f9",
+  "contentSha256": "8d3ad92c73c34595c6b22cdf4c51a52b1fd314b44ce8340b71cdcc7cfd3d810e",
   "summary": {
-    "operations": 846,
-    "fixtures": 2198,
-    "declared": 140,
-    "generated": 2058,
+    "operations": 848,
+    "fixtures": 2204,
+    "declared": 142,
+    "generated": 2062,
     "skipped": 9
   },
   "sharedResponses": {
@@ -13467,6 +13467,121 @@
         }
       },
       "operationId": "revokeChannelConnection"
+    },
+    "PUT /api/v1/channel-accounts/provider-apps/{provider}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "provider": "instagram",
+              "replaced": false,
+              "cipherVersion": 1
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "writeChannelProviderApp",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "appId": "example",
+          "appSecret": "examplexxxxxxxxx"
+        }
+      }
+    },
+    "DELETE /api/v1/channel-accounts/provider-apps/{provider}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "provider": "instagram",
+              "removed": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "removeChannelProviderApp"
     },
     "GET /api/v1/channel-accounts/providers": {
       "responses": {

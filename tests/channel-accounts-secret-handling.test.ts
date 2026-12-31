@@ -455,7 +455,7 @@ describe("no API surface can leak a decrypted value", () => {
 describe("the module descriptor", () => {
   const module = listModules().find((item) => item.key === "channel_accounts")!;
 
-  test("declares the twelve seeded permissions and nothing else", () => {
+  test("declares the thirteen seeded permissions and nothing else", () => {
     expect(
       module.permissions?.map((p) => `${p.activityCode}.${p.action}`).sort()
     ).toEqual([
@@ -467,6 +467,8 @@ describe("the module descriptor", () => {
       "assignments.assign",
       "capabilities.configure",
       "credentials.manage",
+      // Issue #2358 (sql/1410): the tenant's own provider app.
+      "provider_apps.configure",
       // Issue #1712 (sql/660): the "may publish" marker of a Telegram bot.
       "publish_authorizations.configure",
       // Issue #1142 (sql/341)
@@ -482,6 +484,8 @@ describe("the module descriptor", () => {
     for (const permission of module.permissions ?? []) {
       expect(permission.requiresMfaEnrolment === true).toBe(
         permission.activityCode === "credentials" ||
+          // Issue #2358: the tenant's app secret.
+          permission.activityCode === "provider_apps" ||
           // ADR-0170 audit L3: the destructive cross-tenant release.
           permission.activityCode === "account_claims"
       );
@@ -493,13 +497,15 @@ describe("the module descriptor", () => {
     // risk acknowledgement surface; `sql/366` (Issue #1143) the signed webhook
     // subscription; `sql/416` (Issue #1215, ADR-0170) the platform-scoped claim
     // release; `sql/660` (Issue #1712) the publish authorisation of a Telegram
-    // bot. Together they are the declared twelve.
+    // bot; `sql/1410` (Issue #2358) the tenant's own provider app. Together
+    // they are the declared thirteen.
     const sql = [
       "sql/319_awcms_channel_accounts_permissions.sql",
       "sql/341_awcms_channel_provider_risk_acknowledgements_permissions.sql",
       "sql/366_awcms_whatsapp_meta_sender_binding_permissions.sql",
       "sql/416_awcms_channel_accounts_claim_on_verify.sql",
-      "sql/660_awcms_channel_accounts_publish_authorization.sql"
+      "sql/660_awcms_channel_accounts_publish_authorization.sql",
+      "sql/1410_awcms_channel_provider_apps.sql"
     ]
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");

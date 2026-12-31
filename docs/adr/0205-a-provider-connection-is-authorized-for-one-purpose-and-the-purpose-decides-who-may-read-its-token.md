@@ -33,7 +33,12 @@ person authorized, so:
    it was registered for, and a connection of the other purpose is refused.
 4. **The provider app belongs to the tenant** for Instagram, Facebook and TikTok,
    and to the deployment for YouTube (owner). This replaces ADR-0174 Q4 for
-   conversation connections. The code comes with a later slice.
+   conversation connections. The owner decided on 31 December 2026 that the app
+   secret is stored encrypted in the database, entered by the tenant in the admin
+   screen, and readable by the token job only. `sql/1410` stores it in the channel
+   secret vault (purpose `provider_app_secret`) and
+   `PUT`/`DELETE /provider-apps/{provider}` writes and removes it. The admin
+   screen and the connectors that use the app come with later slices.
 5. **A capability needs the scopes the person granted.** On a conversation
    connection `reply`, `dm`, `comments` and `inbound` are refused with
    `SCOPE_NOT_GRANTED` when the scopes are missing, when it is recorded and again

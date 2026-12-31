@@ -75,6 +75,8 @@ const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 const S4_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
 // sql/1111 (Issue #2358) re-creates the transition guard; its text is the latest.
 const GUARD_FILE = "sql/1111_awcms_channel_authorization_end.sql";
+// sql/1410 (Issue #2358) re-creates the secret read policy; its text is current.
+const APP_FILE = "sql/1410_awcms_channel_provider_apps.sql";
 const NOW = new Date("2031-06-01T00:00:00Z");
 
 const bytes = (mul: number) =>
@@ -222,13 +224,16 @@ async function policyStatement(file: string, name: string): Promise<string> {
   const s4 = await Bun.file(S4_FILE).text();
   const s3 = await Bun.file(S3_FILE).text();
   const s2 = await Bun.file(S2_FILE).text();
-  const text = s4.includes(`CREATE POLICY ${name}\n`)
-    ? s4
-    : s3.includes(`CREATE POLICY ${name}\n`)
-      ? s3
-      : s2.includes(`CREATE POLICY ${name}\n`)
-        ? s2
-        : await Bun.file(file).text();
+  const app = await Bun.file(APP_FILE).text();
+  const text = app.includes(`CREATE POLICY ${name}\n`)
+    ? app
+    : s4.includes(`CREATE POLICY ${name}\n`)
+      ? s4
+      : s3.includes(`CREATE POLICY ${name}\n`)
+        ? s3
+        : s2.includes(`CREATE POLICY ${name}\n`)
+          ? s2
+          : await Bun.file(file).text();
   const from = text.indexOf(`CREATE POLICY ${name}\n`);
   const to = text.indexOf("\n  );", from);
 

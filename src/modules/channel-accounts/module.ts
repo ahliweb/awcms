@@ -18,6 +18,7 @@ import {
   CAPABILITIES_ACTIVITY_CODE,
   CHANNEL_ACCOUNTS_MODULE_KEY,
   CREDENTIALS_ACTIVITY_CODE,
+  PROVIDER_APPS_ACTIVITY_CODE,
   PUBLISH_AUTHORIZATIONS_ACTIVITY_CODE,
   RISK_ACKNOWLEDGEMENTS_ACTIVITY_CODE,
   WEBHOOKS_ACTIVITY_CODE
@@ -128,6 +129,13 @@ export const channelAccountsModule = defineModule({
       requiresMfaEnrolment: true,
       description:
         "Write or replace a channel account credential (API token, device key, bot token). Write-only: no API ever returns it (high-risk, MFA enrolment and step-up, audited at warning)"
+    },
+    {
+      activityCode: PROVIDER_APPS_ACTIVITY_CODE,
+      action: "configure",
+      requiresMfaEnrolment: true,
+      description:
+        "Store, replace or remove this tenant's own provider app (app id and app secret) for Instagram, Facebook or TikTok. Write-only: no API returns the secret (high-risk, MFA enrolment and step-up, audited at warning)"
     },
     {
       activityCode: ASSIGNMENTS_ACTIVITY_CODE,
@@ -273,6 +281,13 @@ export const channelAccountsModule = defineModule({
       columns: ["created_by"],
       rationale:
         "Envelope-encrypted provider credentials. They are the tenant's credentials with a provider, not data about a person; the only person-shaped column is the stamp of the administrator who first stored one. The ciphertext is never exported."
+    }),
+    stamps({
+      key: "provider_apps",
+      tableName: "awcms_channel_provider_apps",
+      columns: ["created_by", "updated_by"],
+      rationale:
+        "The app a tenant registered with a provider: its public app id and a reference to the app secret. It is the tenant's configuration, not data about a person; the only person-shaped columns are the stamps of the administrators who stored or replaced it. The secret is never exported."
     }),
     stamps({
       key: "risk_acknowledgements",

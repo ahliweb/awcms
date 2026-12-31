@@ -11421,6 +11421,10 @@ export const SOCIAL_TOKEN_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "purpose"
     ]
   },
+  // sql/1410 (Issue #2358): which app secret a tenant's connector uses.
+  awcms_channel_provider_apps: {
+    SELECT: ["tenant_id", "provider", "app_id", "secret_id"]
+  },
   awcms_channel_oauth_states: {
     // `purpose`: sql/1110, compared by the insert trigger of the connections.
     SELECT: ["id", "tenant_id", "pkce_secret_id", "requested_scopes", "purpose"]
@@ -11471,6 +11475,12 @@ const SOCIAL_TOKEN_SECRET_VIEW = [
   // target the transition guard admits), so the guard can see it.
   "((purpose = ANY (ARRAY['provider_access_token'::text, 'provider_refresh_token'::text])) AND (created_by IS NULL) AND (created_at = now()))"
 ].join(" OR ");
+
+/**
+ * sql/1410: the role also READS the app secret of a tenant's own provider app,
+ * through the row that references it. The delete policy keeps the narrower view.
+ */
+const SOCIAL_TOKEN_SECRET_READ_VIEW = `${SOCIAL_TOKEN_SECRET_VIEW} OR ((purpose = 'provider_app_secret'::text) AND (EXISTS ( SELECT 1 FROM awcms_channel_provider_apps p WHERE ((p.tenant_id = awcms_channel_secrets.tenant_id) AND (p.secret_id = awcms_channel_secrets.id)))))`;
 
 /**
  * sql/479: every row and value bound of `awcms_social_token`, pinned with its
@@ -11548,7 +11558,7 @@ export const SOCIAL_TOKEN_PINNED_POLICIES: readonly PinnedPolicy[] = [
     policy: "awcms_channel_secrets_social_token_read",
     role: SOCIAL_TOKEN_ROLE,
     command: "r",
-    expression: `(${SOCIAL_TOKEN_SECRET_VIEW})`
+    expression: `(${SOCIAL_TOKEN_SECRET_READ_VIEW})`
   },
   {
     table: "awcms_channel_secrets",
