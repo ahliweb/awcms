@@ -785,7 +785,7 @@ export async function teardownIntegrationDatabase(): Promise<void> {
  * `awcms_workflow_resource_retention` (sql/756, ADR-0185) is preserved too: the
  * per-resource retention floors are migration-seeded, no application role can
  * write the table, and wiping it would silently turn every 120-month floor into
- * the 24-month default.
+ * the 1,825-day default.
  *
  * ALSO resets the two pieces of PROCESS-GLOBAL in-memory state `withTenant`
  * consults on every call: the database circuit breaker and the work-class

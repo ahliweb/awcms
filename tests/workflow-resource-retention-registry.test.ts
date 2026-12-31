@@ -5,7 +5,7 @@
  * `resourceType` has a row in `awcms_workflow_resource_retention` (seeded by a
  * migration; no application role can write the table).
  *
- * A type with no row would silently get the 24-month default, which is what
+ * A type with no row would silently get the 1,825-day default, which is what
  * "everything else" means; the point is that a regulated resource cannot be
  * added without someone writing its floor down. The mutation proofs are in this
  * file: the checker is run over synthetic sources and migrations.

@@ -28,6 +28,7 @@ import {
   purgeWorkflowInstance
 } from "../src/modules/workflow-approval/application/workflow-retention-purge";
 import {
+  WORKFLOW_PURGE_RETENTION_DAYS,
   isWorkflowPurgeEnabled,
   resolveWorkflowPurgeMode
 } from "../src/modules/workflow-approval/domain/workflow-purge-config";
@@ -428,5 +429,31 @@ describe("the job descriptor and the schedule", () => {
     >;
 
     expect(scripts["workflow:purge"]).toBe("bun scripts/workflow-purge.ts");
+  });
+});
+
+describe("the retention period (sql/1480, owner decision of 1 January 2027)", () => {
+  test("the SQL literal is the named constant, everywhere the period is stated", () => {
+    const sql = read(
+      "sql/1480_awcms_workflow_history_retention_1825_days.sql"
+    ).replace(/^--.*$/gm, "");
+
+    expect(WORKFLOW_PURGE_RETENTION_DAYS).toBe(1825);
+    // Instance and delegation eligibility, their candidate scans (two branches
+    // for instances) and the four cut-offs of the dry-run breakdown.
+    expect(
+      sql.split(`now() - interval '${WORKFLOW_PURGE_RETENTION_DAYS} days'`)
+    ).toHaveLength(10);
+    expect(sql).not.toContain("interval '24 months'");
+  });
+
+  test("it changes no grant beyond re-creating the breakdown's own", () => {
+    const sql = read(
+      "sql/1480_awcms_workflow_history_retention_1825_days.sql"
+    ).replace(/^--.*$/gm, "");
+
+    expect(sql.match(/^GRANT [^;]+;/gm)).toEqual([
+      "GRANT EXECUTE ON FUNCTION awcms_workflow_purge_dry_run_breakdown(uuid, integer)\n  TO awcms_workflow_purge;"
+    ]);
   });
 });

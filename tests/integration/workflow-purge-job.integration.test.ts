@@ -328,13 +328,13 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
   describe("what a run removes", () => {
     test("only finished instances past their window go, whole; young, pending and floored ones stay; nothing else is touched", async () => {
-      const old = await seedInstance({ months: 30 });
-      const older = await seedInstance({ months: 40, status: "rejected" });
-      const cancelled = await seedInstance({ months: 26, status: "cancelled" });
-      const young = await seedInstance({ months: 23 });
-      const pending = await seedInstance({ months: 40, status: "pending" });
+      const old = await seedInstance({ months: 66 });
+      const older = await seedInstance({ months: 76, status: "rejected" });
+      const cancelled = await seedInstance({ months: 62, status: "cancelled" });
+      const young = await seedInstance({ months: 59 });
+      const pending = await seedInstance({ months: 76, status: "pending" });
       const floored = await seedInstance({
-        months: 30,
+        months: 66,
         resourceType: "hr_attendance_correction"
       });
 
@@ -359,8 +359,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("every tenant is walked, whatever its status; --tenant restricts a run to one", async () => {
-      const one = await seedInstance({ months: 30, tenant: T1 });
-      const two = await seedInstance({ months: 30, tenant: T2 });
+      const one = await seedInstance({ months: 66, tenant: T1 });
+      const two = await seedInstance({ months: 66, tenant: T2 });
 
       const restricted = await runWorkflowPurge(
         jobSql!,
@@ -382,8 +382,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a rerun is idempotent: nothing more is deleted, no second audit row, the tombstones stay", async () => {
-      await seedInstance({ months: 30 });
-      await seedInstance({ months: 31 });
+      await seedInstance({ months: 66 });
+      await seedInstance({ months: 67 });
 
       const first = await runWorkflowPurge(jobSql!, {});
       const second = await runWorkflowPurge(jobSql!, {});
@@ -396,8 +396,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the dry run counts what a run would reach and deletes, tombstones and audits nothing", async () => {
-      const a = await seedInstance({ months: 30 });
-      const b = await seedInstance({ months: 31 });
+      const a = await seedInstance({ months: 66 });
+      const b = await seedInstance({ months: 67 });
 
       await seedInstance({ months: 5 });
 
@@ -420,9 +420,9 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
   });
 
   describe("the window and the floors, at their boundaries", () => {
-    test("the default 24 months: kept just short of the window, purged just past it", async () => {
-      const short = await seedInstance({ months: 23, days: 27 });
-      const past = await seedInstance({ months: 24, days: 1 });
+    test("the default 1,825 days: kept just short of the window, purged just past it", async () => {
+      const short = await seedInstance({ months: 0, days: 1824 });
+      const past = await seedInstance({ months: 0, days: 1826 });
 
       const result = await runWorkflowPurge(jobSql!, {});
 
@@ -446,7 +446,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
           days: 1,
           resourceType
         });
-        // The 24-month default still applies to a type with no floor row, at the
+        // The 1,825-day default still applies to a type with no floor row, at the
         // same age that the floor holds.
         const unregistered = await seedInstance({
           months: 119,
@@ -469,7 +469,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
     test("the floor of a floored type also applies in the candidate list the job reads", async () => {
       await seedInstance({
-        months: 60,
+        months: 96,
         resourceType: "procurement_document"
       });
 
@@ -541,7 +541,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
   describe("legal holds", () => {
     test("a held instance survives, for a tenant-wide hold and for a workflow descriptor hold; a hold on another descriptor does not hold it; a released hold lets it go", async () => {
-      const kept = await seedInstance({ months: 30 });
+      const kept = await seedInstance({ months: 66 });
       const tenantWide = await insertHold(T1);
 
       const held = await runWorkflowPurge(jobSql!, {});
@@ -591,7 +591,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the 30-day grace after a release (owner decision of 17 December 2026): released 29 days ago still holds, 31 days ago does not; the dry run agrees", async () => {
-      const kept = await seedInstance({ months: 30 });
+      const kept = await seedInstance({ months: 66 });
       const hold = await insertHold(T1);
 
       await getAdminSql()`
@@ -635,8 +635,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a hold on one tenant does not hold another tenant's instances", async () => {
-      const one = await seedInstance({ months: 30, tenant: T1 });
-      const two = await seedInstance({ months: 30, tenant: T2 });
+      const one = await seedInstance({ months: 66, tenant: T1 });
+      const two = await seedInstance({ months: 66, tenant: T2 });
 
       await insertHold(T1);
       await runWorkflowPurge(jobSql!, {});
@@ -646,7 +646,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a hold committed after the purge transaction began, but before it took the lock, is honoured (Issue #2107)", async () => {
-      const target = await seedInstance({ months: 30 });
+      const target = await seedInstance({ months: 66 });
 
       // The purge transaction BEGINs first: its `now()` is fixed here.
       const outcome = await inTenant(jobSql!, T1, async (tx) => {
@@ -675,8 +675,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a hold creator waits for the batch in flight, and the purge that follows the hold sees it", async () => {
-      const first = await seedInstance({ months: 30 });
-      const second = await seedInstance({ months: 31 });
+      const first = await seedInstance({ months: 66 });
+      const second = await seedInstance({ months: 67 });
 
       // A purge batch in flight: it holds the shared lock and has deleted `first`.
       let finishBatch!: () => void;
@@ -732,7 +732,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a pass that is waiting for the lock behind a hold creator sees the hold when the creator commits", async () => {
-      const target = await seedInstance({ months: 30 });
+      const target = await seedInstance({ months: 66 });
       let commit!: () => void;
       const gate = new Promise<void>((resolve) => {
         commit = resolve;
@@ -778,7 +778,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
   describe("batches, the cursor and failure isolation", () => {
     test("250 eligible instances with a batch of 100 are all reached, oldest first, in three bounded passes", async () => {
-      // 250 instances completed 25 months and 1..250 days ago: the oldest has the
+      // 250 instances completed 61 months and 1..250 days ago: the oldest has the
       // largest day count.
       await getAdminSql().begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
@@ -787,7 +787,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
             (tenant_id, workflow_definition_id, resource_type, resource_id, status,
              requested_by_tenant_user_id, completed_at, updated_at)
           SELECT ${T1}, ${definitions[T1]!}, 'doc', gen_random_uuid()::text, 'approved',
-                 ${REQUESTER}, now() - make_interval(months => 25, days => n), now()
+                 ${REQUESTER}, now() - make_interval(months => 61, days => n), now()
           FROM generate_series(1, 250) AS n
         `;
       });
@@ -842,7 +842,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
     test("one run with several passes drains the backlog and writes one audit row per pass", async () => {
       for (let n = 1; n <= 5; n += 1) {
-        await seedInstance({ months: 25, days: n });
+        await seedInstance({ months: 61, days: n });
       }
 
       const result = await runWorkflowPurge(
@@ -866,9 +866,9 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the candidate cursor is strict, both halves or neither, and an unfinished one is refused", async () => {
-      const a = await seedInstance({ months: 40 });
-      const b = await seedInstance({ months: 35 });
-      const c = await seedInstance({ months: 30 });
+      const a = await seedInstance({ months: 76 });
+      const b = await seedInstance({ months: 71 });
+      const c = await seedInstance({ months: 66 });
       const page = (after: string | null, id: string | null) =>
         inTenant(jobSql!, T1, async (tx) => {
           return (await tx`
@@ -920,8 +920,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("one tenant's unexpected failure does not stop the others, rolls back its own instance whole, and is retried by the next run", async () => {
-      const one = await seedInstance({ months: 30, tenant: T1 });
-      const two = await seedInstance({ months: 30, tenant: T2 });
+      const one = await seedInstance({ months: 66, tenant: T1 });
+      const two = await seedInstance({ months: 66, tenant: T2 });
 
       // A trigger that makes ONLY tenant T1's tombstone insert fail with an
       // error the job must NOT treat as a skip.
@@ -966,8 +966,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
   describe("the audit row of a batch", () => {
     test("one row per batch: counts only, no person, no resource id, in the job's own vocabulary", async () => {
-      await seedInstance({ months: 30 });
-      await seedInstance({ months: 31 });
+      await seedInstance({ months: 66 });
+      await seedInstance({ months: 67 });
 
       await runWorkflowPurge(jobSql!, {});
 
@@ -1161,7 +1161,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the job role cannot delete a workflow row itself: only the function can", async () => {
-      const kept = await seedInstance({ months: 30 });
+      const kept = await seedInstance({ months: 66 });
 
       for (const statement of [
         (tx: Bun.TransactionSQL) =>
@@ -1203,7 +1203,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
              created_by_tenant_user_id, revoked_at)
           VALUES (
             ${tenant}, ${DELEGATOR}, ${spec.delegate ?? DELEGATE},
-            now() - make_interval(months => ${spec.fromMonths ?? 60}),
+            now() - make_interval(months => ${spec.fromMonths ?? 96}),
             ${
               spec.endedMonths === undefined
                 ? null
@@ -1269,16 +1269,16 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
       }[];
     }
 
-    test("a delegation is purged 24 months after it was revoked or expired; a younger one, and an open-ended active one, stay", async () => {
-      const revoked = await seedDelegation({ revokedMonths: 25 });
-      const expired = await seedDelegation({ endedMonths: 26 });
-      const revokedYoung = await seedDelegation({ revokedMonths: 23 });
+    test("a delegation is purged 1,825 days after it was revoked or expired; a younger one, and an open-ended active one, stay", async () => {
+      const revoked = await seedDelegation({ revokedMonths: 61 });
+      const expired = await seedDelegation({ endedMonths: 62 });
+      const revokedYoung = await seedDelegation({ revokedMonths: 59 });
       const expiredYoung = await seedDelegation({ endedMonths: 10 });
       const openEnded = await seedDelegation({});
-      // Revoked 25 months ago although its effective_to is later: the
+      // Revoked 61 months ago although its effective_to is later: the
       // revocation ends it, so it is eligible on that clock.
       const revokedEarly = await seedDelegation({
-        revokedMonths: 25,
+        revokedMonths: 61,
         endedMonths: 2
       });
 
@@ -1307,16 +1307,16 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a delegation is held while a surviving decision cites it, and goes in the same job run once that instance is purged", async () => {
-      const cited = await seedDelegation({ revokedMonths: 25 });
+      const cited = await seedDelegation({ revokedMonths: 61 });
       const lonely = await seedDelegation({
-        revokedMonths: 25,
+        revokedMonths: 61,
         delegate: OTHER_DELEGATE
       });
       // A young instance (not purgeable) carrying an on-behalf decision made
       // inside the delegation window: it survives, so the delegation is held.
       const young = await seedInstance({ months: 3 });
 
-      await seedOnBehalfDecision(young.instanceId, 30);
+      await seedOnBehalfDecision(young.instanceId, 66);
 
       const held = await runWorkflowDelegationPurge(jobSql!, {});
 
@@ -1326,9 +1326,9 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
       // An old instance carrying such a decision: the instance purge frees the
       // delegation, and the delegation phase of the same run takes it.
-      const old = await seedInstance({ months: 30 });
+      const old = await seedInstance({ months: 66 });
 
-      await seedOnBehalfDecision(old.instanceId, 30);
+      await seedOnBehalfDecision(old.instanceId, 66);
       await getAdminSql().begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
         await tx`DELETE FROM awcms_workflow_decisions WHERE on_behalf_of_tenant_user_id IS NOT NULL
@@ -1352,13 +1352,13 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
     test("a decision outside the delegation window, or by another delegate, does not hold it", async () => {
       const delegation = await seedDelegation({
-        revokedMonths: 25,
-        fromMonths: 40
+        revokedMonths: 61,
+        fromMonths: 76
       });
       const young = await seedInstance({ months: 3 });
 
-      // Made 50 months ago: before the window opened 40 months ago.
-      await seedOnBehalfDecision(young.instanceId, 50);
+      // Made 86 months ago: before the window opened 76 months ago.
+      await seedOnBehalfDecision(young.instanceId, 86);
 
       expect((await runWorkflowDelegationDryRun(jobSql!, {})).eligible).toBe(1);
       expect(
@@ -1368,7 +1368,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("legal holds: tenant-wide and workflow.workflow_delegations hold it, workflow.workflow_instances does not, and a release holds for 30 days (29 days holds, 31 days does not)", async () => {
-      const delegation = await seedDelegation({ revokedMonths: 30 });
+      const delegation = await seedDelegation({ revokedMonths: 66 });
 
       await insertHold(T1, "workflow.workflow_instances");
 
@@ -1415,8 +1415,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("another tenant's delegation is not touched by a hold or a run on this one; every tenant is walked", async () => {
-      const one = await seedDelegation({ revokedMonths: 30, tenant: T1 });
-      const two = await seedDelegation({ revokedMonths: 30, tenant: T2 });
+      const one = await seedDelegation({ revokedMonths: 66, tenant: T1 });
+      const two = await seedDelegation({ revokedMonths: 66, tenant: T2 });
 
       await insertHold(T1);
       await runWorkflowDelegationPurge(jobSql!, {});
@@ -1426,7 +1426,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the dry run counts and deletes, tombstones and audits nothing", async () => {
-      const delegation = await seedDelegation({ revokedMonths: 30 });
+      const delegation = await seedDelegation({ revokedMonths: 66 });
 
       const dry = await runWorkflowDelegationDryRun(jobSql!, {});
 
@@ -1438,8 +1438,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("one audit row per tenant pass: counts only, in its own vocabulary; the policy bounds its shape", async () => {
-      await seedDelegation({ revokedMonths: 30 });
-      await seedDelegation({ revokedMonths: 31, delegate: OTHER_DELEGATE });
+      await seedDelegation({ revokedMonths: 66 });
+      await seedDelegation({ revokedMonths: 67, delegate: OTHER_DELEGATE });
 
       await runWorkflowDelegationPurge(jobSql!, {
         correlationId: "00000000-0000-4000-8000-000000000001"
@@ -1497,7 +1497,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
     test("the job role cannot delete a delegation itself, the application role no longer can, and the functions refuse another tenant and answer false for the unknown or the young", async () => {
       const young = await seedDelegation({ revokedMonths: 5 });
-      const eligible = await seedDelegation({ revokedMonths: 30 });
+      const eligible = await seedDelegation({ revokedMonths: 66 });
 
       await assertRejected(
         inTenant(
@@ -1690,10 +1690,10 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     test("the trigger layer and the RESTRICTIVE floor, as the purge owner and as a role that was re-granted DELETE", async () => {
       const young = await seedDelegation({ revokedMonths: 5 });
       const held = await seedDelegation({
-        revokedMonths: 30,
+        revokedMonths: 66,
         delegate: OTHER_DELEGATE
       });
-      const free = await seedDelegation({ revokedMonths: 30 });
+      const free = await seedDelegation({ revokedMonths: 66 });
 
       await insertHold(T1, "workflow.workflow_delegations");
 
@@ -1780,8 +1780,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("an active hold that lapsed 29 days ago still holds a delegation and an instance; one that lapsed 31 days ago does not (the same 30 days as a release)", async () => {
-      const delegation = await seedDelegation({ revokedMonths: 30 });
-      const instance = await seedInstance({ months: 30 });
+      const delegation = await seedDelegation({ revokedMonths: 66 });
+      const instance = await seedInstance({ months: 66 });
       const hold = (await getAdminSql()`
         INSERT INTO awcms_data_lifecycle_legal_holds
           (tenant_id, descriptor_key, scope_description, reason, authority_reference,
@@ -1895,12 +1895,12 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     }
 
     test("every bucket, with the exclusive ones adding up to the finished total", async () => {
-      await seedInstance({ months: 30 }); // eligible
-      await seedInstance({ months: 31, status: "rejected" }); // eligible
+      await seedInstance({ months: 66 }); // eligible
+      await seedInstance({ months: 67, status: "rejected" }); // eligible
       await seedInstance({ months: 5 }); // too young: in no bucket
-      await seedInstance({ months: 40, status: "pending" }); // not finished
+      await seedInstance({ months: 76, status: "pending" }); // not finished
       await seedInstance({
-        months: 30,
+        months: 66,
         resourceType: "hr_attendance_correction"
       }); // floor
       const hr = await seedInstance({ months: 200 });
@@ -1914,7 +1914,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
       const b = await breakdown();
 
-      expect(b.instancesFinishedPast24m).toBe(6);
+      expect(b.instancesFinishedPastPeriod).toBe(6);
       expect(b.instancesHeldByFloor).toBe(1);
       expect(b.instancesHeldByReferrer).toBe(3);
       expect(b.instancesHeldByOtherReferrer).toBe(0);
@@ -1931,7 +1931,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
           b.instancesHeldByLegalHold +
           b.instancesNotTombstonable +
           b.instancesEligible
-      ).toBe(b.instancesFinishedPast24m);
+      ).toBe(b.instancesFinishedPastPeriod);
 
       // The eligible count is what the dry run and a real run reach.
       expect((await runWorkflowPurgeDryRun(jobSql!, {})).eligible).toBe(
@@ -1940,16 +1940,16 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the scan is bounded: a capped tenant answers a lower bound over the OLDEST rows and says so", async () => {
-      await seedInstance({ months: 50 });
-      await seedInstance({ months: 40 });
-      await seedInstance({ months: 30 });
+      await seedInstance({ months: 86 });
+      await seedInstance({ months: 76 });
+      await seedInstance({ months: 66 });
 
       const capped = await inTenant(jobSql!, T1, (tx) =>
         readWorkflowPurgeBreakdown(tx as unknown as Bun.SQL, T1, 2)
       );
 
       expect(capped.capped).toBe(true);
-      expect(capped.instancesFinishedPast24m).toBe(2);
+      expect(capped.instancesFinishedPastPeriod).toBe(2);
       expect(capped.instancesEligible).toBe(2);
 
       const exact = await inTenant(jobSql!, T1, (tx) =>
@@ -1960,20 +1960,20 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
       expect(exact.instancesEligible).toBe(3);
 
       // Delegations are bounded the same way.
-      await seedEndedDelegation(30);
-      await seedEndedDelegation(31);
-      await seedEndedDelegation(32);
+      await seedEndedDelegation(66);
+      await seedEndedDelegation(67);
+      await seedEndedDelegation(68);
 
       const delegations = await inTenant(jobSql!, T1, (tx) =>
         readWorkflowPurgeBreakdown(tx as unknown as Bun.SQL, T1, 2)
       );
 
       expect(delegations.capped).toBe(true);
-      expect(delegations.delegationsEndedPast24m).toBe(2);
+      expect(delegations.delegationsEndedPastPeriod).toBe(2);
     });
 
     test("the cap is clamped like the candidate limit", async () => {
-      await seedInstance({ months: 30 });
+      await seedInstance({ months: 66 });
 
       const rows = (await inTenant(
         jobSql!,
@@ -2009,8 +2009,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a legal hold, an expired one inside the 30-day grace and a recently released one hold; an old release does not", async () => {
-      await seedInstance({ months: 30 });
-      await seedInstance({ months: 30 });
+      await seedInstance({ months: 66 });
+      await seedInstance({ months: 66 });
 
       const hold = await insertHold(T1);
       let b = await breakdown();
@@ -2041,7 +2041,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a hold on another module's descriptor does not hold a workflow instance", async () => {
-      await seedInstance({ months: 30 });
+      await seedInstance({ months: 66 });
       await insertHold(T1, "media.assets");
 
       const b = await breakdown();
@@ -2051,7 +2051,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("an instance that cannot be tombstoned is reported apart and never eligible", async () => {
-      const bad = await seedInstance({ months: 30 });
+      const bad = await seedInstance({ months: 66 });
 
       await getAdminSql().begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
@@ -2068,8 +2068,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("delegations: cited by a surviving decision, held by a legal hold, eligible; open-ended and young ones are in none", async () => {
-      const cited = await seedEndedDelegation(30);
-      const free = await seedEndedDelegation(31);
+      const cited = await seedEndedDelegation(66);
+      const free = await seedEndedDelegation(67);
 
       await seedEndedDelegation(3); // young
       await getAdminSql().begin(async (tx) => {
@@ -2078,7 +2078,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
           INSERT INTO awcms_workflow_delegations
             (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id,
              effective_from, reason, status, created_by_tenant_user_id)
-          VALUES (${T1}, ${DELEGATOR_B}, ${DELEGATE}, now() - interval '60 months',
+          VALUES (${T1}, ${DELEGATOR_B}, ${DELEGATE}, now() - interval '96 months',
                   'open', 'active', ${REQUESTER})
         `;
       });
@@ -2099,14 +2099,14 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
             (tenant_id, workflow_task_id, decision, decided_by_tenant_user_id,
              on_behalf_of_tenant_user_id, created_at)
           VALUES (${T1}, ${task[0]!.id}, 'approve', ${DELEGATE}, ${DELEGATOR_B},
-                  now() - interval '40 months')
+                  now() - interval '76 months')
         `;
       });
 
       let b = await breakdown();
 
-      // 40 months ago lies inside both windows (30+12=42 .. 30 and 43 .. 31).
-      expect(b.delegationsEndedPast24m).toBe(2);
+      // 76 months ago lies inside both windows (66+12=78 .. 66 and 79 .. 67).
+      expect(b.delegationsEndedPastPeriod).toBe(2);
       expect(b.delegationsCitedByDecision).toBe(2);
       expect(b.delegationsEligible).toBe(0);
 
@@ -2126,7 +2126,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("counts only: the row has no id, name or content column", async () => {
-      await seedInstance({ months: 30 });
+      await seedInstance({ months: 66 });
 
       const rows = (await inTenant(
         jobSql!,
@@ -2162,9 +2162,9 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("it never reports another tenant's rows", async () => {
-      await seedInstance({ months: 30, tenant: T2 });
+      await seedInstance({ months: 66, tenant: T2 });
 
-      expect((await breakdown(T1)).instancesFinishedPast24m).toBe(0);
+      expect((await breakdown(T1)).instancesFinishedPastPeriod).toBe(0);
       expect((await breakdown(T2)).instancesEligible).toBe(1);
     });
 
@@ -2183,9 +2183,9 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the runner walks every tenant, totals them, deletes nothing and writes no audit row", async () => {
-      const one = await seedInstance({ months: 30, tenant: T1 });
+      const one = await seedInstance({ months: 66, tenant: T1 });
 
-      await seedInstance({ months: 30, tenant: T2 });
+      await seedInstance({ months: 66, tenant: T2 });
 
       const report = await runWorkflowPurgeBreakdown(jobSql!, {});
 
@@ -2207,7 +2207,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("the entrypoint prints the breakdown in a dry run", async () => {
-      await seedInstance({ months: 30 });
+      await seedInstance({ months: 66 });
 
       const run = await runScript(["--dry-run"]);
 
@@ -2220,7 +2220,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
   describe("the entrypoint, as its own process with only its own login", () => {
     test("a dry run (the default) reports, deletes nothing and exits 0", async () => {
-      const kept = await seedInstance({ months: 30 });
+      const kept = await seedInstance({ months: 66 });
       const run = await runScript(["--dry-run"]);
 
       expect(run.stderr).not.toContain("REFUSED");
@@ -2238,7 +2238,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("--commit without WORKFLOW_PURGE_ENABLED is refused with exit 1 and deletes nothing", async () => {
-      const kept = await seedInstance({ months: 30 });
+      const kept = await seedInstance({ months: 66 });
       const run = await runScript(["--commit"]);
 
       expect(run.code).toBe(1);
@@ -2247,8 +2247,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("--commit with the gate deletes, and --tenant limits it to one tenant", async () => {
-      const one = await seedInstance({ months: 30, tenant: T1 });
-      const two = await seedInstance({ months: 30, tenant: T2 });
+      const one = await seedInstance({ months: 66, tenant: T1 });
+      const two = await seedInstance({ months: 66, tenant: T2 });
       const run = await runScript(["--commit", `--tenant=${T1}`], {
         WORKFLOW_PURGE_ENABLED: "true"
       });
@@ -2261,7 +2261,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
 
     test("a shared login in the environment refuses the job before it connects", async () => {
-      const kept = await seedInstance({ months: 30 });
+      const kept = await seedInstance({ months: 66 });
       const run = await runScript(["--dry-run"], {
         WORKER_DATABASE_URL: "postgres://awcms_worker:x@127.0.0.1:1/none"
       });
@@ -2277,7 +2277,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
       adminUrl.username = new URL(process.env.DATABASE_URL!).username;
       adminUrl.password = new URL(process.env.DATABASE_URL!).password;
 
-      const kept = await seedInstance({ months: 30 });
+      const kept = await seedInstance({ months: 66 });
       const run = await runScript(["--commit"], {
         WORKFLOW_PURGE_ENABLED: "true",
         WORKFLOW_PURGE_DATABASE_URL: adminUrl.toString()

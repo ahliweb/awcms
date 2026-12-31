@@ -3,7 +3,7 @@
  * slice S4 (section 8).
  *
  * A delegation is removed when its own clock allows it: COALESCE(revoked_at,
- * effective_to) is older than 24 months, no surviving decision cites it as the
+ * effective_to) is older than 1,825 days, no surviving decision cites it as the
  * authority behind an `on_behalf_of`, and no legal hold (tenant-wide or on
  * `workflow.workflow_delegations`, with the 30-day grace after a release) covers
  * it. `awcms_workflow_purge_delegation` (`sql/956`) decides all of that inside the

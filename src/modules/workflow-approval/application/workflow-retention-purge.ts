@@ -1,7 +1,7 @@
 /**
  * The workflow retention purge, caller side — Issue #1818, ADR-0185 slice S3.
  *
- * A finished approval (approved, rejected, cancelled) is removed WHOLE, 24 months
+ * A finished approval (approved, rejected, cancelled) is removed WHOLE, 1,825 days
  * after the database stamped its completion, or after the floor of its resource
  * type if longer, by `awcms_workflow_purge_instance` (`sql/795`). That function
  * is the one place that decides, inside the database and on the database clock,

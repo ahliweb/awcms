@@ -85,7 +85,7 @@ export const WORKFLOW_RETENTION_FUNCTIONS: readonly PinnedPlainFunction[] = [
     returns: "boolean",
     searchPath: "pg_catalog, public, pg_temp",
     executors: [WORKFLOW_PURGE_OWNER_ROLE],
-    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
+    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < LEAST( now() - interval '1825 days', now() - make_interval( months => COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
   },
   {
     signature: "awcms_workflow_delegation_purge_eligible(uuid,uuid)",
@@ -94,7 +94,7 @@ export const WORKFLOW_RETENTION_FUNCTIONS: readonly PinnedPlainFunction[] = [
     returns: "boolean",
     searchPath: "pg_catalog, public, pg_temp",
     executors: [WORKFLOW_PURGE_OWNER_ROLE],
-    body: "SELECT COALESCE(( SELECT COALESCE(d.revoked_at, d.effective_to) IS NOT NULL AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' AND NOT EXISTS ( SELECT 1 FROM public.awcms_workflow_decisions x WHERE x.tenant_id = d.tenant_id AND x.on_behalf_of_tenant_user_id = d.delegator_tenant_user_id AND x.decided_by_tenant_user_id = d.delegate_tenant_user_id AND x.created_at >= d.effective_from AND x.created_at <= COALESCE(d.revoked_at, d.effective_to) ) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = d.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key = 'workflow.workflow_delegations') ) FROM public.awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND d.id = p_delegation_id ), false)"
+    body: "SELECT COALESCE(( SELECT COALESCE(d.revoked_at, d.effective_to) IS NOT NULL AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '1825 days' AND NOT EXISTS ( SELECT 1 FROM public.awcms_workflow_decisions x WHERE x.tenant_id = d.tenant_id AND x.on_behalf_of_tenant_user_id = d.delegator_tenant_user_id AND x.decided_by_tenant_user_id = d.delegate_tenant_user_id AND x.created_at >= d.effective_from AND x.created_at <= COALESCE(d.revoked_at, d.effective_to) ) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = d.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key = 'workflow.workflow_delegations') ) FROM public.awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND d.id = p_delegation_id ), false)"
   }
 ];
 
@@ -523,7 +523,7 @@ export const WORKFLOW_PURGE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     executors: [WORKFLOW_PURGE_JOB_ROLE],
     searchPath: "public, pg_temp",
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'workflow purge candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; -- A cursor is both halves or neither: half of one would restart the scan -- silently from the wrong place. IF (p_after_completed_at IS NULL) <> (p_after_id IS NULL) THEN RAISE EXCEPTION 'a workflow purge cursor is a completion instant and an id together' USING ERRCODE = '22023'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; IF p_after_completed_at IS NULL THEN RETURN QUERY SELECT i.id, COALESCE(i.completed_at, i.updated_at) FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months' AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id) ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_limit; ELSE RETURN QUERY SELECT i.id, COALESCE(i.completed_at, i.updated_at) FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND (COALESCE(i.completed_at, i.updated_at), i.id) > (p_after_completed_at, p_after_id) AND char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months' AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id) ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_limit; END IF; END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'workflow purge candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; -- A cursor is both halves or neither: half of one would restart the scan -- silently from the wrong place. IF (p_after_completed_at IS NULL) <> (p_after_id IS NULL) THEN RAISE EXCEPTION 'a workflow purge cursor is a completion instant and an id together' USING ERRCODE = '22023'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; IF p_after_completed_at IS NULL THEN RETURN QUERY SELECT i.id, COALESCE(i.completed_at, i.updated_at) FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AND COALESCE(i.completed_at, i.updated_at) < now() - interval '1825 days' AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id) ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_limit; ELSE RETURN QUERY SELECT i.id, COALESCE(i.completed_at, i.updated_at) FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND (COALESCE(i.completed_at, i.updated_at), i.id) > (p_after_completed_at, p_after_id) AND char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AND COALESCE(i.completed_at, i.updated_at) < now() - interval '1825 days' AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id) ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_limit; END IF; END;"
   },
   {
     signature: "awcms_workflow_purge_instance(uuid,uuid)",
@@ -541,7 +541,7 @@ export const WORKFLOW_PURGE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     executors: [WORKFLOW_PURGE_JOB_ROLE],
     searchPath: "public, pg_temp",
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'workflow delegation purge candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF (p_after_ended_at IS NULL) <> (p_after_id IS NULL) THEN RAISE EXCEPTION 'a workflow purge cursor is an instant and an id together' USING ERRCODE = '22023'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; RETURN QUERY SELECT d.id, COALESCE(d.revoked_at, d.effective_to) FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' AND (p_after_id IS NULL OR (COALESCE(d.revoked_at, d.effective_to), d.id) > (p_after_ended_at, p_after_id)) AND awcms_workflow_delegation_purge_eligible(d.tenant_id, d.id) ORDER BY COALESCE(d.revoked_at, d.effective_to), d.id LIMIT p_limit; END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'workflow delegation purge candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF (p_after_ended_at IS NULL) <> (p_after_id IS NULL) THEN RAISE EXCEPTION 'a workflow purge cursor is an instant and an id together' USING ERRCODE = '22023'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; RETURN QUERY SELECT d.id, COALESCE(d.revoked_at, d.effective_to) FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '1825 days' AND (p_after_id IS NULL OR (COALESCE(d.revoked_at, d.effective_to), d.id) > (p_after_ended_at, p_after_id)) AND awcms_workflow_delegation_purge_eligible(d.tenant_id, d.id) ORDER BY COALESCE(d.revoked_at, d.effective_to), d.id LIMIT p_limit; END;"
   },
   {
     signature: "awcms_workflow_purge_delegation(uuid,uuid)",
@@ -558,7 +558,7 @@ export const WORKFLOW_PURGE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     executors: [WORKFLOW_PURGE_JOB_ROLE],
     searchPath: "public, pg_temp",
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'the workflow purge breakdown is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_row_cap IS NULL OR p_row_cap < 1 THEN p_row_cap := 1; ELSIF p_row_cap > 5000 THEN p_row_cap := 5000; END IF; RETURN QUERY WITH base_all AS ( SELECT i.id, COALESCE(i.completed_at, i.updated_at) AS ended_at, char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AS tombstonable, COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AS past_floor FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months' ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_row_cap + 1 ), base_numbered AS ( SELECT a.*, row_number() OVER (ORDER BY a.ended_at, a.id) AS rn FROM base_all a ), base AS ( SELECT n.id, n.tombstonable, n.past_floor FROM base_numbered n WHERE n.rn <= p_row_cap ), flagged AS ( SELECT b.id, b.tombstonable, b.past_floor, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_hr_attendance_corrections c WHERE c.tenant_id = p_tenant_id AND c.workflow_instance_id = b.id ) AS by_hr, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_procurement_documents d WHERE d.tenant_id = p_tenant_id AND d.approval_instance_id = b.id ) AS by_procurement, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_omes_operation_requests o WHERE o.tenant_id = p_tenant_id AND o.workflow_instance_id = b.id ) AS by_omes_request, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_omes_ai_egress_approvals a WHERE a.tenant_id = p_tenant_id AND a.workflow_instance_id = b.id ) AS by_omes_egress FROM base b ), decided AS ( SELECT f.*, f.past_floor AND awcms_workflow_instance_referenced(p_tenant_id, f.id) AS referenced, CASE WHEN f.past_floor AND NOT awcms_workflow_instance_referenced(p_tenant_id, f.id) THEN awcms_workflow_instance_purge_eligible(p_tenant_id, f.id) END AS may_go FROM flagged f ), instance_counts AS ( SELECT count(*) AS finished, count(*) FILTER (WHERE NOT d.past_floor) AS by_floor, count(*) FILTER (WHERE d.referenced) AS by_referrer, count(*) FILTER ( WHERE d.referenced AND NOT (d.by_hr OR d.by_procurement OR d.by_omes_request OR d.by_omes_egress) ) AS by_other, count(*) FILTER (WHERE d.by_hr) AS r_hr, count(*) FILTER (WHERE d.by_procurement) AS r_procurement, count(*) FILTER (WHERE d.by_omes_request) AS r_omes_request, count(*) FILTER (WHERE d.by_omes_egress) AS r_omes_egress, count(*) FILTER (WHERE d.may_go IS NOT NULL AND NOT d.may_go) AS by_hold, count(*) FILTER (WHERE d.may_go AND NOT d.tombstonable) AS untomb, count(*) FILTER (WHERE d.may_go AND d.tombstonable) AS eligible FROM decided d ), delegation_flags AS ( SELECT d.id, EXISTS ( SELECT 1 FROM awcms_workflow_decisions x WHERE x.tenant_id = d.tenant_id AND x.on_behalf_of_tenant_user_id = d.delegator_tenant_user_id AND x.decided_by_tenant_user_id = d.delegate_tenant_user_id AND x.created_at >= d.effective_from AND x.created_at <= COALESCE(d.revoked_at, d.effective_to) ) AS cited FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' ORDER BY COALESCE(d.revoked_at, d.effective_to), d.id LIMIT p_row_cap ), delegation_over AS ( SELECT count(*) > p_row_cap AS over FROM ( SELECT 1 FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' LIMIT p_row_cap + 1 ) q ), delegation_decided AS ( SELECT f.cited, CASE WHEN f.cited THEN NULL ELSE awcms_workflow_delegation_purge_eligible(p_tenant_id, f.id) END AS may_go FROM delegation_flags f ), delegation_counts AS ( SELECT count(*) AS ended, count(*) FILTER (WHERE x.cited) AS cited, count(*) FILTER (WHERE x.may_go IS NOT NULL AND NOT x.may_go) AS by_hold, count(*) FILTER (WHERE x.may_go) AS eligible FROM delegation_decided x ) SELECT ic.finished, ic.by_floor, ic.by_referrer, ic.by_other, ic.r_hr, ic.r_procurement, ic.r_omes_request, ic.r_omes_egress, ic.by_hold, ic.untomb, ic.eligible, dc.ended, dc.cited, dc.by_hold, dc.eligible, (SELECT count(*) > p_row_cap FROM base_all) OR (SELECT over FROM delegation_over) FROM instance_counts ic CROSS JOIN delegation_counts dc; END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'the workflow purge breakdown is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_row_cap IS NULL OR p_row_cap < 1 THEN p_row_cap := 1; ELSIF p_row_cap > 5000 THEN p_row_cap := 5000; END IF; RETURN QUERY WITH base_all AS ( SELECT i.id, COALESCE(i.completed_at, i.updated_at) AS ended_at, char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AS tombstonable, COALESCE(i.completed_at, i.updated_at) < LEAST( now() - interval '1825 days', now() - make_interval( months => COALESCE( (SELECT r.min_retention_months FROM awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AS past_floor FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - interval '1825 days' ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_row_cap + 1 ), base_numbered AS ( SELECT a.*, row_number() OVER (ORDER BY a.ended_at, a.id) AS rn FROM base_all a ), base AS ( SELECT n.id, n.tombstonable, n.past_floor FROM base_numbered n WHERE n.rn <= p_row_cap ), flagged AS ( SELECT b.id, b.tombstonable, b.past_floor, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_hr_attendance_corrections c WHERE c.tenant_id = p_tenant_id AND c.workflow_instance_id = b.id ) AS by_hr, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_procurement_documents d WHERE d.tenant_id = p_tenant_id AND d.approval_instance_id = b.id ) AS by_procurement, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_omes_operation_requests o WHERE o.tenant_id = p_tenant_id AND o.workflow_instance_id = b.id ) AS by_omes_request, b.past_floor AND EXISTS ( SELECT 1 FROM awcms_omes_ai_egress_approvals a WHERE a.tenant_id = p_tenant_id AND a.workflow_instance_id = b.id ) AS by_omes_egress FROM base b ), decided AS ( SELECT f.*, f.past_floor AND awcms_workflow_instance_referenced(p_tenant_id, f.id) AS referenced, CASE WHEN f.past_floor AND NOT awcms_workflow_instance_referenced(p_tenant_id, f.id) THEN awcms_workflow_instance_purge_eligible(p_tenant_id, f.id) END AS may_go FROM flagged f ), instance_counts AS ( SELECT count(*) AS finished, count(*) FILTER (WHERE NOT d.past_floor) AS by_floor, count(*) FILTER (WHERE d.referenced) AS by_referrer, count(*) FILTER ( WHERE d.referenced AND NOT (d.by_hr OR d.by_procurement OR d.by_omes_request OR d.by_omes_egress) ) AS by_other, count(*) FILTER (WHERE d.by_hr) AS r_hr, count(*) FILTER (WHERE d.by_procurement) AS r_procurement, count(*) FILTER (WHERE d.by_omes_request) AS r_omes_request, count(*) FILTER (WHERE d.by_omes_egress) AS r_omes_egress, count(*) FILTER (WHERE d.may_go IS NOT NULL AND NOT d.may_go) AS by_hold, count(*) FILTER (WHERE d.may_go AND NOT d.tombstonable) AS untomb, count(*) FILTER (WHERE d.may_go AND d.tombstonable) AS eligible FROM decided d ), delegation_flags AS ( SELECT d.id, EXISTS ( SELECT 1 FROM awcms_workflow_decisions x WHERE x.tenant_id = d.tenant_id AND x.on_behalf_of_tenant_user_id = d.delegator_tenant_user_id AND x.decided_by_tenant_user_id = d.delegate_tenant_user_id AND x.created_at >= d.effective_from AND x.created_at <= COALESCE(d.revoked_at, d.effective_to) ) AS cited FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '1825 days' ORDER BY COALESCE(d.revoked_at, d.effective_to), d.id LIMIT p_row_cap ), delegation_over AS ( SELECT count(*) > p_row_cap AS over FROM ( SELECT 1 FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '1825 days' LIMIT p_row_cap + 1 ) q ), delegation_decided AS ( SELECT f.cited, CASE WHEN f.cited THEN NULL ELSE awcms_workflow_delegation_purge_eligible(p_tenant_id, f.id) END AS may_go FROM delegation_flags f ), delegation_counts AS ( SELECT count(*) AS ended, count(*) FILTER (WHERE x.cited) AS cited, count(*) FILTER (WHERE x.may_go IS NOT NULL AND NOT x.may_go) AS by_hold, count(*) FILTER (WHERE x.may_go) AS eligible FROM delegation_decided x ) SELECT ic.finished, ic.by_floor, ic.by_referrer, ic.by_other, ic.r_hr, ic.r_procurement, ic.r_omes_request, ic.r_omes_egress, ic.by_hold, ic.untomb, ic.eligible, dc.ended, dc.cited, dc.by_hold, dc.eligible, (SELECT count(*) > p_row_cap FROM base_all) OR (SELECT over FROM delegation_over) FROM instance_counts ic CROSS JOIN delegation_counts dc; END;"
   }
 ];
 
@@ -1110,13 +1110,13 @@ class RollbackProbe extends Error {}
  * The behavioural half of the S1 pins. In ONE transaction that is always rolled
  * back, in a throwaway tenant (and a second one):
  *
- *   - POSITIVE CONTROLS: a cancelled instance back-dated 25 months is eligible
+ *   - POSITIVE CONTROLS: a cancelled instance back-dated 61 months is eligible
  *     and carries a `completed_at` the database stamped;
  *   - a `completed_at` supplied on the finishing UPDATE is overwritten; one
  *     supplied on INSERT, or on a pending row, is refused;
  *   - a back-dated `updated_at` written with the verdict does not make an
- *     instance eligible; a 23-month instance, a pending one, one of a 120-month
- *     resource type at 30 months, another tenant's id and a NULL are not;
+ *     instance eligible; a 59-month instance, a pending one, one of a 120-month
+ *     resource type at 90 months, another tenant's id and a NULL are not;
  *   - an active tenant-wide hold, and one on a workflow descriptor, hold it; one
  *     on another descriptor does not.
  *
@@ -1242,7 +1242,7 @@ export async function probeWorkflowRetentionExpand(
         }
       };
 
-      // POSITIVE CONTROL: a finished instance 25 months old is eligible, with a
+      // POSITIVE CONTROL: a finished instance 61 months old is eligible, with a
       // clock the database stamped.
       const old = await start("probe_type");
 
@@ -1260,11 +1260,11 @@ export async function probeWorkflowRetentionExpand(
         );
       }
 
-      await age(old, 25);
+      await age(old, 61);
 
       if (!(await eligible(old))) {
         findings.push(
-          "positive control failed: a cancelled instance 25 months old is not eligible"
+          "positive control failed: a cancelled instance 61 months old is not eligible"
         );
       }
 
@@ -1319,7 +1319,7 @@ export async function probeWorkflowRetentionExpand(
       // A back-dated updated_at does not make an instance eligible.
       const backDated = await start("probe_type");
 
-      await cancel(backDated, ", updated_at = now() - interval '30 months'");
+      await cancel(backDated, ", updated_at = now() - interval '66 months'");
 
       if (await eligible(backDated)) {
         findings.push(
@@ -1331,10 +1331,10 @@ export async function probeWorkflowRetentionExpand(
       const young = await start("probe_type");
 
       await cancel(young);
-      await age(young, 23);
+      await age(young, 59);
 
       if (await eligible(young)) {
-        findings.push("an instance 23 months old is eligible");
+        findings.push("an instance 59 months old is eligible");
       }
       if (await eligible(pending)) {
         findings.push("a pending instance is eligible");
@@ -1343,11 +1343,11 @@ export async function probeWorkflowRetentionExpand(
       const regulated = await start("hr_attendance_correction");
 
       await cancel(regulated);
-      await age(regulated, 30);
+      await age(regulated, 90);
 
       if (await eligible(regulated)) {
         findings.push(
-          "a 30-month instance of a 120-month resource type is eligible (the floor does not lengthen retention)"
+          "a 90-month instance of a 120-month resource type is eligible (the floor does not lengthen retention)"
         );
       }
       if (await eligible(old, other)) {
@@ -1519,15 +1519,15 @@ export async function probeWorkflowRetentionExpand(
       await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
       await tx`SET LOCAL session_replication_role = origin`;
 
-      const oldDelegation = await delegation(25);
+      const oldDelegation = await delegation(61);
 
       if (!(await delegationEligible(oldDelegation))) {
         findings.push(
-          "positive control failed: a delegation revoked 25 months ago is not eligible"
+          "positive control failed: a delegation revoked 61 months ago is not eligible"
         );
       }
-      if (await delegationEligible(await delegation(23))) {
-        findings.push("a delegation revoked 23 months ago is eligible");
+      if (await delegationEligible(await delegation(59))) {
+        findings.push("a delegation revoked 59 months ago is eligible");
       }
       if (await delegationEligible(await delegation(null))) {
         findings.push(
@@ -1652,7 +1652,7 @@ export async function probeWorkflowRetentionExpand(
  * FIXTURE only:
  *
  *   - POSITIVE CONTROL: AS `awcms_workflow_purge` the candidate list names the
- *     one eligible tree (25 months, with a task, a seat, two decisions and a join
+ *     one eligible tree (61 months, with a task, a seat, two decisions and a join
  *     arrival) and nothing else, `awcms_workflow_purge_instance` removes it whole
  *     with the right counts, and a tombstone with the digest of its decisions
  *     exists;
@@ -1750,11 +1750,11 @@ export async function probeWorkflowPurge(
         return { id: instance[0]!.id, task: task[0]!.id };
       };
 
-      const eligible = await tree(tenant, "cancelled", 25);
-      const young = await tree(tenant, "cancelled", 23);
+      const eligible = await tree(tenant, "cancelled", 61);
+      const young = await tree(tenant, "cancelled", 59);
       const pending = await tree(tenant, "pending", 99);
-      const held = await tree(tenant, "approved", 30);
-      const foreign = await tree(other, "cancelled", 30);
+      const held = await tree(tenant, "approved", 66);
+      const foreign = await tree(other, "cancelled", 66);
 
       await tx`
         INSERT INTO awcms_omes_operation_requests

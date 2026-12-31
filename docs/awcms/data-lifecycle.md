@@ -225,9 +225,10 @@ the tenant stops the purge.
   page is kept.
 - **Not built here:** the purge of removed SSO providers and of removed tenant
   domains (both decided at 180 days; the checks they need would widen what
-  `awcms_worker` can read), module health checks (decided at 90 days; the worker
-  gets no access to that global catalog), and workflow history (decided at 1,825
-  days on 1 January 2027).
+  `awcms_worker` can read) and module health checks (decided at 90 days; the
+  worker gets no access to that global catalog). Workflow history is not purged
+  by this engine: it has its own job, and `sql/1480` set its period to 1,825 days
+  (see "Workflow approval records").
 
 **Deploy step for `sql/1450`: hold the purge until you have looked,** with the
 same five steps as for `sql/1430` above. The first run deletes every row that was
@@ -417,8 +418,9 @@ fails the suite.
 
 ### Workflow approval records (Issue #1818, ADR-0185)
 
-`awcms_workflow_*` rows are kept 24 months after the instance completes (longer
-for a governed resource type) and are then removed WHOLE, never table by table,
+`awcms_workflow_*` rows are kept 1,825 days after the instance completes (longer
+for a governed resource type; owner decision of 1 January 2027 on Issue #1397,
+`sql/1480`, amending the 24 months of ADR-0185) and are then removed WHOLE, never table by table,
 by `awcms_workflow_purge_instance`, a definer function bound to a NOLOGIN owner
 role; the generic engine cannot express "this whole tree or none" nor the
 referencers an instance still has. The scheduled caller is `workflow:purge`
@@ -426,7 +428,7 @@ referencers an instance still has. The scheduled caller is `workflow:purge`
 takes the tenant's shared retention lock before each purge so a legal hold
 created meanwhile is honoured, purges one instance per transaction through a
 keyset cursor and writes one audit row per batch; then it purges delegations
-24 months after they ended, once no surviving decision cites them (S4). A legal
+1,825 days after they ended, once no surviving decision cites them (S4). A legal
 hold released less than 30 days ago still holds both (owner decision of 17
 December 2026). **It ships off**: a dry run
 unless `--commit` and `WORKFLOW_PURGE_ENABLED=true` are both present, and its

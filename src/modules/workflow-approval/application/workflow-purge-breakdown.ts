@@ -2,9 +2,9 @@
  * The workflow purge dry-run breakdown, caller side — Issue #1818, ADR-0185
  * section 10 (slice S5, the part that is not the owner's decision).
  *
- * `awcms_workflow_purge_dry_run_breakdown` (`sql/957`) answers, for the
- * transaction tenant, WHY finished instances and delegations older than 24
- * months are still there: counts only, no id and no content. This file calls it
+ * `awcms_workflow_purge_dry_run_breakdown` (`sql/957`, replaced by
+ * `sql/1480`) answers, for the transaction tenant, WHY finished instances and
+ * delegations older than 1,825 days are still there: counts only, no id and no content. This file calls it
  * once per tenant, adds the tenants up and formats the report the owner reads
  * before enabling the job. It never decides eligibility and never deletes.
  */
@@ -32,7 +32,7 @@ export const WORKFLOW_PURGE_BREAKDOWN_ROW_CAP =
   WORKFLOW_PURGE_BATCH_LIMIT * WORKFLOW_PURGE_MAX_PASSES;
 
 export type WorkflowPurgeBreakdown = {
-  instancesFinishedPast24m: number;
+  instancesFinishedPastPeriod: number;
   instancesHeldByFloor: number;
   instancesHeldByReferrer: number;
   /** Referenced, but by none of the four known kinds below (a referrer added later). */
@@ -44,14 +44,14 @@ export type WorkflowPurgeBreakdown = {
   instancesHeldByLegalHold: number;
   instancesNotTombstonable: number;
   instancesEligible: number;
-  delegationsEndedPast24m: number;
+  delegationsEndedPastPeriod: number;
   delegationsCitedByDecision: number;
   delegationsHeldByLegalHold: number;
   delegationsEligible: number;
 };
 
 export const EMPTY_WORKFLOW_PURGE_BREAKDOWN: WorkflowPurgeBreakdown = {
-  instancesFinishedPast24m: 0,
+  instancesFinishedPastPeriod: 0,
   instancesHeldByFloor: 0,
   instancesHeldByReferrer: 0,
   instancesHeldByOtherReferrer: 0,
@@ -62,7 +62,7 @@ export const EMPTY_WORKFLOW_PURGE_BREAKDOWN: WorkflowPurgeBreakdown = {
   instancesHeldByLegalHold: 0,
   instancesNotTombstonable: 0,
   instancesEligible: 0,
-  delegationsEndedPast24m: 0,
+  delegationsEndedPastPeriod: 0,
   delegationsCitedByDecision: 0,
   delegationsHeldByLegalHold: 0,
   delegationsEligible: 0
@@ -72,7 +72,7 @@ type BreakdownRow = Record<string, string | number | bigint | boolean | null>;
 
 const COLUMN_BY_FIELD: Readonly<Record<keyof WorkflowPurgeBreakdown, string>> =
   {
-    instancesFinishedPast24m: "instances_finished_past_24m",
+    instancesFinishedPastPeriod: "instances_finished_past_period",
     instancesHeldByFloor: "instances_held_by_floor",
     instancesHeldByReferrer: "instances_held_by_referrer",
     instancesHeldByOtherReferrer: "instances_held_by_other_referrer",
@@ -83,7 +83,7 @@ const COLUMN_BY_FIELD: Readonly<Record<keyof WorkflowPurgeBreakdown, string>> =
     instancesHeldByLegalHold: "instances_held_by_legal_hold",
     instancesNotTombstonable: "instances_not_tombstonable",
     instancesEligible: "instances_eligible",
-    delegationsEndedPast24m: "delegations_ended_past_24m",
+    delegationsEndedPastPeriod: "delegations_ended_past_period",
     delegationsCitedByDecision: "delegations_cited_by_decision",
     delegationsHeldByLegalHold: "delegations_held_by_legal_hold",
     delegationsEligible: "delegations_eligible"
@@ -224,7 +224,7 @@ export function formatWorkflowPurgeBreakdownLine(
 ): string {
   return (
     `workflow:purge BREAKDOWN ${scope}${lowerBound ? " (LOWER BOUND: scan bound reached)" : ""} — ` +
-    `instances finishedPast24m=${b.instancesFinishedPast24m} ` +
+    `instances finishedPastPeriod=${b.instancesFinishedPastPeriod} ` +
     `heldByFloor=${b.instancesHeldByFloor} ` +
     `heldByReferrer=${b.instancesHeldByReferrer} ` +
     `(otherReferrer=${b.instancesHeldByOtherReferrer}) ` +
@@ -235,7 +235,7 @@ export function formatWorkflowPurgeBreakdownLine(
     `heldByLegalHold=${b.instancesHeldByLegalHold} ` +
     `notTombstonable=${b.instancesNotTombstonable} ` +
     `eligible=${b.instancesEligible}; ` +
-    `delegations endedPast24m=${b.delegationsEndedPast24m} ` +
+    `delegations endedPastPeriod=${b.delegationsEndedPastPeriod} ` +
     `citedByDecision=${b.delegationsCitedByDecision} ` +
     `heldByLegalHold=${b.delegationsHeldByLegalHold} ` +
     `eligible=${b.delegationsEligible}`
@@ -249,7 +249,8 @@ export function formatWorkflowPurgeBreakdownReport(
   const lines = report.perTenant
     .filter(
       ({ breakdown }) =>
-        breakdown.instancesFinishedPast24m + breakdown.delegationsEndedPast24m >
+        breakdown.instancesFinishedPastPeriod +
+          breakdown.delegationsEndedPastPeriod >
         0
     )
     .map(({ tenantId, breakdown, capped }) =>

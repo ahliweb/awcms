@@ -518,7 +518,7 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # 47 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/sync-retention-purge.lock $AWCMS_RUN_JOB sync:retention:purge >> $AWCMS_JOB_LOG/sync-retention-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED sync:retention:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/sync-retention-purge.log; else exit $s; fi; }
 
 # workflow — Removes a finished workflow instance (approved, rejected,
-# cancelled) and everything that hangs off it, whole, 24 months after the
+# cancelled) and everything that hangs off it, whole, 1,825 days after the
 # database stamped its completion, or after the floor of its resource type if
 # longer (hr_attendance_correction and procurement_document 120 months),
 # through the reviewed definer function awcms_workflow_purge_instance (Issue
@@ -526,15 +526,15 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # document or an OMES request still references, that a legal hold covers, or
 # that is not yet old enough is never touched; the function re-decides inside
 # the database. A dry run unless --commit and WORKFLOW_PURGE_ENABLED=true are
-# both present. After the instances it purges delegations 24 months after they
-# ended (ADR-0185 S4); a legal hold released, or lapsed, less than 30 days ago
-# still holds both (owner decision of 17 December 2026). The dry run
+# both present. After the instances it purges delegations 1,825 days after
+# they ended (ADR-0185 S4); a legal hold released, or lapsed, less than 30
+# days ago still holds both (owner decision of 17 December 2026). The dry run
 # UNDER-REPORTS delegations: a real run purges instances first and frees the
 # delegations that only those instances' decisions held.
 #   FIRST RUN: Deletes finished approvals whole and irreversibly: the first pass
-#   reaches every approved, rejected or cancelled instance already older than 24
-#   months (longer for a governed resource type), because the clock is a fact
-#   set long ago. ADR-0185 owner decision 7: the owner reads a `--dry-run`
+#   reaches every approved, rejected or cancelled instance already older than
+#   1,825 days (longer for a governed resource type), because the clock is a
+#   fact set long ago. ADR-0185 owner decision 7: the owner reads a `--dry-run`
 #   report per environment first, then sets WORKFLOW_PURGE_ENABLED=true, runs
 #   ONE tenant with `--commit --tenant=<uuid>`, and only then enables the
 #   crontab line with `--commit`.

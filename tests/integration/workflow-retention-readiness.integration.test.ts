@@ -734,8 +734,8 @@ suite("workflow retention readiness pins (Issue #1818, S1 and S2)", () => {
         "no floor",
         (body: string) =>
           body.replace(
-            /GREATEST\(\s*24,\s*COALESCE\(\s*\(SELECT r\.min_retention_months[\s\S]*?\),\s*24\s*\)\s*\)/,
-            "24"
+            /make_interval\(\s*months => COALESCE\(\s*\(SELECT r\.min_retention_months[\s\S]*?\),\s*24\s*\)\s*\)/,
+            "interval '1825 days'"
           ),
         "120-month resource type"
       ],
