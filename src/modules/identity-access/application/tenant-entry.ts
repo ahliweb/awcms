@@ -199,7 +199,8 @@ export async function evaluateTenantEntry(
       input.tenantId,
       identity.id,
       resolveChallengeTtlSec(),
-      input.now
+      input.now,
+      input.grantOrigin === "login" ? "password" : input.grantOrigin
     );
 
     return {

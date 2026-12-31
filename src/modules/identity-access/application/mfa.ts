@@ -46,6 +46,7 @@ import {
   type MfaChallengeDenyReason,
   type StepUpProof
 } from "../domain/mfa-policy";
+import type { SessionOriginAuth } from "./mfa-session-assurance";
 import { resolveActiveSession } from "./session-lookup";
 import {
   clearPrincipalMfaReenrollment,
@@ -498,20 +499,32 @@ export async function findActiveMfaFactor(
   return factorStore.findActiveFactor(tx, principalId);
 }
 
+/** The sign-in methods that can stop at a second factor. */
+export type MfaChallengeOrigin = "password" | "sso" | "switch";
+
+/**
+ * The origin of a session whose challenge or grant recorded none: one of
+ * `NON_SWITCHABLE_ORIGIN_AUTH`, and one that waives no re-authentication.
+ */
+const UNRECORDED_SESSION_ORIGIN: SessionOriginAuth = "handoff";
+
 export async function createMfaChallenge(
   tx: Bun.SQL,
   tenantId: string,
   identityId: string,
   ttlSec: number,
-  now: Date
+  now: Date,
+  /** Stored on the challenge and copied to the session (ADR-0088). */
+  originAuth: MfaChallengeOrigin
 ): Promise<{ token: string; expiresAt: Date }> {
   const rawToken = generateChallengeToken();
   const tokenHash = hashChallengeToken(rawToken);
   const expiresAt = new Date(now.getTime() + ttlSec * 1000);
 
   await tx`
-    INSERT INTO awcms_mfa_challenges (tenant_id, identity_id, challenge_token_hash, purpose, expires_at)
-    VALUES (${tenantId}, ${identityId}, ${tokenHash}, 'login', ${expiresAt})
+    INSERT INTO awcms_mfa_challenges
+      (tenant_id, identity_id, challenge_token_hash, purpose, expires_at, origin_auth)
+    VALUES (${tenantId}, ${identityId}, ${tokenHash}, 'login', ${expiresAt}, ${originAuth})
   `;
 
   return { token: rawToken, expiresAt };
@@ -572,6 +585,8 @@ export type EnrollmentGrant = {
   identityId: string;
   /** NULL in the database (a grant from before sql/262) reads as `switch`: fail closed. */
   origin: EnrollmentGrantOrigin;
+  /** The `origin_auth` of the session this grant ends in (ADR-0088). */
+  sessionOriginAuth: SessionOriginAuth;
 };
 
 /**
@@ -618,7 +633,11 @@ export async function resolveEnrollmentGrant(
     origin:
       row.enrollment_origin === "login" || row.enrollment_origin === "sso"
         ? row.enrollment_origin
-        : "switch"
+        : "switch",
+    sessionOriginAuth:
+      row.enrollment_origin === "login"
+        ? "password"
+        : (row.enrollment_origin ?? UNRECORDED_SESSION_ORIGIN)
   };
 }
 
@@ -641,6 +660,8 @@ export type EnrollAuth = {
   enrollmentChallengeId: string | null;
   /** Who minted the grant, or null for a session. */
   grantOrigin: EnrollmentGrantOrigin | null;
+  /** The `origin_auth` of the session a grant ends in, or null for a session. */
+  grantSessionOriginAuth: SessionOriginAuth | null;
   /** Hash a pending enrolment is bound to: the session, or the login grant. */
   bindingHash: string;
   /**
@@ -680,6 +701,7 @@ export async function resolveEnrollAuth(
         viaEnrollment: false,
         enrollmentChallengeId: null,
         grantOrigin: null,
+        grantSessionOriginAuth: null,
         bindingHash: enrollmentBindingHash(sessionTokenHash),
         requiresReauthentication: true
       };
@@ -711,6 +733,7 @@ export async function resolveEnrollAuth(
         viaEnrollment: true,
         enrollmentChallengeId: grant.challengeId,
         grantOrigin: grant.origin,
+        grantSessionOriginAuth: grant.sessionOriginAuth,
         bindingHash: enrollmentBindingHash(`grant:${grant.challengeId}`),
         requiresReauthentication
       };
@@ -927,7 +950,12 @@ export type MfaChallengeFailureCode =
   "MFA_CHALLENGE_INVALID" | "MFA_MISCONFIGURED";
 
 export type VerifyMfaChallengeResult =
-  | { ok: true; identityId: string; proof: StepUpProof }
+  | {
+      ok: true;
+      identityId: string;
+      proof: StepUpProof;
+      originAuth: SessionOriginAuth;
+    }
   | { ok: false; code: MfaChallengeFailureCode };
 
 /**
@@ -952,7 +980,7 @@ export async function verifyMfaChallenge(
   // the per-challenge `failed_attempts` limit cannot be defeated by racing
   // requests all reading a stale count before any commits.
   const challengeRows = (await tx`
-    SELECT id, identity_id, expires_at, consumed_at, failed_attempts
+    SELECT id, identity_id, expires_at, consumed_at, failed_attempts, origin_auth
     FROM awcms_mfa_challenges
     WHERE tenant_id = ${tenantId}
       AND challenge_token_hash = ${tokenHash}
@@ -964,6 +992,7 @@ export async function verifyMfaChallenge(
     expires_at: Date;
     consumed_at: Date | null;
     failed_attempts: number;
+    origin_auth: MfaChallengeOrigin | null;
   }[];
   const challenge = challengeRows[0];
 
@@ -1047,7 +1076,8 @@ export async function verifyMfaChallenge(
   return {
     ok: true,
     identityId: challenge!.identity_id,
-    proof: verified.proof
+    proof: verified.proof,
+    originAuth: challenge!.origin_auth ?? UNRECORDED_SESSION_ORIGIN
   };
 }
 

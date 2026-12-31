@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:8eb324547bee03a6aa98e947434f8c460ed8a5aed0657e090789de46cd9f3d91 -->
+<!-- i18n-source-hash: sha256:5f4ba030f0e3a27b5e1625b05584ca60d7214d6892a4b88ebbbf44d88d56b248 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -617,11 +617,10 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   persetujuan bila kepegawaian itu belakangan ditautkan ke pengusulnya: tarik usulannya, lalu
   orang lain menambahkannya lagi. Mode §7.5 tidak melonggarkannya. Satu orang dapat memensiunkan rekening sendirian: tidak ada uang yang
   berpindah, tetapi kepegawaian itu menjadi tanpa rekening.
-- **Yang dibuktikan sebuah persetujuan.** Penyetuju melihat bank, nama pemilik, dan paling
-  banyak empat karakter terakhir. Jadi persetujuan tidak membuktikan bahwa nomornya sama
-  dengan di formulir kertas. Bahwa rekening itu sudah ada pada kepegawaian ini atau yang lain
-  hanya tercatat di jejak audit; penyetuju tidak diberi tahu. Apakah persetujuan harus
-  meminta nomornya sekali lagi adalah pertanyaan terbuka untuk pemilik.
+- **Penyetuju mengetik ulang nomornya** dari dokumen sumber (keputusan pemilik, 31 Desember 2026). Server membandingkan hash berkuncinya dengan yang tersimpan; jawaban dan baris audit tidak pernah memuat nomor, baik yang diketik maupun yang tersimpan. Nomor yang tidak cocok dijawab `409 PAYOUT_ACCOUNT_NUMBER_MISMATCH` dan menulis baris `approve_mismatch`. Satu login mendapat `PAYOUT_APPROVAL_MISMATCH_LIMIT = 5` kali per jam bergulir; setelah itu setiap persetujuan login itu dijawab `429` dan tidak ada yang dibandingkan. Batasnya per login, bukan per rekening. Kecocokan tidak membuktikan bahwa dokumennya benar.
+- **Siapa pun yang pernah membuka (reveal) nomor itu tidak boleh menyetujuinya** (keputusan pemilik, 1 Januari 2027), lewat login mana pun dari orang yang sama: `403 PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`, baris audit `approve_after_reveal`. Reveal atas usulan ini dijawab sebelum nomornya dibandingkan. Reveal atas nomor yang sama pada baris lain, termasuk yang sudah dipensiunkan (menambah nomor lagi dapat membuat baris baru), dijawab setelah nomornya cocok, sehingga tidak memberi tahu usulan mana yang berbagi nomor; baris bank maupun dompet dihitung. Reveal dan persetujuan dalam satu tenant tidak berjalan bersamaan (advisory lock), sehingga reveal yang dikirim bersamaan dengan persetujuan tetap terhitung. "Pernah" berlaku selama baris audit reveal disimpan (`AUDIT_LOG_RETENTION_DAYS`). Orang yang mengetik nomornya saat menambahkan, tanpa reveal, tidak tercakup.
+- **Pengusul dan penyetuju tidak dibayar ke rekening itu untuk karyawan lain** (keputusan pemilik, 1 Januari 2027). Persetujuan dijawab `403 PAYOUT_ACCOUNT_NOT_INDEPENDENT` bila pengusul atau penyetuju memiliki rekening pembayaran bernomor sama pada kepegawaian miliknya, yang hidup (diusulkan atau disetujui) atau dipensiunkan setelah pernah berlaku (usulan yang ditarik tidak dihitung), dan rekening yang disetujui adalah untuk profil lain. "Miliknya" berarti kepegawaian yang membayarnya, atau yang login tertautnya, sekarang atau terakhir, adalah orang yang sama. `acknowledgeSharedAccount` tidak mengangkatnya. Ini ditanyakan hanya setelah nomornya cocok. Jawabannya tidak menyebut yang mana dari keduanya, atau siapa lagi yang memiliki nomornya; penyetuju yang tidak dibayar ke rekening itu tetap dapat menyimpulkan bahwa pengusullah orangnya. Baris audit `approve_not_independent` mencatat yang mana (`proposerHasIt`, `approverHasIt`). Jalan keluarnya adalah penyetuju lain, atau, bila pengusul yang memilikinya, menarik usulan agar orang lain menambahkannya. Hanya rekening yang tersimpan di sistem yang terlihat: yang tidak pernah dimasukkan tidak ditemukan. Usulan terbuka bernomor itu pada kepegawaian milik penyetuju sudah cukup untuk menghalangi penyetuju itu sampai ditarik; penolakannya diaudit. Peringatan rekening bersama pada butir berikutnya menghitung baris yang sama.
+- **Rekening yang sama untuk dua karyawan diperbolehkan** (keputusan pemilik, hari yang sama). Persetujuan rekening seperti itu mula-mula dijawab `409 PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`, dan diteruskan dengan `acknowledgeSharedAccount: true`. Jawabannya tidak menyebut siapa karyawan lainnya. Kepegawaian kedua dari profil yang sama tidak dihitung. Ini ditanyakan hanya setelah nomornya cocok. Jawaban yang belum diakui menulis baris `approve_shared_unconfirmed`, dan baris `approved` menyebut lewat `sharedWarningGiven` apakah login ini sudah menerimanya untuk rekening ini sebelum mengakuinya.
 - **"Orang yang sama"** berarti login yang berbagi login, profil, atau principal secara
   langsung, satu langkah. Untuk orang yang dibayar, ini juga mencakup satu login yang terakhir
   tertaut sebelumnya. Login yang lebih lama, atau yang tidak berbagi satu pun, dianggap orang
@@ -630,12 +629,9 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   dengan delapan atau sebelas karakter. Ini menahan sebagian besar nomor rekening dan semua
   IBAN.
 - **Penghapusan adalah `retired_at` dengan kode alasan.** Tidak ada baris yang dihapus.
-  Berapa lama baris yang dipensiunkan disimpan **belum diputuskan** (ADR-0201 §3):
-  pengendali menetapkannya di adendum, dan sampai saat itu tidak ada yang menghapusnya.
+  Pemilik memutuskan pada 31 Desember 2026 berapa lama baris yang dipensiunkan disimpan: selama catatan penggajian yang memakainya, dan 180 hari untuk yang tidak pernah membayar siapa pun. **Keduanya belum dibangun**, dan tidak ada yang menghapus baris: belum ada baris run atau slip gaji yang menyebut rekening yang dipakainya (#960, #961), sehingga "dipakai" tidak dapat dijawab, dan tidak ada job atau route yang boleh menghapus dari tabel penggajian.
 - **Penambahan selalu menjawab `202` yang sama** dengan isi yang sama, tanpa id, juga bila
-  rekeningnya sudah dikenal. Waktu jawabnya tidak dibuat sama. Baris audit menyebut apakah kepegawaian ini atau yang lain memilikinya. Satu
-  rekening pada dua kepegawaian dicatat dan tidak ditolak; apakah harus ditolak adalah
-  pertanyaan terbuka untuk pemilik. Pemegang `read` tetap dapat melihat di daftar apakah
+  rekeningnya sudah dikenal. Waktu jawabnya tidak dibuat sama. Baris audit menyebut apakah kepegawaian ini atau yang lain memilikinya. Satu rekening pada dua kepegawaian dicatat dan tidak ditolak; penyetuju diperingatkan, seperti di atas. Pemegang `read` tetap dapat melihat di daftar apakah
   muncul baris baru.
 - **Reveal** membuka satu nomor per panggilan. Ia butuh `payout_accounts.reveal`, faktor
   yang terdaftar, step-up baru, dan kode alasan. Satu login mendapat

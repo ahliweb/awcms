@@ -481,6 +481,13 @@ describeOrSkip("tenant SSO (real PostgreSQL + fake OIDC provider)", () => {
     ]);
     // The new factor meets the mark: the next callback is a challenge.
     expect((await ssoCallback("login")).outcome).toBe("mfa_required");
+
+    const challenges = (await sql`
+      SELECT origin_auth FROM awcms_mfa_challenges
+      WHERE tenant_id = ${tenantId} AND purpose = 'login'
+    `) as { origin_auth: string }[];
+
+    expect([...challenges]).toEqual([{ origin_auth: "sso" }]);
   });
 
   test("after a restore, one tenant's single sign-on enrolls no factor for a person who is in two (#2437)", async () => {

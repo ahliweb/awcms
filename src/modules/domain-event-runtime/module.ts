@@ -305,7 +305,7 @@ export const domainEventRuntimeModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "The idempotency record proving a consumer already applied an event. Three keys and a timestamp; removing a row would let the same effect be applied twice."
+        "The idempotency record proving a consumer already applied an event. Three keys and a timestamp; removing a row too early would let the same effect be applied twice, so the age purge takes one only after 180 days and only when no delivery of that event to that consumer is left (Issue #1397)."
     },
     {
       key: IDEMPOTENCY_KEYS_LIFECYCLE_KEY,
@@ -489,6 +489,98 @@ export const domainEventRuntimeModule = defineModule({
         description:
           "Deletes events recorded more than 120 days ago that no delivery row names, in bounded batches, for every tenant that has rows (no tenant-status filter), after `domain-events:deliveries:purge`. Never touches an event with a pending, dead-lettered or replayed delivery; keeps events of replicable types until every active sync node has pulled them. Skips a tenant whose legal hold covers domain_event_runtime.events. The database bounds the worker's DELETE to the same rule (`sql/993`)."
       }
+    },
+    {
+      key: "domain_event_runtime.consumer_effects",
+      tableName: "awcms_domain_event_consumer_effects",
+      ownerModuleKey: "domain_event_runtime",
+      scope: "tenant",
+      cursorColumn: "applied_at",
+      retentionClass: "system_event",
+      retentionMinDays: 180,
+      retentionMaxDays: 1825,
+      defaultRetentionDays: 180,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per (event, consumer); the 180-day window bounds it without partitioning."
+      },
+      archive: {
+        archivable: false,
+        rationale: "Idempotency markers: two ids and a name."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): event run history is kept 180 days. A marker is what stops a second delivery from applying an effect twice, so it stays while a delivery of that event to that consumer still exists."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "applied_at"],
+          purpose:
+            "awcms_domain_event_consumer_effects_tenant_applied_idx (sql/1430), the age purge."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore. Restore it together with the deliveries.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            {
+              noRowIn: "awcms_domain_event_deliveries",
+              match: {
+                consumer_name: "consumer_name",
+                event_id: "event_id"
+              }
+            }
+          ]
+        ],
+        reason:
+          "While a delivery exists (pending, dead-lettered or not yet purged) it can run again, and the marker stops a second effect."
+      }
+    },
+    {
+      key: "domain_event_runtime.activity_daily",
+      tableName: "awcms_domain_event_activity_daily",
+      ownerModuleKey: "domain_event_runtime",
+      scope: "tenant",
+      cursorColumn: "activity_date",
+      cursorColumnType: "date",
+      retentionClass: "analytics_telemetry",
+      retentionMinDays: 30,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 730,
+      partition: {
+        eligible: false,
+        rationale: "One row per tenant, day and event type."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Daily counts derived from events; a day cursor cannot resume an archive."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): daily rollups are kept 730 days."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "activity_date"],
+          purpose:
+            "awcms_domain_event_activity_daily_identity_key (sql/009) leads with these two columns."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore; no archive artifact exists.",
+      executionMode: "generic",
+      purgeableRows: { rows: "all", reason: "Daily counts without any state." }
     }
   ],
   // Issue #1397: legacy tables whose row count does not follow time or traffic.

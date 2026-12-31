@@ -85,8 +85,10 @@ import { hrPayrollModule } from "../../src/modules/hr-payroll/module";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
 import {
+  PAYOUT_APPROVAL_MISMATCH_LIMIT,
   PAYOUT_REVEAL_LIMIT,
-  PAYOUT_REVEAL_WINDOW_SECONDS
+  PAYOUT_REVEAL_WINDOW_SECONDS,
+  lockRevealAgainstApprovals
 } from "../../src/modules/hr-payroll/application/hr-payroll-payout-reveal-limit";
 import {
   payoutAccountFingerprint,
@@ -138,6 +140,7 @@ import { POST as cancelRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[
 import { GET as readRunEvents } from "../../src/pages/api/v1/hr-payroll/runs/[id]/events";
 import { POST as finalizeRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/finalize";
 import { GET as readRunLines } from "../../src/pages/api/v1/hr-payroll/runs/[id]/lines";
+import { recordAuditEvent } from "../../src/modules/logging/application/audit-log";
 import { POST as approveAccountRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/[id]/approve";
 import { POST as retireAccountRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/[id]/retire";
 import { POST as revealAccountRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/[id]/reveal";
@@ -615,6 +618,8 @@ async function seedAccount(
               ${row.account_mask})`;
   });
 
+  seededNumbers.set(id, accountNumber);
+
   return { id, employmentId, proposer };
 }
 
@@ -948,14 +953,23 @@ const accounts = (token: string | null, query: Record<string, string> = {}) =>
   call(listAccountsRoute, "GET", "payout-accounts", token, {
     query: new URLSearchParams(query).toString()
   });
+/** What `seedAccount` put in each row it made, for the retype at the approval. */
+const seededNumbers = new Map<string, string>();
+/** Approves as somebody who read the warning about a shared account, unless told otherwise. */
 const approveAccount = (
   token: string | null,
   id: string,
+  body: Record<string, unknown> = {},
   key?: string | null
 ) =>
   call(approveAccountRoute, "POST", `payout-accounts/${id}/approve`, token, {
     id,
-    key
+    key,
+    body: {
+      accountNumber: seededNumbers.get(id) ?? ACCOUNT,
+      acknowledgeSharedAccount: true,
+      ...body
+    }
   });
 const retireAccount = (
   token: string | null,
@@ -4458,9 +4472,13 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       await addAccount(hr.token, employmentId, {
         accountNumber: "20000000002"
       });
-      expect((await approveAccount(boss.token, await latest())).status).toBe(
-        200
-      );
+      expect(
+        (
+          await approveAccount(boss.token, await latest(), {
+            accountNumber: "20000000002"
+          })
+        ).status
+      ).toBe(200);
 
       expect(
         (await of(employmentId)).map((row) => [
@@ -4675,6 +4693,315 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect((await of(employmentId))[0]!.status).toBe("proposed");
       // The way out: withdraw it, and somebody else adds it again.
       expect((await retireAccount(boss.token, id)).status).toBe(200);
+    });
+
+    test("the approver types the number again; wrong ones are limited and no record has a number", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const { id, employmentId } = await seedAccount(ACCOUNT);
+      const wrong = "573918260000";
+
+      for (let index = 0; index < PAYOUT_APPROVAL_MISMATCH_LIMIT; index += 1) {
+        const refused = await approveAccount(boss.token, id, {
+          accountNumber: wrong
+        });
+
+        expect([refused.status, refused.body.error?.code]).toEqual([
+          409,
+          "PAYOUT_ACCOUNT_NUMBER_MISMATCH"
+        ]);
+        expect(JSON.stringify(refused.body)).not.toContain(ACCOUNT_DIGITS);
+      }
+
+      // Over the limit the right number is not compared either.
+      for (let index = 0; index < 2; index += 1) {
+        const limited = await approveAccount(boss.token, id);
+
+        expect([limited.status, limited.body.error?.code]).toEqual([
+          429,
+          "RATE_LIMITED"
+        ]);
+      }
+      expect((await of(employmentId))[0]!.status).toBe("proposed");
+
+      const mismatches = await audits(
+        "hr_payroll.payout_account.approve_mismatch"
+      );
+      const refusals = await audits(
+        "hr_payroll.payout_account.approve_refused"
+      );
+
+      expect(mismatches).toHaveLength(PAYOUT_APPROVAL_MISMATCH_LIMIT);
+      expect(refusals).toHaveLength(1);
+
+      // Another login is not affected.
+      const other = await seedPerson(ALL);
+
+      expect((await approveAccount(other.token, id)).status).toBe(200);
+
+      const records = JSON.stringify([
+        await admin()`SELECT * FROM awcms_audit_events WHERE tenant_id = ${tenantId}`,
+        await admin()`SELECT response_body FROM awcms_idempotency_keys WHERE tenant_id = ${tenantId}`
+      ]);
+
+      expect(records).not.toContain(ACCOUNT);
+      expect(records).not.toContain(wrong);
+    });
+
+    test("an account of two employees is allowed after the approver acknowledges it", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const person = await seedPerson(ALL);
+      const mine = await seedEmployment({
+        profileId: person.profileId,
+        terminatedOn: "2025-06-30"
+      });
+      const again = await seedEmployment({ profileId: person.profileId });
+      const first = await seedAccount(ACCOUNT, mine);
+      const rehire = await seedAccount(ACCOUNT, again);
+      const unsaid = { acknowledgeSharedAccount: false };
+
+      // Two employments of ONE person are not two employees.
+      expect((await approveAccount(boss.token, first.id, unsaid)).status).toBe(
+        200
+      );
+      expect((await approveAccount(boss.token, rehire.id, unsaid)).status).toBe(
+        200
+      );
+
+      const stranger = await seedAccount(ACCOUNT);
+      const warned = await approveAccount(boss.token, stranger.id, unsaid);
+
+      expect([warned.status, warned.body.error?.code]).toEqual([
+        409,
+        "PAYOUT_ACCOUNT_SHARED_UNCONFIRMED"
+      ]);
+      expect(JSON.stringify(warned.body)).not.toContain(mine);
+      expect((await of(stranger.employmentId))[0]!.status).toBe("proposed");
+      expect((await approveAccount(boss.token, stranger.id)).status).toBe(200);
+      expect(
+        (await audits("hr_payroll.payout_account.approved")).map(
+          (row) => row.attributes.onAnotherEmployee
+        )
+      ).toEqual([false, false, true]);
+
+      // The refusal left a row, and the approval says the warning was given.
+      const [unconfirmed, ...more] = await audits(
+        "hr_payroll.payout_account.approve_shared_unconfirmed"
+      );
+
+      expect(more).toEqual([]);
+      expect(unconfirmed!.attributes).toEqual({
+        employmentId: stranger.employmentId
+      });
+      expect(
+        (await audits("hr_payroll.payout_account.approved")).map(
+          (row) => row.attributes.sharedWarningGiven
+        )
+      ).toEqual([false, false, true]);
+    });
+
+    test("who has revealed the number, under any login, does not approve it, also on a new row", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const second = await seedPerson(ALL, { profileId: boss.profileId });
+      const other = await seedPerson(ALL);
+      const { id, employmentId } = await seedAccount(ACCOUNT);
+
+      expect((await revealAccount(boss.token, id)).status).toBe(200);
+
+      // The same number added again is another row.
+      expect(
+        (await addAccount(other.token, employmentId, { bankCode: "008" }))
+          .status
+      ).toBe(202);
+      const again = (await of(employmentId)).at(-1)!.id!;
+
+      expect(again).not.toBe(id);
+
+      const third = await seedPerson(ALL);
+
+      for (const login of [boss, second]) {
+        const refused = await approveAccount(login.token, again);
+
+        expect([refused.status, refused.body.error?.code]).toEqual([
+          403,
+          "PAYOUT_ACCOUNT_REVEALED_BY_APPROVER"
+        ]);
+        expect(JSON.stringify(refused.body)).not.toContain(ACCOUNT_DIGITS);
+      }
+
+      // A wrong number on the new row is only a mismatch.
+      expect(
+        (
+          await approveAccount(boss.token, again, {
+            accountNumber: "573918260000"
+          })
+        ).body.error?.code
+      ).toBe("PAYOUT_ACCOUNT_NUMBER_MISMATCH");
+
+      expect((await approveAccount(third.token, again)).status).toBe(200);
+      expect(
+        await audits("hr_payroll.payout_account.approve_after_reveal")
+      ).toHaveLength(2);
+    });
+
+    test("the revealed proposal is refused whatever number is typed", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const { id } = await seedAccount(ACCOUNT);
+
+      expect((await revealAccount(boss.token, id)).status).toBe(200);
+
+      for (const accountNumber of [ACCOUNT, "573918260000"]) {
+        expect(
+          (await approveAccount(boss.token, id, { accountNumber })).body.error
+            ?.code
+        ).toBe("PAYOUT_ACCOUNT_REVEALED_BY_APPROVER");
+      }
+      expect(
+        await audits("hr_payroll.payout_account.approve_mismatch")
+      ).toHaveLength(0);
+    });
+
+    test("an approval waits for a reveal that has not committed, and then counts it", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const { id } = await seedAccount(ACCOUNT);
+      let approving: Promise<Answer> | undefined;
+
+      await admin().begin(async (tx) => {
+        await lockRevealAgainstApprovals(tx, tenantId);
+        await recordAuditEvent(tx, {
+          tenantId,
+          actorTenantUserId: boss.userId,
+          moduleKey: "hr_payroll",
+          action: "hr_payroll.payout_account.revealed",
+          resourceType: "payout_account",
+          resourceId: id,
+          severity: "warning",
+          message: "A reveal that is still running."
+        });
+        approving = approveAccount(boss.token, id);
+        // Long enough for the approval to reach the lock and stop there.
+        await Bun.sleep(500);
+      });
+
+      expect((await approving!).body.error?.code).toBe(
+        "PAYOUT_ACCOUNT_REVEALED_BY_APPROVER"
+      );
+    });
+
+    test("an account the proposer or the approver is paid to is not approved for another employee", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const third = await seedPerson(ALL);
+      const stranger = await seedPerson(ALL);
+      const refusedFor = async (token: string, id: string) => {
+        const answer = await approveAccount(token, id);
+
+        expect([answer.status, answer.body.error?.code]).toEqual([
+          403,
+          "PAYOUT_ACCOUNT_NOT_INDEPENDENT"
+        ]);
+        expect(JSON.stringify(answer.body)).not.toContain(ACCOUNT_DIGITS);
+      };
+
+      // The approver is paid to it, and approves under a second login.
+      const bossSecond = await seedPerson(ALL, { profileId: boss.profileId });
+      await seedAccount(
+        ACCOUNT,
+        await seedEmployment({ profileId: boss.profileId })
+      );
+      const target = await seedAccount(ACCOUNT);
+
+      await refusedFor(boss.token, target.id);
+      await refusedFor(bossSecond.token, target.id);
+      // Somebody else may, after the shared account warning.
+      expect((await approveAccount(third.token, target.id)).status).toBe(200);
+
+      // The proposer is paid to it: nobody approves their proposal.
+      await seedAccount(
+        ACCOUNT,
+        await seedEmployment({ profileId: hr.profileId })
+      );
+      const employmentId = await seedEmployment();
+
+      await addAccount(hr.token, employmentId);
+      const proposal = (await of(employmentId))[0]!.id!;
+
+      await refusedFor(third.token, proposal);
+      await refusedFor(stranger.token, proposal);
+      expect((await of(employmentId))[0]!.status).toBe("proposed");
+
+      // The way out: another person adds it.
+      expect((await retireAccount(third.token, proposal)).status).toBe(200);
+      await addAccount(stranger.token, employmentId);
+      expect(
+        (
+          await approveAccount(
+            third.token,
+            (await of(employmentId)).at(-1)!.id!
+          )
+        ).status
+      ).toBe(200);
+
+      expect(
+        (await audits("hr_payroll.payout_account.approve_not_independent")).map(
+          (row) => [row.attributes.proposerHasIt, row.attributes.approverHasIt]
+        )
+      ).toEqual([
+        [false, true],
+        [false, true],
+        [true, false],
+        [true, false]
+      ]);
+    });
+
+    test("a former account of the approver refuses the approval, a withdrawn proposal does not", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const hr = await seedPerson(ALL);
+      const mine = await seedEmployment({ profileId: boss.profileId });
+      const withdrawn = await seedAccount(ACCOUNT, mine);
+
+      expect((await retireAccount(hr.token, withdrawn.id)).status).toBe(200);
+      expect(
+        (await approveAccount(boss.token, (await seedAccount(ACCOUNT)).id))
+          .status
+      ).toBe(200);
+
+      const former = await seedAccount(ACCOUNT, mine);
+
+      expect((await approveAccount(hr.token, former.id)).status).toBe(200);
+      expect((await retireAccount(hr.token, former.id)).status).toBe(200);
+      expect(
+        (await approveAccount(boss.token, (await seedAccount(ACCOUNT)).id)).body
+          .error?.code
+      ).toBe("PAYOUT_ACCOUNT_NOT_INDEPENDENT");
+    });
+
+    test("wrong numbers sent at once are counted one by one", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const { id } = await seedAccount(ACCOUNT);
+      const statuses = (
+        await Promise.all(
+          Array.from({ length: PAYOUT_APPROVAL_MISMATCH_LIMIT + 2 }, () =>
+            approveAccount(boss.token, id, { accountNumber: "573918260000" })
+          )
+        )
+      ).map((answer) => answer.status);
+
+      expect(statuses.sort()).toEqual([
+        ...Array.from({ length: PAYOUT_APPROVAL_MISMATCH_LIMIT }, () => 409),
+        429,
+        429
+      ]);
+      expect(
+        await audits("hr_payroll.payout_account.approve_mismatch")
+      ).toHaveLength(PAYOUT_APPROVAL_MISMATCH_LIMIT);
     });
 
     test("the list is paged without a gap and is private", async () => {

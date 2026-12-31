@@ -477,8 +477,6 @@ describe("the persisted IP hash is null unless the key is stable", () => {
       "utf8"
     );
 
-    expect(source).toContain(
-      'originAuth: origin[0]?.origin_auth ?? "password"'
-    );
+    expect(source).toContain('originAuth: origin[0]?.origin_auth ?? "handoff"');
   });
 });
