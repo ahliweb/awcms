@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:b29f40634085ce5d3422001a561c9272f2a4133afc109f4c8ac16d1e0631dbc2 -->
+<!-- i18n-source-hash: sha256:8d4c1bb34af25726d8159c1f7b88f90ffb7285ee127e50d55654bf0d6442514d -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -688,6 +688,12 @@ meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
   tidak diwajibkan, dan baris audit lalu berbunyi `not_enrolled`. Membuat dan membatalkan
   tidak meminta keduanya: tidak ada uang yang berpindah, dan run yang dibatalkan diganti
   dengan draft baru.
+- **Siapa yang tidak boleh membatalkan pembalikan.** Membatalkan pembalikan membuat
+  pembayaran asli tetap berlaku, jadi orang yang dibayar run asli maupun orang yang
+  membayarnya tidak boleh membatalkannya, dan siapa pun yang membatalkan pembalikan sebuah
+  run tidak mencatat pembayaran run itu. Database memegang kedua aturan ini
+  (`awcms_hr_payroll_runs_people_guard`, `sql/1400`).
+- Pembayar asli boleh memfinalkan pembalikan atas pembayarannya sendiri.
 - Mutasi menjawab dengan tanda terima bertopeng: tanpa total, tanpa hitungan, tanpa orang.
   Daftar event menunjukkan siapa yang mengambil tiap langkah dan membutuhkan `runs.read`;
   setiap pembacaannya dicatat.
@@ -1260,7 +1266,7 @@ tidak pernah ikut ekspor. Uang dalam respons adalah string desimal; di log tidak
 | tambah / batalkan periode                | ya                      | info / warning                                                                          | pemeriksaan status                                                                           |
 | kunci periode                            | ya                      | critical                                                                                | pemeriksaan status                                                                           |
 | buat / **hitung** run                    | ya                      | info / warning                                                                          | `(period, run_no)` unik; pemeriksaan status                                                  |
-| batalkan run                             | ya                      | warning                                                                                 | pemeriksaan status                                                                           |
+| batalkan run                             | ya                      | warning (pembalikan: critical)                                                          | pemeriksaan status                                                                           |
 | **setujui** run                          | ya                      | warning                                                                                 | pemeriksaan status                                                                           |
 | **finalisasi** run                       | ya                      | warning                                                                                 | pemeriksaan status; kunci yang sama mengembalikan jawaban pertama, kunci lain mendapat `409` |
 | **bayar** run                            | ya                      | warning                                                                                 | pemeriksaan status; pembayaran unik per run                                                  |

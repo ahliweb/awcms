@@ -16846,7 +16846,7 @@ Gated by `hr_payroll.runs.approve` (high-risk). Approves the calculation named b
 - **operationId**: `hrPayrollRunCancel`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.runs.cancel` (high-risk). A draft, calculated or approved run, for good; a finalized one is reversed instead. A person the run pays may cancel it. Requires an Idempotency-Key and a `reasonCode`. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.runs.cancel` (high-risk). A draft, calculated or approved run, for good; a finalized one is reversed instead. A person the run pays may cancel it, unless it is a reversal: canceling a reversal is refused for a person the original run pays (403 `OWN_PAY_FORBIDDEN`) and for the person who paid it (403 `ORIGINAL_PAYER_FORBIDDEN`), who may still finalize it. Canceling a reversal is audited as critical. Requires an Idempotency-Key and a `reasonCode`. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16860,15 +16860,15 @@ Gated by `hr_payroll.runs.cancel` (high-risk). A draft, calculated or approved r
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The masked receipt.                                                                                            | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or RUN_INVALID_STATE.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                          | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAY_FORBIDDEN or ORIGINAL_PAYER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or RUN_INVALID_STATE.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                       | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/runs/{id}/events` — List the steps of a payroll run
 
@@ -16954,7 +16954,7 @@ Gated by `hr_payroll.run_lines.read`, its own permission: following a run does n
 - **operationId**: `hrPayrollRunPay`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and moves no money. Names the `calculationRevision` that was read. In both modes refused for whoever approved the run and for a person it pays; when the run is `strict` also for whoever prepared or finalized it. Refused with 409 while a reversal of the run is open, and for a reversal, which is not paid. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and moves no money. Names the `calculationRevision` that was read. In both modes refused for whoever approved the run and for a person it pays; when the run is `strict` also for whoever prepared or finalized it. Also refused for whoever canceled a reversal of the run (403 `REVERSAL_CANCELER_FORBIDDEN`). Refused with 409 while a reversal of the run is open, and for a reversal, which is not paid. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16968,15 +16968,15 @@ Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                 | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The masked receipt.                                                                                                                                                                                                                         | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN, RUN_PREPARER_FORBIDDEN, RUN_APPROVER_FORBIDDEN or RUN_FINALIZER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION or RUN_REVERSAL_OPEN.                                                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                              | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                                                                                                                                      | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN, RUN_PREPARER_FORBIDDEN, RUN_APPROVER_FORBIDDEN, RUN_FINALIZER_FORBIDDEN or REVERSAL_CANCELER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION or RUN_REVERSAL_OPEN.                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/runs/{id}/reversal` — Request the reversal of a payroll run
 

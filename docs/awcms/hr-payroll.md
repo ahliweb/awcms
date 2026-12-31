@@ -653,6 +653,11 @@ period, list the events of a run.
   factor needs a recent step-up for it too (ADR-0141 §4); enrolment is not required, and the
   audit row then says `not_enrolled`. Create and cancel ask for neither: they move no money,
   and a cancelled run is replaced by a new draft.
+- **Who may not cancel a reversal.** Cancelling a reversal keeps the original payment
+  standing, so neither a person the original run pays nor the person who paid it may cancel
+  it, and whoever cancelled a reversal of a run does not record the payment of that run. The
+  database holds both rules (`awcms_hr_payroll_runs_people_guard`, `sql/1400`).
+- The original payer may finalize the reversal of their own payment.
 - A mutation answers with a masked receipt: no total, no count, no person. The events show
   who took each step and need `runs.read`; each read is recorded.
 - A payment is a recorded fact. The route calls no bank.
@@ -1214,7 +1219,7 @@ absent.
 | period add / void                         | yes                      | info / warning                                                                   | state check                                                                |
 | period lock                               | yes                      | critical                                                                         | state check                                                                |
 | run create / **calculate**                | yes                      | info / warning                                                                   | unique `(period, run_no)`; state check                                     |
-| run cancel                                | yes                      | warning                                                                          | state check                                                                |
+| run cancel                                | yes                      | warning (a reversal: critical)                                                   | state check                                                                |
 | run **approve**                           | yes                      | warning                                                                          | state check                                                                |
 | run **finalize**                          | yes                      | warning                                                                          | state check; the same key returns the first answer, another one gets `409` |
 | run **pay**                               | yes                      | warning                                                                          | state check; unique payment per run                                        |

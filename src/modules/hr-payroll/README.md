@@ -82,6 +82,9 @@ refusal into the right status.
 - **A run is checked by the database, not by its caller.** The approver neither calculated
   it, nor wrote or removed a line, nor pays it, in both modes. `strict` also separates the calculation,
   the finalization and the payment. Nobody moves a run that pays them, except to cancel it.
+- **Cancelling a reversal is not open to whoever it takes money from, nor to who paid the
+  original.** Who cancelled a reversal does not pay that run. The original payer may finalize
+  the reversal of their own payment.
 - **An approval counts for one calculation.** It names the revision it read. If a line or a
   total changed since, the approval, the finalization and the payment are refused.
 - **From the approval on the lines are frozen.** Before it a line is removed

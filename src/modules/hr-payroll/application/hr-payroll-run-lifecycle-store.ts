@@ -101,6 +101,7 @@ export type RunRefusalReason =
   | "deduction_type_withdrawn"
   | "recovery_problem"
   | "reversal_open"
+  | "reversal_canceler"
   | "reversal_not_paid";
 
 export type RunRefusal =
@@ -141,7 +142,8 @@ async function audit(
   actor: PayrollActor,
   action: RunAction,
   run: RunState,
-  more: Record<string, string> = {}
+  more: Record<string, string> = {},
+  severity: "info" | "warning" | "critical" = SEVERITY[action]
 ): Promise<void> {
   await recordAuditEvent(tx, {
     tenantId,
@@ -150,7 +152,7 @@ async function audit(
     action: `hr_payroll.run.${action}`,
     resourceType: "payroll_run",
     resourceId: run.id,
-    severity: SEVERITY[action],
+    severity,
     message: `Payroll run: ${action.replace("_", " ")}.`,
     attributes: {
       periodId: run.periodId,
@@ -222,7 +224,11 @@ export async function createRun(
   return { outcome: "ok", run, mayPayTwice: period.may_pay_twice };
 }
 
-/** For good. Also open to a person the run pays: cancelling pays nobody. */
+/**
+ * For good. Canceling a run also stays open to a person it pays: that pays nobody.
+ * Canceling a reversal is different, because it keeps the original payment standing:
+ * not for a person the original run pays, and not for the person who paid it.
+ */
 export async function cancelRun(
   tx: Bun.SQL,
   tenantId: string,
@@ -238,6 +244,17 @@ export async function cancelRun(
     return { outcome: "invalid_state", status: current.status };
   }
 
+  const isReversal = current.kind === "reversal";
+
+  if (isReversal) {
+    await lockPayrollTenant(tx, tenantId, "shared");
+
+    const facts = await readFacts(tx, tenantId, actor.actorTenantUserId, id);
+
+    if (facts.pays_actor) return refuse("own_pay");
+    if (facts.paid_original) return refuse("original_payer");
+  }
+
   const rows = (await tx`
     UPDATE awcms_hr_payroll_runs
     SET status = 'cancelled', cancel_reason_code = ${reasonCode}
@@ -245,7 +262,15 @@ export async function cancelRun(
     RETURNING ${tx.unsafe(STATE_COLUMNS)}
   `) as StateRow[];
   const run = toState(rows[0]!);
-  await audit(tx, tenantId, actor, "cancelled", run, { reasonCode });
+  await audit(
+    tx,
+    tenantId,
+    actor,
+    "cancelled",
+    run,
+    { reasonCode },
+    isReversal ? "critical" : SEVERITY.cancelled
+  );
 
   return { outcome: "ok", run };
 }
@@ -269,6 +294,7 @@ type Facts = {
   withdrawn_type: boolean;
   recovery_problem: boolean;
   reversal_open: boolean;
+  canceled_reversal: boolean;
 };
 
 /** What the trigger will ask about this person and this run, asked before the write. */
@@ -315,7 +341,13 @@ async function readFacts(
              SELECT 1 FROM awcms_hr_payroll_runs v
              WHERE v.tenant_id = r.tenant_id AND v.reverses_run_id = r.id
                AND v.status <> 'cancelled'
-           ) AS reversal_open
+           ) AS reversal_open,
+           EXISTS (
+             SELECT 1 FROM awcms_hr_payroll_runs v
+             WHERE v.tenant_id = r.tenant_id AND v.reverses_run_id = r.id
+               AND v.status = 'cancelled'
+               AND awcms_hr_payroll_same_person(r.tenant_id, a.id, v.cancelled_by)
+           ) AS canceled_reversal
     FROM awcms_hr_payroll_runs r
     CROSS JOIN (SELECT ${actorId}::uuid AS id) a
     CROSS JOIN LATERAL awcms_hr_payroll_run_figures(r.tenant_id, r.id) f
@@ -345,6 +377,8 @@ function findProblem(
     if (strict && facts.prepared) return "preparer";
     if (step === "paid" && facts.approved) return "approver_pays";
     if (step === "paid" && strict && facts.finalized) return "finalizer_pays";
+    // In every mode: they cleared the way for this payment themselves.
+    if (step === "paid" && facts.canceled_reversal) return "reversal_canceler";
   }
 
   if (run.calculationRevision !== calculationRevision) return "stale_revision";

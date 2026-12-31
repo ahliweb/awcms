@@ -649,6 +649,47 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
       );
     });
 
+    test("the database refuses a cancel of a reversal by the payee or the original payer, and a payment by who canceled one (sql/1400)", async () => {
+      const erin = await seedLogin(TENANT);
+      const hers = await seedEmployment(TENANT, { profileId: erin.profileId });
+      const original = await runOf(["1000"], "paid");
+      const paysErin = await createRun(TENANT, alice.userId, february, {
+        kind: "off_cycle"
+      });
+      await addLine(TENANT, alice.userId, paysErin, hers, { amount: "10" });
+      await advance(paysErin, "paid");
+
+      // Carol paid both originals; Erin is paid by the second one.
+      const ofCarols = await askReversal(dave.userId, original);
+      const ofErins = await askReversal(dave.userId, paysErin, {
+        period: february
+      });
+
+      await assertRejected(
+        move(TENANT, carol.userId, ofCarols, cancel()),
+        /the person who paid the original run does not cancel/
+      );
+      await assertRejected(
+        move(TENANT, erin.userId, ofErins, cancel()),
+        /a person the original run pays does not cancel/
+      );
+      await move(TENANT, dave.userId, ofCarols, cancel());
+
+      const unpaid = await runOf(["10"], "finalized", {
+        period: february,
+        kind: "off_cycle"
+      });
+      const ofUnpaid = await askReversal(dave.userId, unpaid, {
+        period: february
+      });
+      await move(TENANT, dave.userId, ofUnpaid, cancel());
+      await assertRejected(
+        move(TENANT, dave.userId, unpaid, PAY),
+        /canceled a reversal of this run/
+      );
+      await move(TENANT, carol.userId, unpaid, PAY);
+    });
+
     test("a run is reversed once; a reversal and an unfinished run never; a cancelled reversal leaves the way free", async () => {
       const draft = await runOf(["10"], "approved", { kind: "off_cycle" });
       await assertRejected(

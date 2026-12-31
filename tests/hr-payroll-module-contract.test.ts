@@ -168,6 +168,21 @@ describe("permissions", () => {
     }
   });
 
+  // Conditional, unlike the steps above: the permission is not flagged (ADR-0141 section 6).
+  test("locking a period asks a person with a factor for a recent step-up, before a replay too", () => {
+    const source = readFileSync(
+      `${REPO_ROOT}/src/pages/api/v1/hr-payroll/periods/[id]/lock.ts`,
+      "utf8"
+    ).replace(/\s+/g, " ");
+    const stepUp = source.indexOf(
+      "if (mfa.enabled) { const stepUp = await requireStepUp(tx, tenantId, tokenHash, now); if (!stepUp.ok) return stepUp.denied; }"
+    );
+
+    expect(source).toContain("authorize: HR_PAYROLL_GUARDS.periods.lock,");
+    expect(stepUp).toBeGreaterThan(0);
+    expect(stepUp).toBeLessThan(source.indexOf("return runIdempotent("));
+  });
+
   test("every route of the module refuses a machine credential, reads included", () => {
     const root = "src/pages/api/v1/hr-payroll";
     const routes = listFilesRecursive(root, {

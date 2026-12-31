@@ -19,7 +19,10 @@ import { validateRunCancel } from "../../../../../../modules/hr-payroll/domain/h
 /**
  * `POST /api/v1/hr-payroll/runs/{id}/cancel` — cancel a draft, calculated or approved run
  * for good, with a `reasonCode` and an `Idempotency-Key`. A finalized run is reversed
- * instead (409). A person the run pays may cancel it: that pays nobody. High-risk, audited.
+ * instead (409). A person the run pays may cancel it: that pays nobody. Canceling a
+ * reversal keeps the original payment standing, so neither a person the original run pays
+ * nor the person who paid it may cancel a reversal (403). High-risk, audited; `critical`
+ * for a reversal.
  */
 export const POST = defineTenantRoute<{
   id: string;

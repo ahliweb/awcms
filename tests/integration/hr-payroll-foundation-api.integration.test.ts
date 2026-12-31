@@ -3063,6 +3063,69 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect((await payRun(payer.token, runId)).status).toBe(200);
     });
 
+    test("neither a person the original pays nor its payer cancels the reversal", async () => {
+      if (!handlerReady) return;
+      const employee = await seedPerson([]);
+      const payee = await seedPerson(["hr_payroll.runs.cancel"], {
+        profileId: employee.profileId
+      });
+      const originalPayer = await seedPerson([
+        "hr_payroll.runs.pay",
+        "hr_payroll.runs.cancel"
+      ]);
+      const hr = await seedPerson(ALL);
+      const { runId } = await seedRun(
+        await seedEmployment({ profileId: employee.profileId })
+      );
+
+      await advanceRun(runId, "paid", { paid: originalPayer.userId });
+
+      const reversalId = idOf(
+        await askReversal(hr.token, runId, await seedPeriod())
+      );
+
+      expect(refusalOf(await cancelRun(payee.token, reversalId))).toEqual([
+        403,
+        "OWN_PAY_FORBIDDEN"
+      ]);
+      expect(
+        refusalOf(await cancelRun(originalPayer.token, reversalId))
+      ).toEqual([403, "ORIGINAL_PAYER_FORBIDDEN"]);
+      expect(await stateOf(reversalId)).toBe("draft");
+      expect(await audits("hr_payroll.run.cancelled")).toHaveLength(0);
+
+      expect((await cancelRun(hr.token, reversalId)).status).toBe(200);
+
+      const [canceled] = await audits("hr_payroll.run.cancelled");
+
+      expect(canceled!.severity).toBe("critical");
+      expect(canceled!.attributes).toMatchObject({ kind: "reversal" });
+    });
+
+    test("who canceled a reversal of a run does not record its payment, also under another login", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const canceler = await seedPerson([
+        "hr_payroll.runs.cancel",
+        "hr_payroll.runs.pay"
+      ]);
+      const sameHuman = await seedPerson(["hr_payroll.runs.pay"], {
+        profileId: canceler.profileId
+      });
+      const payer = await seedPerson(["hr_payroll.runs.pay"]);
+      const runId = await seedRunAt("finalized");
+      const reversalId = idOf(
+        await askReversal(hr.token, runId, await seedPeriod())
+      );
+      const refused = [403, "REVERSAL_CANCELER_FORBIDDEN"];
+
+      expect((await cancelRun(canceler.token, reversalId)).status).toBe(200);
+      expect(refusalOf(await payRun(canceler.token, runId))).toEqual(refused);
+      expect(refusalOf(await payRun(sameHuman.token, runId))).toEqual(refused);
+      expect(await stateOf(runId)).toBe("finalized");
+      expect((await payRun(payer.token, runId)).status).toBe(200);
+    });
+
     test("a period is locked for good when it is over, the earlier ones are closed and no run is open", async () => {
       if (!handlerReady) return;
       const hr = await seedPerson(ALL);

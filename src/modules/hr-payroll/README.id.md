@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8c99ca27af55025e6e582c107fff436490bcbdaeb1ab6e205f6c36dc2932f972 -->
+<!-- i18n-source-hash: sha256:782958e0ee498a4444ebbf3bcb6d757b807045805996b985fb29e56c9fc6cf97 -->
 
 # `hr_payroll`
 
@@ -88,6 +88,9 @@ mengubah penolakan menjadi status yang tepat.
   menulis atau menghapus barisnya, dan tidak membayarnya, di kedua mode. `strict` juga memisahkan
   perhitungan, finalisasi, dan pembayaran. Tidak ada yang menjalankan run yang membayar
   dirinya, kecuali untuk membatalkannya.
+- **Membatalkan pembalikan tidak terbuka bagi orang yang uangnya diambil kembali, maupun bagi
+  pembayar run aslinya.** Yang membatalkan pembalikan tidak membayar run itu. Pembayar asli
+  boleh memfinalkan pembalikan atas pembayarannya sendiri.
 - **Persetujuan berlaku untuk satu perhitungan.** Ia menyebut revisi yang dibaca. Bila sebuah
   baris atau total berubah sejak itu, persetujuan, finalisasi, dan pembayaran ditolak.
 - **Sejak disetujui, barisnya beku.** Sebelumnya baris dihapus lalu ditulis lagi,
