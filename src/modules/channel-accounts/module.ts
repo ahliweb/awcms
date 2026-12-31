@@ -64,10 +64,14 @@ export const channelAccountsModule = defineModule({
   // (an Astro build is over the 60 s local CI limit): the minified module grew
   // 971 B (11,454 -> 12,425, `bun build --minify`), plus the usual 140 B margin.
   // CI re-measures; if it differs, adjust this figure to the measured delta.
+  // Issue #2358 adds +2,700 B for the one page script of
+  // /admin/channel-provider-apps (save form, removal, the step-up retry and the
+  // error mapping), estimated from the claim-release script of the same shape
+  // (2,188 B). CI re-measures; adjust to the measured delta if it differs.
   clientAssetAllowance: {
-    appBytes: 1_111,
+    appBytes: 3_811,
     reason:
-      "Registration form related lists: show the parent or authorisation list for the chosen account type and send the business scope (#1154)."
+      "Registration form related lists (#1154) and the provider app screen script: save, replace and remove with the step-up retry (#2358)."
   },
   description:
     "Provider-neutral, tenant-scoped multi-account registry and credential control plane (Issue #1140, ADR-0148 capability C1): connected external accounts (WhatsApp WABA phone numbers and StarSender devices, Pages, profiles, channels, bots, Mailketing ESP logins and their sender identities) unique per live (provider, external id) ACROSS tenants; a brand is a business scope (no new ABAC attribute); provider connections for OAuth 2.0 (single-use state bound to tenant and person, S256 PKCE where offered, fixed server-side redirect URI, verified callback leaving a durable hand-off, server-side refresh lease with bounded backoff, revocation that erases ciphertext and revokes the bound accounts), API tokens, bot tokens and device keys; per-account capability that is FAIL-CLOSED (a missing row is denied, a granted row needs evidence, and the code mirror of the provider matrix v1, held equal to docs/awcms/omnichannel-foundation.md section 3 by a test, has the last word on every use; LinkedIn member data is barred outright); credentials only as `awcms_channel_secrets` references, AES-256-GCM through the shared field-encryption helper behind a `SecretStorePort`, written through a separately grantable, MFA-gated, step-up, idempotent, warning-audited write-only endpoint and never returned, logged, evented or audited; webhook subscription metadata (a provider with no verifiable authentication is status-class only, by CHECK); health; and per-account assignments additive to RBAC/ABAC. It SENDS NOTHING and calls no provider: adapters, the token exchange and dispatch are later issues (#1141-#1152); the operator screen (accounts, connections, capability evidence, health, disconnect, credential replacement, default sender) is /admin/channel-accounts (#1154). Off by default (CHANNEL_ACCOUNTS_ENABLED) and needs CHANNEL_SECRETS_ENCRYPTION_KEYS to store a credential.",
@@ -202,6 +206,15 @@ export const channelAccountsModule = defineModule({
       path: "/admin/channel-account-claims",
       order: 84,
       requiredPermission: "channel_accounts.account_claims.revoke"
+    },
+    // Issue #2358: the tenant's own provider app. A page of its own, because a
+    // stored app can be removed while channel accounts are switched off, when
+    // the accounts list shows nothing.
+    {
+      labelKey: "admin.layout.nav_channel_provider_apps",
+      path: "/admin/channel-provider-apps",
+      order: 85,
+      requiredPermission: "channel_accounts.provider_apps.configure"
     }
   ],
   jobs: [

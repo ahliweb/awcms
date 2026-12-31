@@ -1,0 +1,646 @@
+---
+/**
+ * `/admin/channel-provider-apps` — the tenant's own provider app (Issue #2358,
+ * ADR-0205 decision 4): see which providers have a stored app, save or replace
+ * one, remove one. The routes under
+ * `/api/v1/channel-accounts/provider-apps` are the authority.
+ *
+ * ## What it never shows
+ *
+ * The app secret. The read it runs (`listProviderApps`) selects metadata only,
+ * the web role cannot read a ciphertext (sql/1340), and the field is write-only
+ * with no value rendered into it.
+ *
+ * ## What it does not claim
+ *
+ * Saving an app switches no provider on, and no connector uses the app yet. The
+ * page says so.
+ *
+ * ## Why a page of its own
+ *
+ * A stored app can be removed while CHANNEL_ACCOUNTS_ENABLED is off, when
+ * `/admin/channel-accounts` lists nothing. Saving is refused then, so the form
+ * is replaced by that sentence and the removal stays.
+ */
+import AdminFormCard from "../../components/AdminFormCard.astro";
+import AdminTime from "../../components/AdminTime.astro";
+import AdminLayout from "../../layouts/AdminLayout.astro";
+import "../../styles/admin-screens.css";
+import { loadAdminScreen } from "../../lib/auth/admin-screen";
+import { logAdminPageError } from "../../lib/logging/error-log";
+import { getTranslatorFor } from "../../lib/i18n";
+import { channelProviderLabel } from "../../lib/i18n/labels/channel-accounts";
+import { providerAppRefusal } from "../../modules/channel-accounts/application/provider-app-access";
+import { listProviderApps } from "../../modules/channel-accounts/application/provider-app-directory";
+import { isChannelAccountsEnabled } from "../../modules/channel-accounts/domain/channel-accounts-constants";
+import { PROVIDER_APP_PROVIDERS } from "../../modules/channel-accounts/domain/provider-app";
+
+const ssr = Astro.locals.ssrContext!;
+const { t } = getTranslatorFor(Astro.locals.locale);
+const PATH = "/admin/channel-provider-apps";
+
+/**
+ * Spelled out as a literal so `admin:screen-coverage:check` (which reads source
+ * text) sees the permission this screen claims; the page-contract test holds it
+ * equal to `CHANNEL_ACCOUNTS_GUARDS.manageProviderApps`.
+ */
+const MANAGE_GUARD = {
+  moduleKey: "channel_accounts",
+  activityCode: "provider_apps",
+  action: "configure"
+} as const;
+
+const screen = await loadAdminScreen({
+  ssr,
+  workClass: "interactive",
+  authorize: MANAGE_GUARD,
+  load: async ({ tx, auth }) => {
+    // The same rule the routes apply, so the page never offers what they refuse.
+    const refusal = await providerAppRefusal({
+      tx,
+      tenantId: ssr.tenantId,
+      tokenHash: ssr.tokenHash,
+      auth,
+      now: new Date(),
+      request: Astro.request,
+      clientAddress: Astro.clientAddress
+    });
+
+    return {
+      refusal,
+      apps: refusal === null ? await listProviderApps(tx, ssr.tenantId) : [],
+      enabled: isChannelAccountsEnabled()
+    };
+  },
+  onError: (error) => {
+    logAdminPageError(
+      "admin/channel-provider-apps.astro: failed to load",
+      error,
+      { correlationId: Astro.locals.correlationId }
+    );
+  }
+});
+
+const data = screen.state === "allowed" ? screen.data : null;
+const loadError = screen.state === "error";
+const mfaRequired =
+  screen.state === "denied" && screen.code === "MFA_ENROLMENT_REQUIRED";
+const supportSession = data?.refusal === "support_session";
+const denied =
+  (screen.state === "denied" && !mfaRequired) ||
+  data?.refusal === "not_tenant_wide";
+const allowed = data !== null && data.refusal === null;
+
+const rows = PROVIDER_APP_PROVIDERS.map((provider) => ({
+  provider,
+  label: channelProviderLabel(t, provider),
+  app: data?.apps.find((entry) => entry.provider === provider) ?? null
+}));
+
+const noticeKey = Astro.url.searchParams.get("notice") ?? "";
+const notice =
+  noticeKey === "app-saved"
+    ? t("The provider app was saved. No provider was switched on.")
+    : noticeKey === "app-removed"
+      ? t("The provider app was removed and its stored secret erased.")
+      : null;
+---
+
+<AdminLayout
+  title={t("Provider apps")}
+  description={t(
+    "The app your organization registered with Instagram, Facebook or TikTok. The app secret is write-only: it is stored encrypted and never shown again."
+  )}
+>
+  {mfaRequired && (
+    <p class="state-notice fade-in-up" id="channel-apps-mfa">
+      {t(
+        "Managing provider apps needs two-factor authentication. Turn it on under your account first."
+      )}
+    </p>
+  )}
+
+  {denied && (
+    <p class="state-notice fade-in-up" id="channel-apps-denied">
+      {t(
+        "You do not have permission to manage provider apps. It needs a permission for the whole tenant, not limited to a business scope."
+      )}
+    </p>
+  )}
+
+  {supportSession && (
+    <p class="state-notice fade-in-up" id="channel-apps-support">
+      {t(
+        "A support session cannot see or change provider apps. The tenant's own people enter them."
+      )}
+    </p>
+  )}
+
+  {loadError && (
+    <p class="state-notice fade-in-up" id="channel-apps-error">
+      {t("This page could not be loaded right now. Please try again later.")}
+    </p>
+  )}
+
+  {allowed && notice !== null && (
+    <p
+      class="state-notice"
+      id="channel-apps-notice"
+      tabindex="-1"
+      role="status"
+    >
+      {notice}
+    </p>
+  )}
+
+  {allowed && (
+    <>
+      <p class="state-notice fade-in-up" id="channel-apps-unused">
+        {t(
+          "Saving an app does not switch a provider on. No connector uses a stored app yet."
+        )}
+      </p>
+
+      <section
+        class="admin-section fade-in-up"
+        aria-labelledby="channel-apps-title"
+      >
+        <h2 class="admin-section-title" id="channel-apps-title">
+          {t("Stored apps")}
+        </h2>
+        {data.apps.length === 0 && (
+          <p class="admin-card-hint" id="channel-apps-empty">
+            {t("No provider app is stored yet.")}
+          </p>
+        )}
+        <div
+          class="data-table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="channel-apps-caption"
+        >
+          <table class="data-table data-table--stack" id="channel-apps-table">
+            <caption id="channel-apps-caption">
+              {t("Provider apps by provider")}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("Provider")}</th>
+                <th scope="col">{t("App ID")}</th>
+                <th scope="col">{t("Last changed")}</th>
+                <th scope="col">{t("Changed by")}</th>
+                <th scope="col">{t("Actions")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ provider, label, app }) => (
+                <tr data-provider={provider}>
+                  <td data-label={t("Provider")}>{label}</td>
+                  <td data-label={t("App ID")}>
+                    {app ? (
+                      <code>{app.appId}</code>
+                    ) : (
+                      <span class="cell-muted">{t("Not stored")}</span>
+                    )}
+                  </td>
+                  <td data-label={t("Last changed")}>
+                    <AdminTime value={app?.updatedAt} />
+                  </td>
+                  <td data-label={t("Changed by")}>
+                    {app ? (app.updatedByName ?? t("Unknown person")) : "—"}
+                  </td>
+                  <td data-label={t("Actions")}>
+                    {app ? (
+                      <button
+                        type="button"
+                        class="btn-secondary admin-row-primary js-channel-app-remove"
+                        data-provider={provider}
+                        aria-label={t("Remove the {provider} app", {
+                          provider: label
+                        })}
+                        data-confirm={t(
+                          "Remove the {provider} app? Its stored secret is erased and cannot be recovered. To use it again you must enter it again.",
+                          { provider: label }
+                        )}
+                        data-step-up-prompt={t(
+                          "Enter the current six-digit code, then remove the {provider} app again.",
+                          { provider: label }
+                        )}
+                      >
+                        {t("Remove")}
+                      </button>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <p
+          id="channel-apps-remove-error"
+          class="admin-create-error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        />
+        <div class="admin-field" id="channel-apps-remove-stepup" hidden>
+          <label for="channel-apps-remove-stepup-code">
+            {t("Authenticator code")}
+          </label>
+          <input
+            id="channel-apps-remove-stepup-code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="12"
+            spellcheck="false"
+            aria-describedby="channel-apps-remove-stepup-hint"
+          />
+          <p class="admin-field-hint" id="channel-apps-remove-stepup-hint" />
+        </div>
+      </section>
+
+      {data.enabled ? (
+        <AdminFormCard
+          formId="channel-apps-form"
+          headingId="channel-apps-form-title"
+          title={t("Save or replace an app")}
+          note={t("Saving for a provider that has an app replaces it.")}
+        >
+          <div class="admin-field">
+            <label for="channel-apps-provider">{t("Provider")}</label>
+            <select id="channel-apps-provider" required>
+              <option value="">{t("Choose…")}</option>
+              {rows.map(({ provider, label, app }) => (
+                <option
+                  value={provider}
+                  data-stored={app ? "true" : undefined}
+                  data-confirm={
+                    app
+                      ? t(
+                          "Replace the {provider} app? The stored secret is overwritten and cannot be recovered.",
+                          { provider: label }
+                        )
+                      : undefined
+                  }
+                >
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div class="admin-field">
+            <label for="channel-apps-id">{t("App ID")}</label>
+            <input
+              id="channel-apps-id"
+              type="text"
+              maxlength="64"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              required
+              aria-describedby="channel-apps-id-hint"
+            />
+            <p class="admin-field-hint" id="channel-apps-id-hint">
+              {t(
+                "Digits only for Instagram and Facebook; letters and digits for TikTok (the client key)."
+              )}
+            </p>
+          </div>
+          <div class="admin-field">
+            <label for="channel-apps-secret">{t("App secret")}</label>
+            <input
+              id="channel-apps-secret"
+              type="password"
+              maxlength="128"
+              autocomplete="new-password"
+              autocapitalize="off"
+              spellcheck="false"
+              required
+              aria-describedby="channel-apps-secret-hint"
+            />
+            <p class="admin-field-hint" id="channel-apps-secret-hint">
+              {t(
+                "Write-only. Enter it again to replace an app, even when only the app ID changes."
+              )}
+            </p>
+          </div>
+          <div class="admin-field" id="channel-apps-stepup" hidden>
+            <label for="channel-apps-stepup-code">
+              {t("Authenticator code")}
+            </label>
+            <input
+              id="channel-apps-stepup-code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="12"
+              spellcheck="false"
+              aria-describedby="channel-apps-stepup-hint"
+            />
+            <p class="admin-field-hint" id="channel-apps-stepup-hint">
+              {t("Enter the current six-digit code, then save the app again.")}
+            </p>
+          </div>
+          <p
+            id="channel-apps-form-error"
+            class="admin-create-error"
+            role="alert"
+            tabindex="-1"
+            hidden
+          />
+          <button type="submit" class="btn btn-primary" slot="actions">
+            {t("Save app")}
+          </button>
+        </AdminFormCard>
+      ) : (
+        <p class="state-notice fade-in-up" id="channel-apps-disabled">
+          {t(
+            "Channel accounts are switched off on this deployment, so no app can be saved. A stored app can still be removed."
+          )}
+        </p>
+      )}
+
+      {/* Strings the client script cannot translate itself. */}
+      <div
+        id="channel-apps-i18n"
+        hidden
+        data-busy={t("Please wait…")}
+        data-required={t("Choose a provider and enter the app ID and secret.")}
+        data-validation={t(
+          "The app ID or the app secret is not in the form this provider uses. Nothing was changed."
+        )}
+        data-forbidden={t("You do not have permission to do that.")}
+        data-support={t(
+          "A support session cannot see or change provider apps. The tenant's own people enter them."
+        )}
+        data-mfa-required={t(
+          "Managing provider apps needs two-factor authentication. Turn it on under your account first."
+        )}
+        data-mfa-invalid={t("That code is not valid. Try again.")}
+        data-mfa-locked={t("Too many wrong codes. Wait before trying again.")}
+        data-step-up-prompt={t(
+          "Enter the current six-digit code from your authenticator app to confirm."
+        )}
+        data-step-up-missing={t("Enter the authenticator code to continue.")}
+        data-not-found={t(
+          "No app is stored for that provider any more. Reload the page."
+        )}
+        data-disabled={t(
+          "Channel accounts are switched off on this deployment, so no app can be saved. A stored app can still be removed."
+        )}
+        data-store-unavailable={t(
+          "Secrets cannot be stored on this deployment right now. Ask an administrator."
+        )}
+        data-conflict={t(
+          "That was already done, or the request conflicts with an earlier one. Reload the page."
+        )}
+        data-rate-limited={t("Too many attempts. Try again later.")}
+        data-save-failed={t("Could not save the app. Please try again.")}
+        data-remove-failed={t("Could not remove the app. Please try again.")}
+      />
+    </>
+  )}
+</AdminLayout>
+
+<script>
+  // Bundled unconditionally (Astro hoists every `<script>` at build time). The
+  // import keeps it EXTERNAL, which the `default-src 'self'` CSP requires.
+  import {
+    confirmButtonAction,
+    holdForNavigation,
+    lockElement,
+    messageBox,
+    onAction,
+    onSubmit,
+    sendJson
+  } from "../../lib/ui/admin-form-client";
+  import { createIdempotencyKeySource } from "../../lib/ui/admin-idempotency-key";
+  import { confirmAction } from "../../lib/ui/confirm-dialog-client";
+
+  const URL_BASE = "/api/v1/channel-accounts/provider-apps";
+  const host = document.getElementById("channel-apps-i18n");
+  // The same key for an unchanged request, so a retry replays.
+  const keyFor = createIdempotencyKeySource();
+
+  /** A string the server rendered for us, never a fallback invented here. */
+  function say(key: string): string {
+    return host?.dataset[key] ?? "";
+  }
+
+  document.getElementById("channel-apps-notice")?.focus();
+
+  /** Every code is one the routes (or the step-up endpoint) really emit. */
+  function messageFor(errorCode: string | null, fallback: string): string {
+    switch (errorCode) {
+      case "VALIDATION_ERROR":
+        return say("validation");
+      case "ACCESS_DENIED":
+        return say("forbidden");
+      case "SUPPORT_SESSION_FORBIDDEN":
+        return say("support");
+      case "MFA_ENROLMENT_REQUIRED":
+      case "MFA_NOT_ACTIVE":
+        return say("mfaRequired");
+      case "MFA_INVALID_CODE":
+        return say("mfaInvalid");
+      case "MFA_LOCKED":
+        return say("mfaLocked");
+      case "STEP_UP_REQUIRED":
+        return say("stepUpPrompt");
+      case "RESOURCE_NOT_FOUND":
+        return say("notFound");
+      case "CHANNEL_ACCOUNTS_DISABLED":
+        return say("disabled");
+      case "SECRET_STORE_UNAVAILABLE":
+        return say("storeUnavailable");
+      case "IDEMPOTENCY_CONFLICT":
+        return say("conflict");
+      case "RATE_LIMITED":
+        return say("rateLimited");
+      default:
+        return say(fallback);
+    }
+  }
+
+  const needsCode = (errorCode: string | null) =>
+    errorCode === "STEP_UP_REQUIRED" ||
+    errorCode === "MFA_INVALID_CODE" ||
+    errorCode === "MFA_LOCKED";
+
+  /** The step-up box of one of the two actions. */
+  function stepUp(id: string) {
+    const box = document.getElementById(id);
+    const found = document.getElementById(`${id}-code`);
+    const input = found instanceof HTMLInputElement ? found : null;
+
+    return {
+      asking: (): boolean => box !== null && !box.hidden,
+      code: (): string => input?.value.trim() ?? "",
+      focus: (): void => input?.focus(),
+      open(): void {
+        if (box) box.hidden = false;
+        input?.focus();
+      },
+      close(): void {
+        if (box) box.hidden = true;
+        if (input) input.value = "";
+      }
+    };
+  }
+
+  /** Verifies the code, when one was asked for, then sends the request. */
+  async function send(
+    code: string,
+    method: "PUT" | "DELETE",
+    url: string,
+    body: Record<string, string> | undefined
+  ): Promise<{ ok: boolean; errorCode: string | null }> {
+    if (code !== "") {
+      const verified = await sendJson("POST", "/api/v1/auth/mfa/step-up", {
+        code
+      });
+
+      if (!verified.ok) return verified;
+    }
+
+    return sendJson(method, url, body, {
+      "Idempotency-Key": keyFor({ method, url, body })
+    });
+  }
+
+  function done(notice: "app-saved" | "app-removed"): void {
+    holdForNavigation();
+    window.location.assign(`${window.location.pathname}?notice=${notice}`);
+  }
+
+  // ---- Save or replace -----------------------------------------------------
+  const formError = messageBox("channel-apps-form-error");
+  const formStepUp = stepUp("channel-apps-stepup");
+
+  onSubmit("channel-apps-form", async ({ submit }) => {
+    formError.clear();
+
+    const provider = document.getElementById("channel-apps-provider");
+    const appId = document.getElementById("channel-apps-id");
+    const secret = document.getElementById("channel-apps-secret");
+
+    if (
+      !(provider instanceof HTMLSelectElement) ||
+      !(appId instanceof HTMLInputElement) ||
+      !(secret instanceof HTMLInputElement)
+    ) {
+      return;
+    }
+
+    if (!provider.value || !appId.value.trim() || !secret.value) {
+      formError.show(say("required"));
+      return;
+    }
+
+    const asking = formStepUp.asking();
+
+    if (asking && formStepUp.code() === "") {
+      formError.show(say("stepUpMissing"));
+      formStepUp.focus();
+      return;
+    }
+
+    // A replace is confirmed once, before the first attempt.
+    const message = provider.selectedOptions[0]?.dataset.confirm;
+
+    if (!asking && message && !(await confirmAction(message))) return;
+
+    const unlock = submit ? lockElement(submit, say("busy")) : () => {};
+    const result = await send(
+      formStepUp.code(),
+      "PUT",
+      `${URL_BASE}/${encodeURIComponent(provider.value)}`,
+      { appId: appId.value.trim(), appSecret: secret.value }
+    );
+
+    // Kept only for the retry with a code; otherwise it leaves the field.
+    if (needsCode(result.errorCode)) {
+      formError.show(messageFor(result.errorCode, "saveFailed"));
+      formStepUp.open();
+      unlock();
+      return;
+    }
+
+    secret.value = "";
+    formStepUp.close();
+
+    if (result.ok) {
+      done("app-saved");
+      return;
+    }
+
+    formError.show(messageFor(result.errorCode, "saveFailed"));
+    unlock();
+  });
+
+  // ---- Remove --------------------------------------------------------------
+  const removeError = messageBox("channel-apps-remove-error");
+  const removeStepUp = stepUp("channel-apps-remove-stepup");
+  // Which provider the code box is asking for: the confirmation and the code
+  // belong to that one only.
+  let pending: string | null = null;
+
+  onAction(".js-channel-app-remove", async (button) => {
+    removeError.clear();
+
+    const provider = button.dataset.provider ?? "";
+    const answering = pending === provider && removeStepUp.asking();
+    const prompt = button.dataset.stepUpPrompt ?? "";
+
+    if (answering && removeStepUp.code() === "") {
+      removeError.show(say("stepUpMissing"));
+      removeStepUp.focus();
+      return;
+    }
+
+    if (!answering) {
+      pending = null;
+      removeStepUp.close();
+
+      if (!(await confirmButtonAction(button))) return;
+    }
+
+    const unlock = lockElement(button, say("busy"));
+    const result = await send(
+      removeStepUp.code(),
+      "DELETE",
+      `${URL_BASE}/${encodeURIComponent(provider)}`,
+      undefined
+    );
+
+    if (result.ok) {
+      done("app-removed");
+      return;
+    }
+
+    unlock();
+
+    if (needsCode(result.errorCode)) {
+      pending = provider;
+
+      const hint = document.getElementById("channel-apps-remove-stepup-hint");
+
+      if (hint) hint.textContent = prompt;
+      removeError.show(
+        result.errorCode === "STEP_UP_REQUIRED"
+          ? prompt
+          : messageFor(result.errorCode, "removeFailed")
+      );
+      removeStepUp.open();
+      return;
+    }
+
+    pending = null;
+    removeStepUp.close();
+    removeError.show(messageFor(result.errorCode, "removeFailed"));
+  });
+</script>

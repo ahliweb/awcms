@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:4791d180a3d119ad92aa0b53d96a63dfa1ce221f3185bf8bd1614b6f572eef43 -->
+<!-- i18n-source-hash: sha256:01d61e8d60df7744b21df32f85bc427f2edf7b13c414720c7ea7e97f9b09b2c5 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-306 titik masuk di 100 berkas; 290 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-290 itu dijaga `lockElement`/`mutateAndReload` pada 271, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 302 dari 306 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+308 titik masuk di 101 berkas; 292 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-292 itu dijaga `lockElement`/`mutateAndReload` pada 273, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 304 dari 308 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                              | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | --------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -174,6 +174,8 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/channel-accounts/[id].astro`       | `channel-account-disconnect-form`              | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/channel-accounts/[id].astro`       | `channel-account-revoke-connection-form`       | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/channel-accounts/[id].astro`       | `.js-channel-default-sender`                   | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/channel-provider-apps.astro`       | `channel-apps-form`                            | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/channel-provider-apps.astro`       | `.js-channel-app-remove`                       | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/comments.astro`                    | `[data-comments-queue] button[data-action]`    | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/comments.astro`                    | `[data-bulk-bar] button[data-bulk-action]`     | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-follow-up/[id].astro`          | `crm-follow-up-complete-form`                  | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |

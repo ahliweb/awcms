@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:35cf9333aeaff99ebe9bbb37062698a2eea49ec640ea2ae3257caf38b7fd9b55 -->
+<!-- i18n-source-hash: sha256:e75082d018d77a38ad811c43411fe6e7c26adb115d4e790c0485c382dcbf7e6c -->
 
 # `channel_accounts`
 
@@ -51,6 +51,7 @@ Sebuah **jenis** akun dapat ditolak untuk kapabilitas yang diizinkan sel penyedi
 | `GET providers`                                                   | `accounts.read`                                              | Matriks                                                                                                                                                         |
 | `GET/POST accounts`, `GET/PATCH/DELETE accounts/{id}`             | `accounts.read` / `create` / `revoke`                        | Daftar keyset; PATCH mengganti nama atau `disabled` / aktifkan ulang (`pending`); DELETE adalah soft delete final                                               |
 | `PUT accounts/{id}/credential`                                    | `credentials.manage`                                         | **Hanya tulis.** Wajib terdaftar MFA, step-up kondisional, `Idempotency-Key`, diaudit `warning`                                                                 |
+| `GET provider-apps`                                               | `provider_apps.configure`                                    | Hanya metadata: penyedia, app id, kapan dan oleh siapa diubah. Tanpa step-up; tetap menjawab saat dimatikan                                                     |
 | `PUT/DELETE provider-apps/{provider}`                             | `provider_apps.configure`                                    | App penyedia milik tenant (Issue #2358). **Hanya tulis.** Wajib terdaftar MFA, step-up kondisional, pemanggil berlingkup tenant, `Idempotency-Key`, `warning`   |
 | `POST accounts/{id}/disconnect`                                   | `accounts.revoke`                                            | `revoked`, kredensial milik akun dihapus permanen, webhook dicabut; akun hidup terakhir di koneksi OAuth ikut mencabut koneksinya. `warning`                    |
 | `PUT accounts/{id}/connection`                                    | `accounts.create` (+ `revoke` untuk mengakhiri koneksi lain) | Mengarahkan akun ke otorisasi akun eksternal dan tujuan yang sama, lalu menyambungkannya (Issue #2358). Step-up kondisional, `Idempotency-Key`, `warning`       |
@@ -106,7 +107,8 @@ Untuk Instagram, Facebook, dan TikTok, izin percakapan dipegang app milik tenant
 - **Siapa yang membacanya.** Hanya `awcms_social_token`, lewat `resolveProviderApp` (`application/provider-app-credential.ts`) dan baris yang merujuk rahasia itu. Ia tidak bisa menulis tabel atau mengubah atau menghapus rahasianya. Login web menyimpan dan menghapusnya dan tidak bisa membacanya. Rotasi kunci mengenkripsi ulang bersama rahasia lain.
 - **Siapa yang tidak boleh.** Sesi dukungan (`403 SUPPORT_SESSION_FORBIDDEN`) dan kredensial mesin: app diisi oleh orang tenant sendiri.
 - **Saat dimatikan.** Bila `CHANNEL_ACCOUNTS_ENABLED` bukan `true`, `PUT` menjawab `503 CHANNEL_ACCOUNTS_DISABLED` dan `DELETE` tetap berjalan, sehingga tenant selalu bisa menarik kembali rahasianya.
-- **Belum ada.** Belum ada connector yang memanggil `resolveProviderApp`, belum ada layar dan `GET`, dan setiap penyedia tetap dimatikan.
+- **Metadata dan layar.** `GET provider-apps` dan `/admin/channel-provider-apps` menampilkan penyedia mana yang punya app tersimpan, app id, serta kapan dan oleh siapa diubah; layarnya menyimpan, mengganti, dan menghapusnya. Guard-nya sama dengan penulisan; keduanya tidak mengembalikan rahasia.
+- **Belum ada.** Belum ada connector yang memanggil `resolveProviderApp`, dan setiap penyedia tetap dimatikan.
 
 ## Role balasan `awcms_channel_reply` (Issue #2333)
 
