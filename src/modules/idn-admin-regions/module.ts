@@ -182,7 +182,7 @@ export const idnAdminRegionsModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "ADR-0046 — one row per vendored Kepmendagri dataset, naming the platform operator who imported and activated it. The table is global, so no single tenant may hand over or destroy it; the provenance of reference data every tenant depends on is not one controller's to erase."
+        "ADR-0046 — at most one row per imported file and one per rejected file, naming the platform operator who imported and activated it. The table is global, so no single tenant may hand over or destroy it; the provenance of reference data every tenant depends on is not one controller's to erase."
     },
     {
       key: "idn_admin_regions.idn_admin_regions",
