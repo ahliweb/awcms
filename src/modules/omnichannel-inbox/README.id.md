@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4eaf8fe7d2913183049a884411f61796af2ef6f35bedc0da82c30409e442e250 -->
+<!-- i18n-source-hash: sha256:217ed0818827c950b18f99c8d94482be2b4e80971de350fe851c47294ced3c2b -->
 
 # `omnichannel_inbox`
 
@@ -297,7 +297,7 @@ Modul aplikasi mendeklarasikan sumber di `module.ts` miliknya (`inboxConversatio
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-Payload-nya tertutup: outbox menolak field lain. Waktu ditulis persis seperti keluaran `Date.toISOString()`. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; `sql/1360` memberi proyektor `contact_ref` dan cap respons, yang dipindahkan trigger penjaganya hanya dengan event balasan nyata.
+Payload-nya tertutup: outbox menolak field lain. Waktu ditulis persis seperti keluaran `Date.toISOString()`. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; `sql/1360` memberi proyektor `contact_ref` dan cap respons, yang dipindahkan trigger penjaganya hanya dengan event balasan nyata. `sql/1371` menyimpan modul yang mendeklarasikan sumbernya di `source_module`: sapuan status pelanggan di job SLA hanya menerapkan event dari modul itu.
 
 - **Akun kanal.** Interaksi boleh menyebutnya hanya dari penyedia yang tercantum di `channelProviders` sumber; selain itu ia tidak diproyeksikan. Tanpa akun, percakapan bersifat seluruh tenant.
 - **Balasan.** Ia memindahkan cap respons dan mengakhiri masa tunggu yang dimulai pada atau sebelum balasan itu. Ia tidak menulis entri riwayat.

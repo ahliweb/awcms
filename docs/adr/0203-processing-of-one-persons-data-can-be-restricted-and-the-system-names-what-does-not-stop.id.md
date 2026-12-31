@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:01ceed793ed0a2b9820dd89dc9f6da527ebea44274a84653fee8409bd9f05f06 -->
+<!-- i18n-source-hash: sha256:1244e6b20f4f9baed71abc8bef35b0f4fa351158ba7629e6b61ccbc75b1c93b2 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
-- **Status:** Usulan
+- **Status:** Diterima (2026-12-30)
 - **Tanggal:** 2026-12-27
-- **Pengambil keputusan:** pemilik memutuskan tiga hal pada 27 Desember 2026 (bagian 7). ADR ini secara keseluruhan belum diterima.
+- **Pengambil keputusan:** pemilik memutuskan tiga hal pada 27 Desember 2026 (bagian 7). Butir lain menyusul pada 30 Desember 2026 (bagian 5a dan 7). Pemilik menerima ADR ini secara keseluruhan pada 30 Desember 2026.
 - **Terkait:** Issue #2403, #960, #2404, dan #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.id.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md); [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md) P14.
 
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan

@@ -10,10 +10,12 @@
  * puts its entry back in the ledger.
  *
  * A final revocation of access (ADR-0208) takes the same path. In the outcomes,
- * `erased` then means revoked.
+ * `erased` then means revoked. So does a change of a password or second factor
+ * (ADR-0209): the old one is taken away.
  */
 import { listModules } from "../../modules";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
+import { replayCredentialChange } from "../../modules/identity-access/application/credential-change-replay";
 import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
 import { anonymizeLead } from "../../modules/crm-leads/application/lead-directory";
@@ -46,7 +48,9 @@ import { parseRecipientHashKeys } from "../../modules/whatsapp-delivery/domain/w
 import { withTenantOrThrow } from "../database/tenant-context";
 import {
   ERASURE_KINDS,
+  isCredentialChangeKind,
   isRevocationKind,
+  type CredentialChangeKind,
   type ErasureEntry,
   type ErasureKind,
   type RevocationKind
@@ -369,6 +373,39 @@ async function replayAccess(
   return "erased";
 }
 
+async function replayCredential(
+  { tx, entry, actor, correlationId }: Replay,
+  kind: CredentialChangeKind
+): Promise<ReplayOutcome> {
+  const outcome = await replayCredentialChange(
+    tx,
+    entry.tenantId,
+    kind,
+    entry.id!,
+    new Date()
+  );
+
+  // Either the person came after the backup, or the backup is older than the
+  // link of the account to its principal. Only a person can tell which.
+  if (outcome === "missing") return "manual";
+
+  await recordAuditEvent(tx, {
+    tenantId: entry.tenantId,
+    actorTenantUserId: actor,
+    moduleKey: "data_lifecycle",
+    action: "access.credential_change_replayed",
+    resourceType: kind,
+    resourceId: entry.id!,
+    severity: "critical",
+    message:
+      "A password or second factor changed after the backup was taken away by the replay after a restore. The person sets it up again.",
+    attributes: { replay: true, firstExecutedAt: entry.executedAt },
+    correlationId
+  });
+
+  return "erased";
+}
+
 /** One entry inside its transaction. */
 async function replayEntry(replay: Replay): Promise<ReplayOutcome> {
   const { tx, entry, actor } = replay;
@@ -382,6 +419,9 @@ async function replayEntry(replay: Replay): Promise<ReplayOutcome> {
 
   if (entry.kind === "subject_request") return replaySubject(replay);
   if (isRevocationKind(entry.kind)) return replayAccess(replay, entry.kind);
+  if (isCredentialChangeKind(entry.kind)) {
+    return replayCredential(replay, entry.kind);
+  }
 
   if (entry.kind === "whatsapp_recipient") {
     const outcome = await replayWhatsappRecipientErasure(
@@ -414,7 +454,9 @@ async function isListed(tx: Bun.SQL, entry: ErasureEntry): Promise<boolean> {
   const [found] = (await tx`
     SELECT 1 AS ok FROM awcms_executed_erasures
     WHERE tenant_id = ${entry.tenantId} AND kind = ${entry.kind}
-      AND (target_id = ${entry.id}::uuid
+      AND ((target_id = ${entry.id}::uuid
+            AND (NOT ${isCredentialChangeKind(entry.kind)}::boolean
+                 OR executed_at = ${entry.executedAt}::timestamptz))
            OR (${entry.id}::uuid IS NULL
                AND recipient_hashes IS NOT DISTINCT FROM ${entry.recipientHashes}
                AND executed_at = ${entry.executedAt}::timestamptz))
@@ -576,6 +618,11 @@ export async function replayErasures(
       !roleRevocations.has(entry.tenantId)
     ) {
       roleRevocations.set(entry.tenantId, entry.line);
+    }
+    if (outcome === "manual" && isCredentialChangeKind(entry.kind)) {
+      report.notes.push(
+        `line ${entry.line}: the person is not in the restored database under this id, check by hand (restore drill, section 5, step 7)`
+      );
     }
     if (outcome === "would_widen") {
       report.notes.push(

@@ -134,10 +134,13 @@ async function seedFactor(
 }
 
 async function seedCode(principalId: string, raw: string): Promise<void> {
-  await getAdminSql()`
-    INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
-    VALUES (${principalId}, ${hashLegacyRecoveryCode(raw)})
-  `;
+  await getAdminSql().begin(async (tx) => {
+    await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+    await tx`
+      INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
+      VALUES (${principalId}, ${hashLegacyRecoveryCode(raw)})
+    `;
+  });
 }
 
 function app(): Bun.SQL {
@@ -532,12 +535,17 @@ describeIt(
         factorId: string,
         raw: string,
         used: boolean
-      ) => admin`
-      INSERT INTO awcms_principal_mfa_recovery_codes
-        (principal_id, factor_id, code_hash, used_at)
-      VALUES (${principalId}, ${factorId}, ${hashLegacyRecoveryCode(raw)},
-              ${used ? new Date() : null})
-    `;
+      ) =>
+        admin.begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+          await tx`
+            INSERT INTO awcms_principal_mfa_recovery_codes
+              (principal_id, factor_id, code_hash, used_at)
+            VALUES (${principalId}, ${factorId},
+                    ${hashLegacyRecoveryCode(raw)},
+                    ${used ? new Date() : null})
+          `;
+        });
 
       await seed(live.principalId, activeF, "KEEP-UNUSED", false);
       await seed(live.principalId, activeF, "KEEP-SPENT", true);

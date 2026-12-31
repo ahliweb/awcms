@@ -48,7 +48,9 @@ are usable again, and nothing in the restored database says which they are.
 - After a restore everybody signs in again, open invitations have to be issued
   again, and a password reset has to be asked for again.
 - A password, MFA factor or passkey changed after the backup is still the old one
-  (the owner decided that such an account sets it up again; not built yet).
+  after
+  this step. The replay takes a changed password or MFA factor away
+  ([ADR-0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.md)).
 - Not ended, although short-lived (a restore within the lifetime can use one
   again): tenant selection tokens (120 seconds), passkey challenges (at most 15
   minutes), single sign-on requests (10 minutes), channel OAuth states (10

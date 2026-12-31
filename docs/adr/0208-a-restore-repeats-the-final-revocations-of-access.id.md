@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0208-a-restore-repeats-the-final-revocations-of-access.md)
 
-<!-- i18n-source-hash: sha256:61e370d52026f439d4506fc5ad5ea2416c2e84c747ff022a9077cb4824ac7b43 -->
+<!-- i18n-source-hash: sha256:c4ec7f3ba5edf6122c6cc9ca4039830379080bf2e0b7c97a75fddfcb3dbde5be -->
 
 # ADR-0208 — Pemulihan mengulang pencabutan akses yang bersifat final
 
@@ -61,5 +61,5 @@ sudah dicabut.
   `--accept-open` diberikan.
 - Tidak diulang, masih ditinjau manual: penonaktifan (bisa dibalik), keanggotaan
   grup dan permission peran (baris yang dihapus), rahasia klien BFF, token sumber
-  engagement, koneksi channel, kata sandi dan faktor kedua yang diganti, serta
-  permintaan berhenti.
+  engagement, koneksi channel, serta permintaan berhenti. Kata sandi dan faktor kedua
+  yang diganti: [ADR-0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.id.md).

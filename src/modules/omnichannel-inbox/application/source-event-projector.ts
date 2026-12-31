@@ -345,9 +345,11 @@ async function projectInteraction(
   const scope = await accountScope(tx, tenantId, fact.channelAccountId);
   const inserted = (await tx`
     INSERT INTO awcms_inbox_conversations
-      (tenant_id, source_kind, source_ref, contact_ref, channel_account_id,
-       business_scope_type, business_scope_id, first_inbound_at, last_inbound_at)
-    VALUES (${tenantId}, ${source.sourceKey}, ${fact.conversationRef},
+      (tenant_id, source_kind, source_module, source_ref, contact_ref,
+       channel_account_id, business_scope_type, business_scope_id,
+       first_inbound_at, last_inbound_at)
+    VALUES (${tenantId}, ${source.sourceKey}, ${source.moduleKey},
+            ${fact.conversationRef},
             ${fact.contactRef}, ${fact.channelAccountId}, ${scope?.type ?? null},
             ${scope?.id ?? null}, ${fact.receivedAt}, ${fact.receivedAt})
     ON CONFLICT (tenant_id, source_kind, source_ref) DO NOTHING

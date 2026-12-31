@@ -54,5 +54,5 @@ and nothing in it says that it was revoked.
   `--accept-open` is given.
 - Not repeated, still reviewed by hand: deactivations (they can be reversed),
   group memberships and role permissions (deleted rows), BFF client secrets,
-  engagement source tokens, channel connections, changed passwords and second
-  factors, and stop requests.
+  engagement source tokens, channel connections and stop requests. Changed passwords
+  and second factors: [ADR-0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.md).

@@ -64,8 +64,8 @@ export function convertLegacyBody(contentJson: unknown): LegacyBodyConversion {
         }
       : { kind: "invalid", field: result.errors[0]!.field };
   } catch {
-    // Both conversions trust their input type, so a stored `list` without
-    // `items` or a caption that is a number makes them throw.
+    // The conversion trusts its input type, so a stored `list` without `items`
+    // makes it throw.
     return { kind: "invalid", field: "content_json.blocks" };
   }
 }

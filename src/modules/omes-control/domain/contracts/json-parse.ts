@@ -28,7 +28,7 @@
  * to build object results. A hand-rolled recursive-descent parser that does
  * is a textbook prototype-pollution vector: `key === "__proto__"` would hit
  * `Object.prototype`'s accessor instead of creating a data property, so a
- * payload like `{"__proto__":{"password":"leaked"}}` would silently vanish
+ * payload like `{"__proto__":{"password":"..."}}` would silently vanish
  * from `Object.keys()`/`Object.entries()` — invisible to `schema.ts`'s
  * `additionalProperties`/`required` checks AND to `scanForRawSecrets`, both
  * of which walk objects with `Object.keys`/`Object.entries`. Every key is
