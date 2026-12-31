@@ -590,7 +590,7 @@ This section gives the reasons. A legal hold always stops a purge.
   themselves. Everything else still has
   to be stopped by hand, and the API names it:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
-  (proposed, #2403). A lawful refusal also has to say its consequences: write them in the
+  (accepted, #2403). A lawful refusal also has to say its consequences: write them in the
   reason.
 
 #### ADR142-a. A person's own commission in an export

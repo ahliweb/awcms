@@ -277,9 +277,10 @@ describe("the decisions", () => {
       "omes_control.enrollments",
       "omes_control.jobs",
       "omes_control.operation_requests",
-      "omes_control.servers"
+      "omes_control.servers",
+      "tax.snapshots"
     ]);
-    expect(keys("all").length).toBe(generic.length - 16);
+    expect(keys("all").length).toBe(generic.length - 17);
   });
 });
 
