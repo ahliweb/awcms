@@ -100,6 +100,8 @@ Refresh is guarded by a **lease** (`acquireRefreshLease`, a compare-and-set on t
 For Instagram, Facebook and TikTok the conversation permission is held by the app of the tenant; YouTube uses the app of the deployment. `PUT provider-apps/{provider}` takes `appId` and `appSecret`; `DELETE` removes both. `awcms_channel_provider_apps` holds the public app id and a reference; the secret is in the vault under the purpose `provider_app_secret` (see "Secrets").
 
 - **Who reads it.** `awcms_social_token` only, through `resolveProviderApp` (`application/provider-app-credential.ts`) and the row that references the secret. It cannot write the table or change or delete the secret. The web login stores and erases it and cannot select it. The key rotation re-encrypts it with every other secret.
+- **Who may not.** A support session (`403 SUPPORT_SESSION_FORBIDDEN`) and a machine credential: the app is entered by the tenant's own people.
+- **While switched off.** With `CHANNEL_ACCOUNTS_ENABLED` not `true`, `PUT` answers `503 CHANNEL_ACCOUNTS_DISABLED` and `DELETE` still works, so a tenant can always take its secret back.
 - **Not yet.** No connector calls `resolveProviderApp`, there is no screen and no `GET`, and every provider stays switched off.
 
 ## The reply role `awcms_channel_reply` (Issue #2333)

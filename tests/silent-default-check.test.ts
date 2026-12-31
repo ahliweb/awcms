@@ -363,7 +363,7 @@ describe("the repository", () => {
     });
     // A route lands here when the scan finds no reader of its body. Before the
     // number goes up, look whether the new route really reads none.
-    expect(scan.withoutBody).toHaveLength(109);
+    expect(scan.withoutBody).toHaveLength(110);
   });
 
   test("every provider webhook that is left out exists", () => {

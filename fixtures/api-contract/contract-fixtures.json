@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "9bdd64c3ab3f5e8da7f40f622b9ecf1a8cb7f58ca17a2eb188b737dc2f5e1faa",
-  "contentSha256": "0f82aca85984b5e72a55b4e5798a0c57ae0309d5caa555a6f3d9dd8222e3a36c",
+  "contractSha256": "a2355b299269b439b33c4b3e2160bddaab7a3813bab6e054732949e441a050f6",
+  "contentSha256": "ba81fcccbc230983a0afb774694504b523e0c728b5feeeeea98f6dec77138551",
   "summary": {
     "operations": 826,
-    "fixtures": 2110,
+    "fixtures": 2109,
     "declared": 120,
-    "generated": 1990,
+    "generated": 1989,
     "skipped": 9
   },
   "sharedResponses": {
@@ -13579,21 +13579,6 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
-        },
-        "503": {
-          "contentType": "application/json",
-          "source": "generated",
-          "value": {
-            "success": false,
-            "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
-            }
-          }
         }
       },
       "operationId": "removeChannelProviderApp"

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:852422dce2a516b7eee88221454ca76950e6a15969a43828e90643fa53c5e3c9 -->
+<!-- i18n-source-hash: sha256:1222864b08e01a24270db2cf2a81fd9fd1404141b37a571be166adcb4ed6f181 -->
 
 # `channel_accounts`
 
@@ -102,6 +102,8 @@ Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris kone
 Untuk Instagram, Facebook, dan TikTok, izin percakapan dipegang app milik tenant; YouTube memakai app milik deployment. `PUT provider-apps/{provider}` menerima `appId` dan `appSecret`; `DELETE` menghapus keduanya. `awcms_channel_provider_apps` menyimpan app id publik dan sebuah referensi; rahasianya ada di vault dengan purpose `provider_app_secret` (lihat "Secret").
 
 - **Siapa yang membacanya.** Hanya `awcms_social_token`, lewat `resolveProviderApp` (`application/provider-app-credential.ts`) dan baris yang merujuk rahasia itu. Ia tidak bisa menulis tabel atau mengubah atau menghapus rahasianya. Login web menyimpan dan menghapusnya dan tidak bisa membacanya. Rotasi kunci mengenkripsi ulang bersama rahasia lain.
+- **Siapa yang tidak boleh.** Sesi dukungan (`403 SUPPORT_SESSION_FORBIDDEN`) dan kredensial mesin: app diisi oleh orang tenant sendiri.
+- **Saat dimatikan.** Bila `CHANNEL_ACCOUNTS_ENABLED` bukan `true`, `PUT` menjawab `503 CHANNEL_ACCOUNTS_DISABLED` dan `DELETE` tetap berjalan, sehingga tenant selalu bisa menarik kembali rahasianya.
 - **Belum ada.** Belum ada connector yang memanggil `resolveProviderApp`, belum ada layar dan `GET`, dan setiap penyedia tetap dimatikan.
 
 ## Role balasan `awcms_channel_reply` (Issue #2333)

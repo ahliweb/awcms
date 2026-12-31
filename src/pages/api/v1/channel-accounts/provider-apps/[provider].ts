@@ -51,13 +51,22 @@ function prepareTarget(
 }
 
 /**
- * The app of a tenant is tenant-wide state: the permission must come from a
- * tenant-wide grant and the caller must not be confined to business scopes.
- * Then the conditional step-up.
+ * The app of a tenant is entered by the tenant's own people, so a support
+ * session is refused whatever role it was given. It is also tenant-wide state:
+ * the permission must come from a tenant-wide grant and the caller must not be
+ * confined to business scopes. Then the conditional step-up.
  */
 async function refuseUnlessTenantWide(
   context: TenantRouteHandlerContext<unknown>
 ): Promise<Response | null> {
+  if (context.auth.context.principalKind === "delegated") {
+    return fail(
+      403,
+      "SUPPORT_SESSION_FORBIDDEN",
+      "A support session cannot enter or remove a tenant's provider app."
+    );
+  }
+
   const { moduleKey, activityCode, action } =
     CHANNEL_ACCOUNTS_GUARDS.manageProviderApps;
   const tenantWide =
@@ -144,7 +153,8 @@ export const PUT = defineTenantRoute<
           attributes: {
             provider: prepared.provider,
             replaced: result.replaced,
-            cipherVersion: result.version
+            cipherVersion: result.version,
+            ...(result.replaced ? { appIdChanged: result.appIdChanged } : {})
           }
         });
 
@@ -164,8 +174,10 @@ export const PUT = defineTenantRoute<
 /**
  * `DELETE /api/v1/channel-accounts/provider-apps/{provider}` — deletes the
  * tenant's app of this provider and the ciphertext of its secret. Guarded like
- * the write. It needs no key ring, so a secret can be removed while the ring is
- * broken.
+ * the write. It needs no key ring and works while CHANNEL_ACCOUNTS_ENABLED is
+ * off, so a tenant can always take its secret back. That is why it does not call
+ * `commonRefusal`; a machine credential is refused by the guard, because this
+ * route declares no `machineWrite` posture and `configure` is not a read.
  */
 export const DELETE = defineTenantRoute<Prepared>({
   rateLimit: { class: "sensitive_write" },
@@ -173,10 +185,6 @@ export const DELETE = defineTenantRoute<Prepared>({
   prepare: ({ request, params }) => prepareTarget(request, params),
   authorize: CHANNEL_ACCOUNTS_GUARDS.manageProviderApps,
   handler: async (context) => {
-    const refused = commonRefusal(context.auth);
-
-    if (refused) return refused;
-
     const denied = await refuseUnlessTenantWide(context);
 
     if (denied) return denied;

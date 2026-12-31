@@ -27,6 +27,10 @@ import {
   teardownHandlerDatabase
 } from "./harness";
 import {
+  generateMachineCredentialToken,
+  hashMachineCredentialToken
+} from "../../src/lib/auth/machine-credential-token";
+import {
   generateSessionToken,
   hashSessionToken
 } from "../../src/lib/auth/session-token";
@@ -35,7 +39,12 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { resolveProviderApp } from "../../src/modules/channel-accounts/application/provider-app-credential";
 import { createKeyRingSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
 import { resolveChannelSecretsRing } from "../../src/modules/channel-accounts/domain/channel-accounts-config";
+import {
+  canonicalSha256,
+  computeRequestHash
+} from "../../src/modules/_shared/idempotency";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
+import { toPostgresTextArray } from "../../src/modules/identity-access/application/machine-credential-directory";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
@@ -43,6 +52,7 @@ import {
   DELETE as removeRoute,
   PUT as writeRoute
 } from "../../src/pages/api/v1/channel-accounts/provider-apps/[provider]";
+import { seedLiveSupportGrant } from "./support-grant-fixture";
 
 // Built at runtime: secret scanners read every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -442,6 +452,25 @@ suite("the provider app of a tenant (Issue #2358, sql/1410)", () => {
       secret_id: first!.secret_id
     });
 
+    // The same app again: the audit row must say the app id did not move.
+    expect(
+      (await write(person.token, appBody(SECOND, "987654321"))).status
+    ).toBe(200);
+
+    // The stored request hash is keyed: a reader of the table cannot test a
+    // guess of the secret against it.
+    const hashed = {
+      actor: person.tenantUserId,
+      request: { provider: "instagram", input: appBody(FIRST) }
+    };
+    const [stored] = (await admin()`
+      SELECT request_hash FROM awcms_idempotency_keys
+      WHERE tenant_id = ${env.tenantId} AND idempotency_key = ${key}
+    `) as { request_hash: string }[];
+
+    expect(stored!.request_hash).toBe(computeRequestHash(hashed));
+    expect(stored!.request_hash).not.toBe(canonicalSha256(hashed));
+
     const removeKey = nextKey();
     const removed = await remove(person.token, { key: removeKey });
 
@@ -468,12 +497,23 @@ suite("the provider app of a tenant (Issue #2358, sql/1410)", () => {
       WHERE tenant_id = ${env.tenantId}
         AND resource_type = 'channel_provider_app'
       ORDER BY created_at
-    `) as { action: string; severity: string }[];
+    `) as {
+      action: string;
+      severity: string;
+      attributes: { appIdChanged?: boolean };
+    }[];
 
     expect(audit.map((row) => [row.action, row.severity])).toEqual([
       ["channel_accounts.provider_app.write", "warning"],
       ["channel_accounts.provider_app.write", "warning"],
+      ["channel_accounts.provider_app.write", "warning"],
       ["channel_accounts.provider_app.remove", "warning"]
+    ]);
+    expect(audit.map((row) => row.attributes.appIdChanged)).toEqual([
+      undefined,
+      true,
+      false,
+      undefined
     ]);
 
     const records = (await admin()`
@@ -492,6 +532,105 @@ suite("the provider app of a tenant (Issue #2358, sql/1410)", () => {
 
     expect(everything).not.toContain(FIRST);
     expect(everything).not.toContain(SECOND);
+  });
+
+  test("a support session and a machine credential can neither write nor remove", async () => {
+    if (!handlerReady) return;
+
+    const person = await operator();
+
+    expect((await write(person.token, appBody(FIRST))).status).toBe(200);
+
+    // A support session, with the permission, a factor and a fresh step-up.
+    const support = await operator();
+
+    await admin()`
+      UPDATE awcms_tenant_users SET principal_kind = 'delegated'
+      WHERE id = ${support.tenantUserId}
+    `;
+    await seedLiveSupportGrant(admin(), env.tenantId, {
+      support: support.tenantUserId,
+      approver: env.ownerTenantUserId
+    });
+
+    for (const response of [
+      await write(support.token, appBody(SECOND)),
+      await remove(support.token)
+    ]) {
+      expect(response.status).toBe(403);
+      expect(response.body.error?.code).toBe("SUPPORT_SESSION_FORBIDDEN");
+    }
+
+    // A machine credential that lists the permission.
+    const machineValue = generateMachineCredentialToken(env.tenantId);
+
+    await admin()`
+      INSERT INTO awcms_machine_credentials
+        (tenant_id, tenant_user_id, name, token_hash, allowed_permission_keys,
+         allowed_write_actions, allowed_ip_cidrs, expires_at,
+         created_by_tenant_user_id)
+      VALUES (
+        ${env.tenantId}, ${person.tenantUserId}, 'provider app machine',
+        ${hashMachineCredentialToken(machineValue)},
+        ${toPostgresTextArray([PERMISSION])}::text[],
+        '{}'::text[], '{}'::text[],
+        now() + interval '1 day', ${env.ownerTenantUserId}
+      )
+    `;
+
+    for (const response of [
+      await write(machineValue, appBody(SECOND)),
+      await remove(machineValue)
+    ]) {
+      expect(response.status).toBe(403);
+      expect(response.body.error?.code).toBe("ACCESS_DENIED");
+    }
+
+    const rows = await storedRows();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.version).toBe(1);
+  });
+
+  test("Facebook and TikTok are stored in their own shapes, beside each other", async () => {
+    if (!handlerReady) return;
+
+    const person = await operator();
+    const punctuated = `${SECOND}-._~`;
+
+    for (const [provider, body] of [
+      ["facebook", appBody(FIRST)],
+      ["tiktok", appBody(punctuated, "awAbC123")]
+    ] as const) {
+      const written = await write(person.token, body, { provider });
+
+      expect(written.status).toBe(200);
+      expect(written.body.data).toMatchObject({ provider, replaced: false });
+    }
+
+    expect(
+      (await storedRows()).map((row) => [row.provider, row.app_id]).sort()
+    ).toEqual([
+      ["facebook", APP_ID],
+      ["tiktok", "awAbC123"]
+    ]);
+  });
+
+  test("while channel accounts are off, nothing is stored and a stored app can still be removed", async () => {
+    if (!handlerReady) return;
+
+    const person = await operator();
+
+    expect((await write(person.token, appBody(FIRST))).status).toBe(200);
+
+    process.env.CHANNEL_ACCOUNTS_ENABLED = "false";
+
+    const refused = await write(person.token, appBody(SECOND));
+
+    expect(refused.status).toBe(503);
+    expect(refused.body.error?.code).toBe("CHANNEL_ACCOUNTS_DISABLED");
+    expect((await remove(person.token)).status).toBe(200);
+    expect(await storedRows()).toHaveLength(0);
   });
 
   test("YouTube, an unknown field and a malformed value are refused without an echo", async () => {

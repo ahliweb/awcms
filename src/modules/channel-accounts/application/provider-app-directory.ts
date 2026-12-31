@@ -15,10 +15,12 @@ import type { SecretStorePort } from "./secret-store";
 export type WriteProviderAppResult = {
   id: string;
   replaced: boolean;
+  /** Whether a replace pointed the tenant at another app. `false` on a first write. */
+  appIdChanged: boolean;
   version: number;
 };
 
-type AppRow = { id: string; secret_id: string };
+type AppRow = { id: string; app_id: string; secret_id: string };
 
 /**
  * One writer at a time per tenant and provider, so two first writes cannot both
@@ -34,7 +36,7 @@ async function lockProviderApp(
       ${`channel_provider_app:${tenantId.toLowerCase()}:${provider}`}, 0))
   `;
   const rows = (await tx`
-    SELECT id, secret_id FROM awcms_channel_provider_apps
+    SELECT id, app_id, secret_id FROM awcms_channel_provider_apps
     WHERE tenant_id = ${tenantId} AND provider = ${provider}
   `) as AppRow[];
 
@@ -69,7 +71,12 @@ export async function writeProviderApp(
       WHERE tenant_id = ${tenantId} AND id = ${existing.id}
     `;
 
-    return { id: existing.id, replaced: true, version: replaced.version };
+    return {
+      id: existing.id,
+      replaced: true,
+      appIdChanged: existing.app_id !== input.appId,
+      version: replaced.version
+    };
   }
 
   const stored = await store.put(tx, {
@@ -86,7 +93,12 @@ export async function writeProviderApp(
     RETURNING id
   `) as { id: string }[];
 
-  return { id: rows[0]!.id, replaced: false, version: stored.version };
+  return {
+    id: rows[0]!.id,
+    replaced: false,
+    appIdChanged: false,
+    version: stored.version
+  };
 }
 
 /** Deletes the row and its ciphertext. `null` when the tenant has no app for the provider. */

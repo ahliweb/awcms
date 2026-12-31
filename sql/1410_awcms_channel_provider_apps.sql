@@ -22,7 +22,7 @@
 -- `awcms_social_token`, the role of the token jobs, and only through the row of
 -- this table that references the secret. It reads four columns here, and it can
 -- neither write the table nor insert, change or delete such a secret: the
--- INSERT and DELETE policies of sql/482 and sql/479 are not widened.
+-- INSERT and DELETE policies of sql/479 are not widened.
 --
 -- Rollback is a forward migration that drops the table and the policy branch.
 
@@ -104,7 +104,7 @@ VALUES
 ON CONFLICT (module_key, activity_code, action) DO NOTHING;
 
 -- The token role reads the app secret through the one row that references it.
--- The text of sql/482 with one branch added. Last on purpose: a policy change
+-- The text of sql/479 with one branch added. Last on purpose: a policy change
 -- takes an exclusive lock on the vault until this migration commits.
 DROP POLICY IF EXISTS awcms_channel_secrets_social_token_read
   ON awcms_channel_secrets;
