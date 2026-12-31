@@ -2898,10 +2898,23 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_crm_follow_up_tasks: ["DELETE", "SELECT", "INSERT", "UPDATE"],
   awcms_crm_follow_up_task_actions: ["DELETE", "SELECT", "INSERT"],
   awcms_crm_follow_up_stop_signals: ["SELECT", "INSERT"],
-  awcms_crm_follow_up_notifications: ["DELETE", "SELECT", "INSERT", "UPDATE"]
+  awcms_crm_follow_up_notifications: ["DELETE", "SELECT", "INSERT", "UPDATE"],
   // `awcms_hr_commission_intake_settings` is deliberately absent: the worker
   // holds only a COLUMN-level SELECT on (tenant_id, commission_intake_enabled)
   // (see WORKER_COLUMN_GRANTS), which the port and the intake insert trigger read.
+  // sql/1450 (Issue #1397): the age purge of soft-deleted rows, each bounded by
+  // a RESTRICTIVE floor (SOFT_DELETE_RETENTION_FLOOR_POLICIES).
+  awcms_blog_menus: ["SELECT", "DELETE"],
+  awcms_blog_redirects: ["SELECT", "DELETE"],
+  awcms_blog_templates: ["SELECT", "DELETE"],
+  awcms_blog_widgets: ["SELECT", "DELETE"],
+  awcms_seo_redirects: ["SELECT", "DELETE"],
+  // SELECT on these three is COLUMN-ONLY (WORKER_COLUMN_GRANTS).
+  awcms_auth_providers: ["DELETE"],
+  awcms_tenant_domains: ["DELETE"],
+  awcms_news_portal_homepage_sections: ["DELETE"],
+  // sql/1450: modules:health-checks:purge.
+  awcms_module_health_checks: ["SELECT", "DELETE"]
 };
 
 /**
@@ -2934,20 +2947,7 @@ export const SETUP_ROLE_GRANTS: Record<string, string[]> = {
   // each other. `SELECT` because that INSERT uses `RETURNING id`; the events
   // table is INSERT-only.
   awcms_access_policies: ["SELECT", "INSERT"],
-  awcms_access_policy_events: ["INSERT"],
-  // sql/1450 (Issue #1397): the age purge of soft-deleted rows, each bounded by
-  // a RESTRICTIVE floor (SOFT_DELETE_RETENTION_FLOOR_POLICIES).
-  awcms_blog_menus: ["SELECT", "DELETE"],
-  awcms_blog_redirects: ["SELECT", "DELETE"],
-  awcms_blog_templates: ["SELECT", "DELETE"],
-  awcms_blog_widgets: ["SELECT", "DELETE"],
-  awcms_seo_redirects: ["SELECT", "DELETE"],
-  // SELECT on these three is COLUMN-ONLY (WORKER_COLUMN_GRANTS).
-  awcms_auth_providers: ["DELETE"],
-  awcms_tenant_domains: ["DELETE"],
-  awcms_news_portal_homepage_sections: ["DELETE"],
-  // sql/1450: modules:health-checks:purge.
-  awcms_module_health_checks: ["SELECT", "DELETE"]
+  awcms_access_policy_events: ["INSERT"]
 };
 
 /**
@@ -3065,7 +3065,6 @@ export const WORKER_COLUMN_GRANTS: Record<
     UPDATE: ["status", "decided_by", "decided_at", "updated_at"]
   },
   awcms_hr_employments: { UPDATE: ["updated_at"] },
-  // sql/1430 (Issue #1397): the age purge of preview sessions reads these only.
   // sql/1450 (Issue #1397): only what the age purge and its dry run read.
   awcms_auth_providers: { SELECT: ["id", "tenant_id", "deleted_at"] },
   awcms_blog_menu_items: { SELECT: ["tenant_id", "menu_id"] },
@@ -3079,6 +3078,7 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_tenant_status_transitions: {
     SELECT: ["id", "tenant_id", "created_at"]
   },
+  // sql/1430 (Issue #1397): the age purge of preview sessions reads these only.
   awcms_theming_preview_sessions: {
     SELECT: ["id", "tenant_id", "expires_at"]
   },
@@ -4780,6 +4780,19 @@ export const SOFT_DELETE_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   command: "d" as const,
   expression: "(deleted_at < (now() - '180 days'::interval))"
 }));
+
+/**
+ * sql/1450 (Issue #1397): the worker deletes a revision only when it belongs to
+ * a post and 50 newer ones exist. A trigger, because a policy cannot count rows
+ * of its own table.
+ */
+export const BLOG_REVISIONS_PURGE_FLOOR_TRIGGER: PinnedTrigger = {
+  table: "awcms_blog_revisions",
+  trigger: "awcms_blog_revisions_purge_floor",
+  fn: "awcms_blog_revisions_purge_floor",
+  events: "delete",
+  body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN OLD; END IF; IF OLD.resource_type <> 'post' OR NOT EXISTS ( SELECT 1 FROM awcms_blog_revisions n WHERE n.tenant_id = OLD.tenant_id AND n.resource_type = OLD.resource_type AND n.resource_id = OLD.resource_id AND n.revision_number > OLD.revision_number OFFSET 49 ) THEN RAISE EXCEPTION 'the newest 50 revisions of a post, and every revision of a page, are kept' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+};
 
 /**
  * sql/1430 (Issue #1397): the floors under the age purge of the two tables where
@@ -12864,7 +12877,6 @@ export async function checkWorkerSetupRoleGrants(
 
       if (subjectRequestMark) findings.push(subjectRequestMark);
 
-      // sql/1430 (Issue #1397): push batches and effect markers never go early.
       // sql/1450 (Issue #1397): a live or recently removed row is never purged.
       for (const pin of SOFT_DELETE_RETENTION_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
@@ -12872,6 +12884,15 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/1450: and only a post revision beyond the newest 50.
+      const revisionFloor = await pinTriggerFunction(
+        sql,
+        BLOG_REVISIONS_PURGE_FLOOR_TRIGGER
+      );
+
+      if (revisionFloor) findings.push(revisionFloor);
+
+      // sql/1430 (Issue #1397): push batches and effect markers never go early.
       for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
 

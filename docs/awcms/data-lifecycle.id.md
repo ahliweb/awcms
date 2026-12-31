@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:411e32b2b4de44771686aee2eeb50f86f916db1247f5f68f95f5fde29c345f05 -->
+<!-- i18n-source-hash: sha256:a3299b7b21736baf4514ffcae031e92270d14b6b2b37c2c37aefc2fc3f83d741 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -238,6 +238,15 @@ post di luar 50 terbaru. Menjalankan migrasinya saja sudah memusnahkan secret
 tersimpan dari penyedia yang telah dihapus. Database menolak penghapusan oleh
 worker atas baris hidup atau yang dihapus kurang dari 180 hari lalu, dan atas
 revisi yang termasuk 50 terbaru atau milik page.
+
+Dua batas yang perlu direncanakan:
+
+- Antara migrasi dan peluncuran kode baru, atau setelah rollback kode,
+  menghapus penyedia SSO yang punya secret tersimpan akan gagal: kode lama
+  mempertahankan secret dan check yang baru menolak baris itu. Tidak ada yang
+  berubah; luncurkan kode baru lalu hapus lagi.
+- Legal hold atas `blog_content.blog_posts` tidak mencakup revisi. Untuk
+  menyimpannya, tahan juga `blog_content.blog_revisions`, atau seluruh tenant.
 
 ### Catatan keuangan: 4018 hari (Issue #1447)
 

@@ -233,6 +233,15 @@ Applying the migration already destroys the stored secret of removed providers.
 The database refuses the worker's delete of a live row or one removed less than
 180 days ago, and of a revision that is among the newest 50 or belongs to a page.
 
+Two limits to plan for:
+
+- Between the migration and the rollout of the new code, or after a code
+  rollback, removing an SSO provider that has a stored secret fails: the old code
+  keeps the secret and the new check refuses that row. Nothing is changed; roll
+  out the new code and remove it again.
+- A legal hold on `blog_content.blog_posts` does not cover revisions. To keep
+  them, hold `blog_content.blog_revisions` too, or the whole tenant.
+
 ### Financial records: 4018 days (Issue #1447)
 
 By the owner's decision of 27 December 2026 (the project's reading of the law,

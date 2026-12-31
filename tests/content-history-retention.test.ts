@@ -5,8 +5,10 @@
  * `tests/integration/content-history-retention.integration.test.ts`.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import {
+  BLOG_REVISIONS_PURGE_FLOOR_TRIGGER,
   SOFT_DELETE_RETENTION_FLOOR_POLICIES,
   WORKER_ROLE_GRANTS
 } from "../scripts/security-readiness";
@@ -74,6 +76,18 @@ describe("post revisions", () => {
       "EXISTS (SELECT 1 FROM awcms_blog_revisions AS o WHERE o.tenant_id = r.tenant_id AND o.resource_type = r.resource_type AND o.resource_id = r.resource_id AND o.revision_number > r.revision_number OFFSET $"
     );
     expect(params.slice(2)).toEqual(["post", 49]);
+  });
+});
+
+describe("the pinned revision floor", () => {
+  test("is the body sql/1450 creates", () => {
+    const flat = (value: string) => value.replace(/\s+/g, " ").trim();
+    const body = readFileSync(
+      "sql/1450_awcms_content_history_retention.sql",
+      "utf8"
+    ).split("$function$")[1]!;
+
+    expect(flat(BLOG_REVISIONS_PURGE_FLOOR_TRIGGER.body)).toBe(flat(body));
   });
 });
 

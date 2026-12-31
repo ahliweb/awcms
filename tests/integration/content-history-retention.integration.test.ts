@@ -24,7 +24,9 @@ import {
   workerRoleActivated
 } from "./harness";
 import {
+  BLOG_REVISIONS_PURGE_FLOOR_TRIGGER,
   pinPolicyExpression,
+  pinTriggerFunction,
   SOFT_DELETE_RETENTION_FLOOR_POLICIES
 } from "../../scripts/security-readiness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
@@ -347,5 +349,11 @@ suite("retention of content and configuration (#1397)", () => {
     for (const pin of SOFT_DELETE_RETENTION_FLOOR_POLICIES) {
       expect(await pinPolicyExpression(getAdminSql(), pin)).toBeNull();
     }
+    expect(
+      await pinTriggerFunction(
+        getAdminSql(),
+        BLOG_REVISIONS_PURGE_FLOOR_TRIGGER
+      )
+    ).toBeNull();
   });
 });
