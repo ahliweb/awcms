@@ -312,22 +312,32 @@ function errorMessage(error: unknown): string {
  *   `...`, `redacted`, `todo`) or an i18n/error-code lookup key.
  *
  * Known limitations (documented, not silently hidden):
+ * - A line that mentions `process.env` is skipped as a whole, so a literal
+ *   elsewhere on that line is not seen.
+ * - A type annotation between the name and the value (`apiKey: string =
+ *   "..."`) and a quoted key (`"password": "..."`) do not match at all.
+ * - A literal that the formatter moved to the line after the `=` is not seen.
+ * - Matches do not overlap: a second assignment written INSIDE the value of an
+ *   earlier match (a query string in a template literal) is not judged.
+ * - The `src/**` and `scripts/**` pathspecs only match files one directory
+ *   deep or more; files directly under `src/` and `scripts/` are not scanned.
  * - Cannot see through string concatenation, or through the VALUE of a
  *   template literal it skips (see `TEMPLATE_INTERPOLATION_MARKER` below): a
  *   secret assembled at runtime from pieces is invisible to a line regex.
  * - A variable whose name merely contains one of the four keywords is the
- *   dominant false-positive source, and this repo has ELEVEN of them — not
- *   zero, as this comment claimed until the exclusions below were written.
- *   They fall into exactly three shapes (a string-literal UNION type, a
- *   `_PREFIX`/`_HEADER`/`_ACTION` constant naming a wire label rather than
- *   holding a credential, and an interpolated template literal), each excluded
- *   narrowly and separately below. Anything outside those three shapes still
- *   fires, including on a name ending in one of the three suffixes.
+ *   dominant false-positive source. Each known shape is excluded narrowly and
+ *   separately below; anything outside those shapes still fires.
  * - Only scans `src/`, `scripts/`, and root config files. `tests/` is
  *   excluded so test fixtures never count as findings.
  */
 const HARDCODED_SECRET_PATTERN =
   /(^|[^.\w])([A-Za-z0-9_$]*(?:password|secret|api[_-]?key|token)[A-Za-z0-9_$]*)\s*(?<![=!<>])[:=](?!=)\s*(["'`])([^"'`]{3,})["'`]/i;
+
+// `matchAll` works on a copy, so this shared global regex keeps no state.
+const EVERY_HARDCODED_SECRET = new RegExp(
+  HARDCODED_SECRET_PATTERN.source,
+  "gi"
+);
 
 const PLACEHOLDER_VALUE_PATTERN = /^(\*+|x+|change-?me|redacted|todo|\.{3})$/i;
 
@@ -431,40 +441,122 @@ const SECRET_SCAN_PATHSPECS = [
 // known-safe placeholder strings. A secret scanner should not flag itself.
 const SECRET_SCAN_SELF_EXCLUDE = "scripts/security-readiness.ts";
 
+/**
+ * Values that carry no secret whatever the name is: a boolean, a redaction
+ * marker, and a template made of `<placeholder>` parts (the whole value, so a
+ * generated password that merely contains `<` and `>` still fires).
+ */
+const NON_SECRET_VALUE_PATTERNS = [
+  /^(?:true|false)$/,
+  /^\[redacted(?:-[a-z]+)*\]$/,
+  /^(?:[a-z]{1,8}\d{0,2}\.)?<[a-z][A-Za-z]*>(?:\.<[a-z][A-Za-z]*>)*$/
+];
+
+/**
+ * Shapes where BOTH the name and the value must agree, each written for one
+ * kind of line in this repo: a DOM element id, a form field name, a CSS path,
+ * a database role name, a key-derivation purpose prefix, and a token format
+ * version. They are deliberately tight. The residual trade is a real secret
+ * that has exactly the shape AND sits under a name that lies about it.
+ */
+const NAMED_VALUE_EXCLUSIONS: ReadonlyArray<{ name: RegExp; value: RegExp }> = [
+  { name: /^secretId$/, value: /^[a-z]+(?:-[a-z]+)*-secret$/ },
+  { name: /TokenField$/, value: /^[a-z]+(?:[A-Z][a-z]+)*Token$/ },
+  { name: /^tokensPath$/, value: /^\/src(?:\/[a-z][a-z-]*)+\.css$/ },
+  { name: /_ROLE_NAME$/, value: /^awcms(?:_[a-z]+)+$/ },
+  { name: /_PREFIX$/, value: /^[a-z]+(?:_[a-z]+)*:v\d{1,2}:$/ },
+  { name: /_TOKEN_VERSION$/, value: /^[a-z]{1,4}\d{1,2}$/ }
+];
+
+const SECRET_WORD_AT_END = /(?:password|secret|key|token)s?_?\d*$/;
+
+/**
+ * A lookup table entry that maps a key to its own snake_case spelling, such as
+ * `passwordReset: "password_reset"`. Only the object form (`:`), and never a
+ * value that ends in a secret word: `adminPassword: "admin_password"` is a
+ * default credential. `api_token` and `bot_token` are the two credential FIELD
+ * names that are listed by themselves.
+ */
+function isSelfNamingEntry(
+  name: string,
+  separator: string,
+  value: string
+): boolean {
+  const snakeName = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+
+  return (
+    separator === ":" &&
+    value === snakeName &&
+    (/^(?:api|bot)_token$/.test(value) || !SECRET_WORD_AT_END.test(value))
+  );
+}
+
+/**
+ * `job: SocialTokenJob = "social-publishing:token-exchange"`: what matched as
+ * the name is the TYPE of a parameter, and the value is a job name. The
+ * identifier in front of the colon must not look like a secret itself.
+ */
+function isJobNameDefault(
+  before: string,
+  name: string,
+  value: string
+): boolean {
+  const declared = /([A-Za-z0-9_$]+)\??\s*:\s*$/.exec(before)?.[1];
+
+  return (
+    declared !== undefined &&
+    !/password|secret|api[_-]?key|token/i.test(declared) &&
+    /Job$/.test(name) &&
+    /^[a-z]+(?:-[a-z]+)*:[a-z]+(?:-[a-z]+)*$/.test(value)
+  );
+}
+
 export function scanLineForHardcodedSecret(line: string): string | null {
   if (line.includes("process.env")) {
     return null;
   }
 
-  const match = HARDCODED_SECRET_PATTERN.exec(line);
+  // Every non-overlapping match: an excluded first entry must not hide the
+  // next one.
+  for (const match of line.matchAll(EVERY_HARDCODED_SECRET)) {
+    const [whole, lead = "", name, quote, value] = match;
 
-  if (!match) {
-    return null;
+    if (!name || !value) {
+      continue;
+    }
+
+    // What follows the closing quote — the only way to tell a string-literal
+    // UNION apart from an assignment, since both start identically.
+    const rest = line.slice(match.index + whole.length);
+    const before = line.slice(0, match.index + lead.length);
+    const separator = whole.slice(lead.length + name.length).trimStart()[0]!;
+
+    const excluded =
+      PLACEHOLDER_VALUE_PATTERN.test(value) ||
+      I18N_KEY_LIKE_VALUE_PATTERN.test(value) ||
+      STRING_LITERAL_UNION_CONTINUATION.test(rest) ||
+      (quote === "`" && value.includes(TEMPLATE_INTERPOLATION_MARKER)) ||
+      (ENV_VAR_NAME_HOLDER_NAME_PATTERN.test(name) &&
+        ENV_VAR_NAME_LIKE_VALUE_PATTERN.test(value)) ||
+      (WIRE_LABEL_HOLDER_NAME_PATTERN.test(name) &&
+        WIRE_LABEL_LIKE_VALUE_PATTERN.test(value)) ||
+      // The exclusions below judge the whole value, so they apply only when
+      // the literal ends with the quote it started with: the pattern also
+      // ends a value at another kind of quote (`"true'..."`).
+      (whole.endsWith(quote!) &&
+        (NON_SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value)) ||
+          NAMED_VALUE_EXCLUSIONS.some(
+            (shape) => shape.name.test(name) && shape.value.test(value)
+          ) ||
+          isSelfNamingEntry(name, separator, value) ||
+          isJobNameDefault(before, name, value)));
+
+    if (!excluded) {
+      return name;
+    }
   }
 
-  const name = match[2];
-  const quote = match[3];
-  const value = match[4];
-  // What follows the closing quote — the only way to tell a string-literal
-  // UNION apart from an assignment, since both start identically.
-  const rest = line.slice(match.index + match[0].length);
-
-  if (
-    !name ||
-    !value ||
-    PLACEHOLDER_VALUE_PATTERN.test(value) ||
-    I18N_KEY_LIKE_VALUE_PATTERN.test(value) ||
-    STRING_LITERAL_UNION_CONTINUATION.test(rest) ||
-    (quote === "`" && value.includes(TEMPLATE_INTERPOLATION_MARKER)) ||
-    (ENV_VAR_NAME_HOLDER_NAME_PATTERN.test(name) &&
-      ENV_VAR_NAME_LIKE_VALUE_PATTERN.test(value)) ||
-    (WIRE_LABEL_HOLDER_NAME_PATTERN.test(name) &&
-      WIRE_LABEL_LIKE_VALUE_PATTERN.test(value))
-  ) {
-    return null;
-  }
-
-  return name;
+  return null;
 }
 
 export async function checkNoHardcodedSecret(

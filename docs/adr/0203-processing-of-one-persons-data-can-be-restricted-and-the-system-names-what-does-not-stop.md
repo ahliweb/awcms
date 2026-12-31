@@ -2,9 +2,9 @@
 
 # ADR-0203 — Processing of one person's data can be restricted, and the system names what does not stop
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-30)
 - **Date:** 2026-12-27
-- **Decision maker:** the owner decided three points on 27 December 2026 (section 7). The ADR as a whole is not yet accepted.
+- **Decision maker:** the owner decided three points on 27 December 2026 (section 7). More points followed on 30 December 2026 (sections 5a and 7). The owner accepted the ADR as a whole on 30 December 2026.
 - **Related:** Issues #2403, #960, #2404 and #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md); [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md) P14.
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge

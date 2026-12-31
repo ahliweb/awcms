@@ -5,7 +5,7 @@ description: Kerjakan satu issue/sprint AWCMS secara atomic dari awal sampai lap
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:654693ec78c607342d2bf94988c18e5402eb72eee5a42f0d51394551a82a45af -->
+<!-- i18n-source-hash: sha256:10c865de79c7cd4b6cee8febebf25a7b6173516c2cba84ca4bc6a67b79d108d8 -->
 
 # AWCMS — Implement Issue / Sprint (Atomic)
 
@@ -52,6 +52,8 @@ bun run api:spec:check
 bun test
 bun run build
 ```
+
+**Agent di server tempat ia bekerja melewati bagian yang berat** (suite penuh, build, basis data uji, E2E; `AGENTS.md` langkah 7 dan EKS-22): jalankan pemeriksaan ringan, serahkan sisanya ke CI, dan laporkan apa yang tidak dijalankan. Di tempat lain:
 
 Sebelum push, jalankan `bun run check` **penuh** (itu hanya job CI `quality`) lalu **`bun run ci:local`** — ia menjalankan setiap job lain di `ci.yml`/`changesets.yml` secara lokal (repo hygiene, kebijakan changeset, tes integrasi DB-gated terhadap database sementara, lantai Bun 1.4.0, E2E smoke) dengan perintah workflow sendiri. Commit dulu (job changeset membandingkan riwayat yang sudah di-commit). Salin hasil tiap job ke `Test results` di laporan: job yang dilaporkan `ci:local` sebagai `SKIPPED (alasan)` **belum terverifikasi**, dan exit code-nya bukan nol (2) — jangan pernah menuliskannya sebagai lulus. Ia tidak menggantikan required checks GitHub (ruleset `11653326`); rincian di [`docs/awcms/ci-local.md`](../../../docs/awcms/ci-local.md).
 
