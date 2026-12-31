@@ -952,6 +952,13 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
       },
       {
+        name: "awcms_hr_payroll_runs_people_guard",
+        function: "awcms_hr_payroll_runs_people_guard",
+        type: 19,
+        functionSha256:
+          "47d6e56a64f4221e53256dff5d6d68eeed9403d5d317404af6bdd66e242ab429"
+      },
+      {
         name: "awcms_hr_payroll_runs_reverse",
         function: "awcms_hr_payroll_runs_reverse",
         type: 17,

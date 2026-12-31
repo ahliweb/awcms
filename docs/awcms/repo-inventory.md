@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 511   |
+| Migrations                          | 512   |
 | `awcms_*` tables                    | 321   |
 | Tables with `FORCE` RLS             | 299   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1556  |
-| Route files                         | 789   |
+| Route files                         | 796   |
 | ADR                                 | 420   |
 
 ### Modules
@@ -576,7 +576,8 @@
 | 508 | `sql/1381_awcms_hr_payroll_rule_publication.sql`                          |
 | 509 | `sql/1390_awcms_hr_payout_account_permissions.sql`                        |
 | 510 | `sql/1391_awcms_hr_payout_accounts_schema.sql`                            |
-| 511 | `sql/1430_awcms_operational_history_retention.sql`                        |
+| 511 | `sql/1400_awcms_hr_payroll_run_lifecycle.sql`                             |
+| 512 | `sql/1430_awcms_operational_history_retention.sql`                        |
 
 ### Tables & Row-Level Security
 
@@ -917,7 +918,7 @@
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 645   |
+| `/api/v1/**`    | 652   |
 | `/admin/**`     | 112   |
 | publik / anonim | 32    |
 

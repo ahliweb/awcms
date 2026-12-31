@@ -1,10 +1,10 @@
 /**
- * Reads of payroll runs and their lines (Issue #957; `docs/awcms/hr-payroll.md`
- * sections 7.4 and 9). Writing a run comes with the run lifecycle (Issue #960); the
- * triggers of `sql/1153` and `sql/1154` already hold its rules.
+ * Reads of payroll runs, their lines and their events (Issue #957, Issue #960;
+ * `docs/awcms/hr-payroll.md` sections 7.4 and 9). The steps of a run are in
+ * `hr-payroll-run-lifecycle-store.ts`.
  *
- * Every function returns figures. Its callers record a sensitive read
- * (`PAYROLL_READ_FUNCTION_IMPORTS`). Amounts are decimal strings.
+ * The callers of every function record a sensitive read (`PAYROLL_READ_FUNCTION_IMPORTS`).
+ * Amounts are decimal strings; an event has none.
  */
 import {
   encodeKeysetCursor,
@@ -15,6 +15,7 @@ import type { PayrollSodMode } from "../domain/hr-payroll-validation";
 
 export const RUN_PAGE_SIZE = 50;
 export const RUN_LINE_PAGE_SIZE = 100;
+export const RUN_EVENT_PAGE_SIZE = 100;
 
 export type PayrollRunStatus =
   | "draft"
@@ -213,6 +214,82 @@ export async function getRun(
   `) as RunRow[];
 
   return rows[0] ? toRun(rows[0]) : null;
+}
+
+export type PayrollRunEvent = {
+  id: string;
+  seq: number;
+  fromStatus: PayrollRunStatus | null;
+  toStatus: PayrollRunStatus;
+  calculationRevision: number;
+  sodMode: PayrollSodMode | null;
+  /** Of a cancelled run. */
+  reasonCode: string | null;
+  occurredAt: string;
+  actedBy: string;
+};
+
+type EventRow = {
+  id: string;
+  seq: number;
+  from_status: PayrollRunStatus | null;
+  to_status: PayrollRunStatus;
+  calculation_revision: string;
+  sod_mode: PayrollSodMode | null;
+  reason_code: string | null;
+  occurred_at: Date;
+  actor_tenant_user_id: string;
+  cursor_at: string;
+};
+
+/**
+ * Every step of a run in the order it was taken. Null when the run does not exist. The
+ * order is the number of the event, so the cursor counts by its id and not by its time.
+ */
+export async function listRunEvents(
+  tx: Bun.SQL,
+  tenantId: string,
+  runId: string,
+  cursor?: KeysetCursor
+): Promise<{ events: PayrollRunEvent[]; nextCursor: string | null } | null> {
+  const cursorId = cursor?.id ?? null;
+  const rows = (await tx`
+    SELECT e.id, e.seq, e.from_status, e.to_status,
+           e.calculation_revision::text AS calculation_revision, e.sod_mode,
+           e.reason_code, e.occurred_at, e.actor_tenant_user_id,
+           ${tx.unsafe(utcMicrosecondTextSql("e.occurred_at"))} AS cursor_at
+    FROM awcms_hr_payroll_run_events e
+    WHERE e.tenant_id = ${tenantId} AND e.run_id = ${runId}
+      AND (${cursorId}::uuid IS NULL
+           OR e.seq > (SELECT c.seq FROM awcms_hr_payroll_run_events c
+                       WHERE c.tenant_id = e.tenant_id AND c.run_id = e.run_id
+                         AND c.id = ${cursorId}::uuid))
+    ORDER BY e.seq
+    LIMIT ${RUN_EVENT_PAGE_SIZE}
+  `) as EventRow[];
+
+  // A run has an event from its first moment.
+  if (rows.length === 0 && !(await getRun(tx, tenantId, runId))) return null;
+
+  const last = rows[rows.length - 1];
+
+  return {
+    events: rows.map((row) => ({
+      id: row.id,
+      seq: row.seq,
+      fromStatus: row.from_status,
+      toStatus: row.to_status,
+      calculationRevision: Number(row.calculation_revision),
+      sodMode: row.sod_mode,
+      reasonCode: row.reason_code,
+      occurredAt: row.occurred_at.toISOString(),
+      actedBy: row.actor_tenant_user_id
+    })),
+    nextCursor:
+      rows.length === RUN_EVENT_PAGE_SIZE && last
+        ? encodeKeysetCursor(last.cursor_at, last.id)
+        : null
+  };
 }
 
 export type PayrollRunLine = {
