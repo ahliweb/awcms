@@ -133,9 +133,10 @@ function reauthFailure(
  * enrol the thief's authenticator on an unenrolled account and pass every
  * conditional step-up as its owner (ADR-0141 addendum).
  *
- * An enrolment GRANT keeps the exemption only when it was minted by a login that
- * just verified the password (`origin = login`: the password sign-in, or the
- * tenantless sign-in redeemed at `/auth/session/tenant`). A grant minted by
+ * An enrollment GRANT keeps the exemption only when it was minted right after a
+ * credential was verified: `origin = login` (the password sign-in, or the
+ * tenantless sign-in redeemed at `/auth/session/tenant`) or `origin = sso` (the
+ * single sign-on callback, ADR-0209). A grant minted by
  * `POST /auth/session/switch` was reached with a bearer session alone, so it
  * re-authenticates exactly like a session (#1004 re-audit H-A). See
  * `mfa-enrollment-reauth.ts` for what this does and does not defend against.

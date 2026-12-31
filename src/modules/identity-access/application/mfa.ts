@@ -47,7 +47,10 @@ import {
   type StepUpProof
 } from "../domain/mfa-policy";
 import { resolveActiveSession } from "./session-lookup";
-import { linkIdentityToPrincipal } from "./principal-store";
+import {
+  clearPrincipalMfaReenrollment,
+  linkIdentityToPrincipal
+} from "./principal-store";
 import * as factorStore from "./principal-mfa-store";
 
 const RECOVERY_CODE_COUNT = 10;
@@ -370,6 +373,8 @@ export async function verifyTotpEnrollment(
   }
 
   await factorStore.activateFactor(tx, row.id, matchedStep, now);
+  // ADR-0209: a new factor is what a restore asked this person for.
+  await clearPrincipalMfaReenrollment(tx, principalId);
 
   // ADR-0168 A1: recovery codes are issued when the principal enrols its FIRST
   // factor of any type. `startTotpEnrollment` refuses while a TOTP factor is
@@ -512,7 +517,11 @@ export async function createMfaChallenge(
  * completes. This makes `required_for_*` genuinely enforced AND self-recoverable
  * (no admin lockout): a required user without a factor can always still enroll.
  */
-export type EnrollmentGrantOrigin = "login" | "switch";
+export type EnrollmentGrantOrigin = "login" | "switch" | "sso";
+
+/** The refusal where a new factor is owed and enrollment is off (ADR-0209). */
+export const REENROLLMENT_UNAVAILABLE_MESSAGE =
+  "This account has to set up a new second factor before it can sign in, and enrollment is not enabled on this deployment. Contact your administrator.";
 
 export async function createEnrollmentGrant(
   tx: Bun.SQL,
@@ -522,8 +531,10 @@ export async function createEnrollmentGrant(
   now: Date,
   /**
    * Who is minting it (#1004, H-A). `login` ONLY for a flow that just verified
-   * the password; `switch` for anything reached with a bearer session alone.
-   * `enroll/start` waives re-authentication for `login` and for nothing else.
+   * the password; `sso` ONLY for a callback that just verified the identity
+   * provider's token (ADR-0209); `switch` for anything reached with a bearer
+   * session alone. `enroll/start` waives re-authentication for `login` and
+   * `sso` and for nothing else.
    */
   origin: EnrollmentGrantOrigin
 ): Promise<{ token: string; expiresAt: Date }> {
@@ -589,7 +600,10 @@ export async function resolveEnrollmentGrant(
   return {
     challengeId: row.id,
     identityId: row.identity_id,
-    origin: row.enrollment_origin === "login" ? "login" : "switch"
+    origin:
+      row.enrollment_origin === "login" || row.enrollment_origin === "sso"
+        ? row.enrollment_origin
+        : "switch"
   };
 }
 
@@ -610,12 +624,14 @@ export type EnrollAuth = {
   identityId: string;
   viaEnrollment: boolean;
   enrollmentChallengeId: string | null;
+  /** Who minted the grant, or null for a session. */
+  grantOrigin: EnrollmentGrantOrigin | null;
   /** Hash a pending enrolment is bound to: the session, or the login grant. */
   bindingHash: string;
   /**
    * Whether `enroll/start` must re-authenticate this caller (#1004): true for a
-   * session and for a `switch`-minted grant; false only for a grant minted by a
-   * login that just verified the password.
+   * session and for a `switch`-minted grant; false only for a grant minted right
+   * after a password or a single sign-on was verified.
    */
   requiresReauthentication: boolean;
 };
@@ -646,6 +662,7 @@ export async function resolveEnrollAuth(
         identityId: session.identity_id,
         viaEnrollment: false,
         enrollmentChallengeId: null,
+        grantOrigin: null,
         bindingHash: enrollmentBindingHash(sessionTokenHash),
         requiresReauthentication: true
       };
@@ -664,8 +681,9 @@ export async function resolveEnrollAuth(
         identityId: grant.identityId,
         viaEnrollment: true,
         enrollmentChallengeId: grant.challengeId,
+        grantOrigin: grant.origin,
         bindingHash: enrollmentBindingHash(`grant:${grant.challengeId}`),
-        requiresReauthentication: grant.origin !== "login"
+        requiresReauthentication: grant.origin === "switch"
       };
     }
   }

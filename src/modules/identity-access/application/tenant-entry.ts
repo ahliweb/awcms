@@ -33,6 +33,7 @@
  * would have to grow a flag per caller.
  */
 import { fetchGrantedPermissionKeys } from "./auth-context";
+import { isPrincipalMfaReenrollmentRequired } from "./principal-store";
 import {
   createEnrollmentGrant,
   type EnrollmentGrantOrigin,
@@ -73,9 +74,14 @@ export type TenantEntryOutcome =
    * it with a password-rooted credential would route around that decision.
    */
   | { ok: false; kind: "password_login_disabled" }
+  /** ADR-0209: a new factor is owed and enrollment is turned off here. */
+  | { ok: false; kind: "mfa_reenrollment_unavailable" }
   /** The human holds a factor; the target tenant gets a challenge, not a session. */
   | { ok: false; kind: "mfa_challenge"; token: string; expiresAt: Date }
-  /** The target tenant requires MFA and the human has no factor yet. */
+  /**
+   * The target tenant requires MFA and the human has no factor yet, or a restore
+   * asks this human for a new one (ADR-0209).
+   */
   | { ok: false; kind: "mfa_enrollment"; token: string; expiresAt: Date };
 
 /**
@@ -146,6 +152,30 @@ export async function evaluateTenantEntry(
     (await isPasswordLoginDisabledForIdentity(tx, input.tenantId, identity.id))
   ) {
     return { ok: false, kind: "password_login_disabled" };
+  }
+
+  // ADR-0209: before the factor read, so that no factor stands in for the new
+  // one, and whatever the tenant's MFA policy says.
+  if (await isPrincipalMfaReenrollmentRequired(tx, input.principalId)) {
+    if (!isMfaFeatureEnabled()) {
+      return { ok: false, kind: "mfa_reenrollment_unavailable" };
+    }
+
+    const grant = await createEnrollmentGrant(
+      tx,
+      input.tenantId,
+      identity.id,
+      resolveChallengeTtlSec(),
+      input.now,
+      input.grantOrigin
+    );
+
+    return {
+      ok: false,
+      kind: "mfa_enrollment",
+      token: grant.token,
+      expiresAt: grant.expiresAt
+    };
   }
 
   // An active factor means a challenge, never a session — the same rule login

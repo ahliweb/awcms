@@ -29,6 +29,8 @@ import { POST as enrollStartPOST } from "../src/pages/api/v1/auth/mfa/totp/enrol
 import { POST as enrollVerifyPOST } from "../src/pages/api/v1/auth/mfa/totp/enroll/verify";
 import { POST as passwordChangePOST } from "../src/pages/api/v1/auth/password/change";
 import { POST as switchPOST } from "../src/pages/api/v1/auth/session/switch";
+import { POST as selectTenantPOST } from "../src/pages/api/v1/auth/session/tenant";
+import { replayCredentialChange } from "../src/modules/identity-access/application/credential-change-replay";
 import { POST as stepUpPOST } from "../src/pages/api/v1/auth/mfa/step-up";
 import { POST as adminResetPOST } from "../src/pages/api/v1/auth/mfa/admin/reset";
 import { hashNewPassword, hashPassword } from "../src/lib/auth/password";
@@ -1564,5 +1566,146 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     // AFTER a valid password — so it cannot add a pre-authentication timing
     // signal. A wall-clock assertion here would be flaky; the response
     // equivalence above is the robust, deterministic proof.
+  });
+
+  /**
+   * ADR-0209: the state after `erasures:replay` repeated a change of the second
+   * factor, with the password the person set again afterwards.
+   */
+  async function replayedPerson() {
+    const tenantId = await createTenant();
+    const user = await seedUser(tenantId);
+    const oldSecret = generateTotpSecret();
+    await seedActiveFactor(user.identityId, oldSecret);
+    const principalId = await principalOf(user.identityId);
+    const hash = await hashPassword(PASSWORD);
+
+    await inTenant(tenantId, async (tx) => {
+      await replayCredentialChange(
+        tx,
+        tenantId,
+        "mfa_changed",
+        principalId,
+        new Date()
+      );
+      await setPrincipalCredential(tx, principalId, hash);
+    });
+
+    return { tenantId, user, principalId, oldSecret };
+  }
+
+  const signIn = (
+    tenantId: string,
+    loginIdentifier: string,
+    headers?: Record<string, string>
+  ) =>
+    callRoute(loginPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers,
+      body: { loginIdentifier, password: PASSWORD }
+    });
+
+  test("#2437: after a restore a new factor is enrolled before a session, with no tenant policy asking", async () => {
+    const { tenantId, user } = await replayedPerson();
+    const login = await signIn(tenantId, user.loginIdentifier);
+
+    expect(login.status).toBe(401);
+    expect(login.body.error.code).toBe("MFA_ENROLLMENT_REQUIRED");
+
+    const [sessions] = (await sql`
+      SELECT count(*)::int AS n FROM awcms_sessions
+      WHERE tenant_id = ${tenantId} AND identity_id = ${user.identityId}
+    `) as { n: number }[];
+
+    expect(sessions!.n).toBe(0);
+
+    const headers = {
+      "x-awcms-mfa-enrollment-token": login.body.error.details
+        .mfaEnrollmentToken as string
+    };
+    const start = await callRoute(enrollStartPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers
+    });
+
+    expect(start.status).toBe(200);
+
+    const secret = base32Decode(start.body.data.secret as string);
+    const done = await callRoute(enrollVerifyPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers,
+      body: { code: generateTotpCode(secret, Date.now(), CODE_OPTS) }
+    });
+
+    expect(done.status).toBe(200);
+    expect(done.body.data.assuranceLevel).toBe("aal2");
+
+    // The mark is met: the next sign-in is an ordinary challenge.
+    const again = await signIn(tenantId, user.loginIdentifier);
+
+    expect(again.body.error.code).toBe("MFA_REQUIRED");
+  });
+
+  test("#2437: the factor of the backup does not stand in for the new one", async () => {
+    const { tenantId, principalId, oldSecret, user } = await replayedPerson();
+    const login = await signIn(tenantId, user.loginIdentifier);
+
+    expect(login.body.error.details.mfaChallengeToken).toBeUndefined();
+
+    const [live] = (await sql`
+      SELECT count(*)::int AS n FROM awcms_principal_mfa_factors
+      WHERE principal_id = ${principalId} AND status IN ('active', 'pending')
+    `) as { n: number }[];
+
+    expect(live!.n).toBe(0);
+
+    const stepUp = await callRoute(challengeVerifyPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        mfaChallengeToken: login.body.error.details.mfaEnrollmentToken,
+        code: generateTotpCode(oldSecret, Date.now(), CODE_OPTS)
+      }
+    });
+
+    expect(stepUp.status).not.toBe(200);
+  });
+
+  test("#2437: a sign-in without a tenant header ends in the same enrollment", async () => {
+    const { tenantId, user } = await replayedPerson();
+    const tenantless = await signIn("", user.loginIdentifier);
+
+    expect(tenantless.status).toBe(409);
+
+    const selected = await callRoute(selectTenantPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        principalToken: tenantless.body.error.details.principalToken,
+        tenantId
+      }
+    });
+
+    expect(selected.status).toBe(401);
+    expect(selected.body.error.code).toBe("MFA_ENROLLMENT_REQUIRED");
+  });
+
+  test("#2437: with enrollment turned off the sign-in is refused, not let through", async () => {
+    const { tenantId, user } = await replayedPerson();
+
+    process.env.AUTH_MFA_ENABLED = "false";
+
+    try {
+      const login = await signIn(tenantId, user.loginIdentifier);
+
+      expect(login.status).toBe(403);
+      expect(login.body.error.code).toBe("MFA_DISABLED");
+      expect(login.body.data).toBeUndefined();
+    } finally {
+      process.env.AUTH_MFA_ENABLED = "true";
+    }
   });
 });

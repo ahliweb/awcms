@@ -313,7 +313,9 @@ pg_class WHERE relrowsecurity` for FORCE.
    - a password or second factor changed after the backup is on the list too
      (`password_changed`, `mfa_changed`, ADR-0209). The replay takes the old password away
      in every tenant, and after an MFA change also the factor and its recovery codes. The
-     person uses "forgot password", then enrols the MFA again. The message leaves only when
+     person uses "forgot password". After an MFA change the next sign-in also asks for a new
+     factor before it issues a session, whatever the tenant's MFA policy says (see "Getting
+     back in" below). The message leaves only when
      `email:dispatch` runs, so apply the suppressions of step 8 first. For an account
      without a working mailbox, print a one-time link on the server and hand it over in
      person or over another channel you trust. Do not keep the output:
@@ -325,6 +327,26 @@ pg_class WHERE relrowsecurity` for FORCE.
      Run it with the environment of the application. The audit log records it
      (`password_reset_link_issued`). Not possible for an account that is not active or that
      the tenant lets sign in through single sign-on only;
+
+     **Getting back in after an MFA change.** The application must run with
+     `AUTH_MFA_ENABLED=true` and its MFA keys set; with MFA switched off the
+     sign-in is refused (403 `MFA_DISABLED`; the sign-in page shows its general refusal).
+     - **Password sign-in:** sign in at `/login` with the new password. The page shows the QR
+       code, then the recovery codes. The old authenticator entry and the old recovery codes
+       do not work.
+     - **Single sign-on:** the callback answers 401 `MFA_ENROLLMENT_REQUIRED` with
+       `mfaEnrollmentToken`. An API client finishes with
+       `POST /api/v1/auth/mfa/totp/enroll/start` and `.../enroll/verify`, header
+       `X-AWCMS-MFA-Enrollment-Token`, without a password. There is no browser page for this
+       step today: the browser shows the JSON.
+     - **Single sign-on only, in a browser:** let a tenant administrator add the identity to
+       the break-glass list (`PATCH /api/v1/auth/sso-policy`, `breakGlassIdentityIds`; send
+       the whole list), then "forgot password" and the password sign-in above, then take the
+       identity off the list again. Where that administrator is locked out too, a tenant
+       without password sign-in has at least one break-glass owner: that owner gets back in
+       by password first.
+     - The requirement comes from the replay. Without step 7 nothing asks for a new factor
+       and the restored one still works, so finish step 7 before the database serves anybody;
 
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
@@ -450,7 +472,15 @@ pg_class WHERE relrowsecurity` for FORCE.
      the account `inactive` until the person is there to set a new one. After activation, read the sign-in audit of the account
      (`awcms_audit_events`, actions `login_succeeded` and `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` removes the factor (permission
-     `identity_access.mfa_admin.reset`, not for one's own account); the person enrols again.
+     `identity_access.mfa_admin.reset`, not for one's own account). The reset alone does not
+     make anybody enrol again where the tenant's MFA policy does not ask for it. To require it,
+     as the database owner, after the reset:
+
+     ```sql
+     UPDATE awcms_principals SET mfa_reenrollment_required_at = now()
+      WHERE id = '<principal id>';
+     ```
+
    - **MFA recovery codes.** A code used after the backup works again. The queries above
      name the accounts where the database about to be overwritten can be read. Reset the
      MFA of each (above), so that the person enrols again and gets new codes.

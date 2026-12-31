@@ -10935,8 +10935,8 @@ msgid "Verification could not be completed. Sign in again."
 msgstr "Verifikasi tidak dapat diselesaikan. Silakan masuk kembali."
 
 msgctxt "login"
-msgid "Your organization requires two-factor authentication. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
-msgstr "Organisasi Anda mewajibkan autentikasi dua faktor. Pindai kode QR dengan aplikasi autentikator, atau ketik kuncinya ke aplikasi itu, lalu masukkan kode 6 digit yang ditampilkannya."
+msgid "This account has to set up two-factor authentication before you can sign in. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
+msgstr "Akun ini harus menyiapkan autentikasi dua faktor sebelum Anda dapat masuk. Pindai kode QR dengan aplikasi autentikator, atau ketik kuncinya ke aplikasi itu, lalu masukkan kode 6 digit yang ditampilkannya."
 
 msgctxt "login"
 msgid "Key for your authenticator app"

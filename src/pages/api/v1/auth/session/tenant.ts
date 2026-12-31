@@ -6,6 +6,7 @@ import { getDatabaseClient } from "../../../../../lib/database/client";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { resolveLoginPolicyConfig } from "../../../../../modules/identity-access/application/login-policy";
+import { REENROLLMENT_UNAVAILABLE_MESSAGE } from "../../../../../modules/identity-access/application/mfa";
 import { evaluateTenantEntry } from "../../../../../modules/identity-access/application/tenant-entry";
 import { redeemPrincipalSelectionToken } from "../../../../../modules/identity-access/application/principal-store";
 import {
@@ -182,6 +183,10 @@ export const POST: APIRoute = async ({
             "PASSWORD_LOGIN_DISABLED",
             "Password sign-in is disabled for this account by tenant policy. Use single sign-on."
           );
+        }
+
+        if (entry.kind === "mfa_reenrollment_unavailable") {
+          return fail(403, "MFA_DISABLED", REENROLLMENT_UNAVAILABLE_MESSAGE);
         }
 
         if (entry.kind === "mfa_challenge") {

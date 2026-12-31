@@ -1,7 +1,9 @@
 /**
  * Repeats a change of a password or second factor against a restored database
  * (ADR-0209, Issue #2437), inside the caller's transaction. The new value is not
- * known, so the old one is taken away and the person sets it up again.
+ * known, so the old one is taken away and the person sets it up again. After a
+ * change of the second factor the person is also marked: no session is issued
+ * until a new factor is active.
  *
  * `principalId` is global: the person loses the old password in every tenant.
  */
@@ -11,7 +13,11 @@ import {
   deleteRecoveryCodesForPrincipal,
   disableLiveFactors
 } from "./principal-mfa-store";
-import { lockPrincipalById, setPrincipalCredential } from "./principal-store";
+import {
+  lockPrincipalById,
+  requirePrincipalMfaReenrollment,
+  setPrincipalCredential
+} from "./principal-store";
 
 export async function replayCredentialChange(
   tx: Bun.SQL,
@@ -25,6 +31,7 @@ export async function replayCredentialChange(
   if (kind === "mfa_changed") {
     await disableLiveFactors(tx, principalId, now, tenantId);
     await deleteRecoveryCodesForPrincipal(tx, principalId);
+    await requirePrincipalMfaReenrollment(tx, principalId, now);
   }
 
   // Never NULL: sign-in would then accept the restored hash of the identity. It

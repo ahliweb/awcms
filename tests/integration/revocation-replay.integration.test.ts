@@ -265,6 +265,16 @@ async function credentials(principalId: string) {
   };
 }
 
+/** The people a restore asks for a new second factor. */
+async function reenrollmentMarks(): Promise<string[]> {
+  const rows = (await live`
+    SELECT id FROM awcms_principals
+    WHERE mfa_reenrollment_required_at IS NOT NULL
+  `) as { id: string }[];
+
+  return rows.map((row) => row.id);
+}
+
 const INTACT = { oldPassword: true, empty: false, factors: 1, codes: 1 };
 
 async function seedScope(holder: string): Promise<string> {
@@ -605,6 +615,7 @@ suite("erasures:replay repeats revocations (Issue #2437)", () => {
     expect(await access()).toEqual(ACTIVE);
     expect(await credentials(people.password)).toEqual(INTACT);
     expect(await credentials(people.mfa)).toEqual(INTACT);
+    expect(await reenrollmentMarks()).toEqual([]);
   });
 
   test("a user of another tenant cannot be the actor", async () => {
@@ -642,6 +653,8 @@ suite("erasures:replay repeats revocations (Issue #2437)", () => {
       codes: 0
     });
     expect(await credentials(people.unchanged)).toEqual(INTACT);
+    // Only the change of the second factor asks for a new one (ADR-0209).
+    expect(await reenrollmentMarks()).toEqual([people.mfa]);
     expect(await credentials(people.promoted)).toMatchObject({
       empty: true,
       factors: 1

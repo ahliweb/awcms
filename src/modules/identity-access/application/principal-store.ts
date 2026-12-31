@@ -170,6 +170,74 @@ export async function findPrincipalById(
 }
 
 /**
+ * The mark of ADR-0209: this person's second factor changed after a restored
+ * backup, so no session is issued until a new one is active. Set only by the
+ * replay after a restore. Keyed on `id =`.
+ */
+export async function requirePrincipalMfaReenrollment(
+  tx: Bun.SQL,
+  principalId: string,
+  now: Date
+): Promise<void> {
+  await tx`
+    UPDATE awcms_principals
+    SET mfa_reenrollment_required_at = ${now}
+    WHERE id = ${principalId}
+  `;
+}
+
+/** A new factor is active, so the mark is met. Keyed on `id =`. */
+export async function clearPrincipalMfaReenrollment(
+  tx: Bun.SQL,
+  principalId: string
+): Promise<void> {
+  await tx`
+    UPDATE awcms_principals
+    SET mfa_reenrollment_required_at = NULL
+    WHERE id = ${principalId} AND mfa_reenrollment_required_at IS NOT NULL
+  `;
+}
+
+/** Whether the mark is set. Keyed on `id =`. */
+export async function isPrincipalMfaReenrollmentRequired(
+  tx: Bun.SQL,
+  principalId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT true AS required FROM awcms_principals
+    WHERE id = ${principalId} AND mfa_reenrollment_required_at IS NOT NULL
+  `) as { required: boolean }[];
+
+  return rows.length > 0;
+}
+
+/**
+ * The same question for whoever an IDENTITY belongs to (single sign-on). An
+ * identity that was never linked is resolved by its address, as password
+ * sign-in does, so a missed link does not skip the mark.
+ */
+export async function isMfaReenrollmentRequiredForIdentity(
+  tx: Bun.SQL,
+  identityId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT principal_id, login_identifier FROM awcms_identities
+    WHERE id = ${identityId}
+  `) as { principal_id: string | null; login_identifier: string }[];
+  const identity = rows[0];
+
+  if (!identity) return false;
+
+  const principalId =
+    identity.principal_id ??
+    (await findPrincipalByEmail(tx, identity.login_identifier))?.id;
+
+  return principalId
+    ? isPrincipalMfaReenrollmentRequired(tx, principalId)
+    : false;
+}
+
+/**
  * The one function that returns the hash.
  *
  * Named so the call site reads as what it is. Its result is intended for a

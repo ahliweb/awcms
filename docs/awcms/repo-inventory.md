@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 505   |
+| Migrations                          | 506   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1545  |
+| Test files                          | 1546  |
 | Route files                         | 779   |
 | ADR                                 | 420   |
 
@@ -571,6 +571,7 @@
 | 503 | `sql/1360_awcms_inbox_source_projection_grants.sql`                       |
 | 504 | `sql/1370_awcms_executed_erasures_credential_changes.sql`                 |
 | 505 | `sql/1372_awcms_identities_link_remaining_principals.sql`                 |
+| 506 | `sql/1420_awcms_principals_mfa_reenrollment.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -899,7 +900,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1016       |
+| `(root)`      | 1017       |
 | `e2e`         | 65         |
 | `integration` | 462        |
 | `unit`        | 2          |
