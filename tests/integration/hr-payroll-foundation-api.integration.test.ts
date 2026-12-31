@@ -2268,11 +2268,21 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         [200, await cancelRun(hr.token, draft.body.data!.id as string)],
         [200, await approveRun(approver.token, runId)],
         [200, await finalizeRun(approver.token, runId)],
-        [409, await payRun(payer.token, runId, { calculationRevision: 2 })],
-        [201, await askReversal(hr.token, runId, await seedPeriod())]
+        [409, await payRun(payer.token, runId, { calculationRevision: 2 })]
       ] as const) {
         expect(answer.status).toBe(status);
       }
+
+      const reversal = await askReversal(hr.token, runId, await seedPeriod());
+
+      expect(reversal.status).toBe(201);
+
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+
+      expect(
+        (await calculateRun(calculator.token, reversal.body.data!.id as string))
+          .status
+      ).toBe(200);
 
       const paid = (await seedRun(second, undefined, CANARY)).runId;
       await advanceRun(paid, "finalized");
@@ -2408,13 +2418,20 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         steps.push(await payRun(payer.token, runId));
         refusals.push(await cancelRun(hr.token, runId));
         steps.push(await runEvents(hr.token, runId));
+        const reversal = await askReversal(hr.token, runId, await seedPeriod());
+        const reversalId = reversal.body.data!.id as string;
+        const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+
         steps.push(
-          await askReversal(hr.token, runId, await seedPeriod()),
+          reversal,
           await cancelRun(
             hr.token,
             (await seedRun(undefined, undefined, CANARY)).runId
-          )
+          ),
+          // The run was paid, so this writes a claim over the canary amount.
+          await calculateRun(calculator.token, reversalId)
         );
+        refusals.push(await calculateRun(calculator.token, reversalId));
 
         await list(hr.token);
         await readOne(hr.token, id);
@@ -2428,10 +2445,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       }
 
       expect(refusals.map((answer) => answer.status)).toEqual([
-        409, 409, 400, 400, 403, 403, 409, 409, 409, 409, 409, 409
+        409, 409, 400, 400, 403, 403, 409, 409, 409, 409, 409, 409, 409
       ]);
       expect(steps.map((answer) => answer.status)).toEqual([
-        200, 200, 200, 200, 201, 200
+        200, 200, 200, 200, 201, 200, 200
       ]);
       expect(JSON.stringify([refusals, steps])).not.toContain(CANARY_DIGITS);
       expect(lines.join("\n")).toContain("payroll_canary_capture_probe");
@@ -3943,6 +3960,11 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       for (const answer of [
         await newRun(hr.token, id, {}, null),
         await cancelRun(hr.token, id, undefined, null),
+        await calculateRun(
+          (await seedPerson(["hr_payroll.runs.calculate"])).token,
+          id,
+          null
+        ),
         await approveRun(approver.token, id, revision, null),
         await finalizeRun(approver.token, id, revision, null),
         await payRun(payer.token, id, revision, null),
