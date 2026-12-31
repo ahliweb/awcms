@@ -386,6 +386,47 @@ export const syncStorageModule = defineModule({
         description:
           "Deletes RESOLVED conflicts resolved more than 90 days ago in bounded batches, for every tenant whatever its status (no active-tenant filter); an open conflict is never selected. Skips the table for a tenant when a legal hold covers sync_storage.sync_conflicts or the whole tenant (LegalHoldGuardPort). awcms_worker is additionally bound by sql/990 (column-only SELECT, no INSERT or UPDATE, a RESTRICTIVE DELETE floor on status and resolved_at), pinned by security:readiness. The runtime role cannot back-date the clock the floor rests on: sql/997 revokes its UPDATE on the inbox and sql/998 guards its UPDATE of a conflict (a resolved row is final, a row is resolved only at the database clock)."
       }
+    },
+    {
+      key: "sync_storage.sync_push_batches",
+      tableName: "awcms_sync_push_batches",
+      ownerModuleKey: "sync_storage",
+      scope: "tenant",
+      cursorColumn: "created_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 90,
+      retentionMaxDays: 90,
+      defaultRetentionDays: 90,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per push batch of a sync node; the 90-day window bounds it without partitioning."
+      },
+      archive: {
+        archivable: false,
+        rationale: "Transport bookkeeping: counts per batch, no payload."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): kept 90 days. A node that resends a batch older than that is processed as a new one, as with its inbox rows, which sync:retention:purge also deletes at 90 days."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "created_at"],
+          purpose:
+            "awcms_sync_push_batches_tenant_created_idx (sql/1430), the age purge."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore; no archive artifact exists.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason: "A row records a finished push; it has no state."
+      }
     }
   ]
 });

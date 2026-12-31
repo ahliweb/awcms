@@ -132,6 +132,31 @@ classes carry the legal minimum of the note above and are not copied from the ba
 outside the safety bounds declared by the table's owner, and **legal hold
 still wins** over any override (see §Legal hold).
 
+### Run histories, rollups and preview sessions (Issue #1397)
+
+By the owner's decision of 31 December 2026 these rows have a period. It counts
+from the column named; a legal hold on the descriptor or on the tenant stops the
+purge.
+
+| Descriptor                                | Kept     | Counted from                  | A row stays anyway                          |
+| ----------------------------------------- | -------- | ----------------------------- | ------------------------------------------- |
+| `site_search.index_runs`                  | 90 days  | `finished_at`                 | while the run is `running`                  |
+| `sync_storage.sync_push_batches`          | 90 days  | `created_at`                  |                                             |
+| `reporting.rebuild_runs`                  | 180 days | `completed_at`                | while the run is `running`                  |
+| `reporting.reconciliation_runs`           | 180 days | `executed_at`                 |                                             |
+| `domain_event_runtime.consumer_effects`   | 180 days | `applied_at`                  | while a delivery of that event to it exists |
+| `domain_event_runtime.activity_daily`     | 730 days | `activity_date`               |                                             |
+| `theming.preview_sessions`                | 7 days   | `expires_at`                  |                                             |
+| `visitor_analytics.visitor_daily_rollups` | 730 days | `date` (by `analytics:purge`) |                                             |
+
+- **The first run after `sql/1430` deletes everything older than the period.**
+  Run `data-lifecycle:archive-purge --dry-run` first, and place a legal hold on
+  what has to stay. Nothing is archived.
+- A sync node that sends a push batch again after 90 days is processed as new.
+  Its inbox rows are deleted at 90 days too.
+- `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS` still sets the window of the daily
+  totals; the default is 730.
+
 ### Financial records: 4018 days (Issue #1447)
 
 By the owner's decision of 27 December 2026 (the project's reading of the law,
@@ -182,7 +207,7 @@ Named in the privacy policy only:
 
 No notice, because nothing about a person is erased automatically:
 
-- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30
+- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730
 - **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
 
 An identifier that was deleted on its own, without its profile, is also erased after 90
@@ -501,7 +526,6 @@ tables of `profile_identity`:
 - `awcms_profile_entity_links`
 - `awcms_profile_identifiers`
 - `awcms_profiles`
-- `awcms_theming_preview_sessions`
 
 The scheduled paths read holds too: an account proposal is not executed while a
 tenant-wide or `identity_access.*` hold is active (ADR-0184), and the

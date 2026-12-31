@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:23836724e42efff094ad2302d23cd13403d37bd02ddb8f620f42bc35f8f1d195 -->
+<!-- i18n-source-hash: sha256:92d823eecc03066ef64f7349beb09ff17f9a437774dcbf20bf449b0f9022423e -->
 
 # Sync Storage
 
@@ -253,6 +253,10 @@ punya deskriptor `dataLifecycle` `delegated` (`sync_storage.sync_inbox`,
 | ---------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `awcms_sync_inbox`     | 90 hari setelah `received_at`, apa pun statusnya (sudah diproses atau belum)                        | `payload_json`                    |
 | `awcms_sync_conflicts` | 90 hari setelah `resolved_at`, dan hanya bila `status = 'resolved'`; yang open tidak pernah dihapus | `payload_json`, `resolution_note` |
+
+`awcms_sync_push_batches` (hitungan per batch, tanpa payload) dihapus 90 hari
+setelah `created_at` oleh job generik `data-lifecycle:archive-purge`
+(`sync_storage.sync_push_batches`, Isu #1397).
 
 - **Delegated, bukan generic.** Penghapusan berdasarkan umur saja akan
   menghapus konflik OPEN. Fungsi purge menyebut `status = 'resolved'`.

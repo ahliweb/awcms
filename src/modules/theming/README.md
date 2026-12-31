@@ -49,8 +49,9 @@ Every design-token VALUE is validated by **REJECTION, never sanitization**:
   (`POST /api/v1/theming/preview` → `/theming/preview/{token}`): token stored as a
   hash, `X-Robots-Tag: noindex`, `private, no-store`, distinct URL namespace from
   the public stylesheet (cannot poison the public/CDN cache). Every read filters
-  `expires_at >= now()`, so a stale session is inert (there is no background purge
-  job — the generic data_lifecycle engine is not part of this base).
+  `expires_at >= now()`, so a stale session is inert. The row itself is deleted 7 days after it expires
+  (`theming.preview_sessions`, `data-lifecycle:archive-purge`, Issue #1397); a legal
+  hold stops that.
 - **publish** — INSERT a new **immutable** version and make it the live look
   (`POST /api/v1/theming/publish`). Published versions can never be mutated (engine
   INSERT-only + the sql/033 `BEFORE UPDATE/DELETE` trigger).
@@ -86,8 +87,9 @@ audited.
   (`src/lib/theming/theme-media.ts`) is a documented no-op returning an empty map;
   assets are omitted from render and the theme degrades safely. Stored asset ids
   remain valid DATA.
-- **`data_lifecycle` purge descriptor dropped** — no purge engine/worker role in
-  this base; preview retention rides the `expires_at >= now()` read filter.
+- **`data_lifecycle` purge descriptor restored (Issue #1397).** The port had dropped
+  it. The `expires_at >= now()` read filter still decides whether a token works; the
+  descriptor only removes the row later.
 - **Public tenant resolution is `tenantCode`-based** (ADR-0009), not Host-based —
   the public stylesheet lives at `/theming/{tenantCode}/tokens.css`.
 

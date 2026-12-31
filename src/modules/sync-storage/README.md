@@ -241,6 +241,10 @@ have a `delegated` `dataLifecycle` descriptor (`sync_storage.sync_inbox`,
 | `awcms_sync_inbox`     | 90 days after `received_at`, whatever the status (processed or not)                            | `payload_json`                    |
 | `awcms_sync_conflicts` | 90 days after `resolved_at`, and only when `status = 'resolved'`; an open one is never deleted | `payload_json`, `resolution_note` |
 
+`awcms_sync_push_batches` (counts per batch, no payload) is deleted 90 days after
+`created_at` by the generic `data-lifecycle:archive-purge` job
+(`sync_storage.sync_push_batches`, Issue #1397).
+
 - **Delegated, not generic.** A purge by age alone would delete OPEN
   conflicts. The purge function names `status = 'resolved'`.
 - **"Held" columns.** `payload_json` and `resolution_note` have an unknown PII
