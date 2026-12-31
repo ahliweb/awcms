@@ -1208,7 +1208,6 @@ suite("the age purge spares rows that still count (#2434)", () => {
     ).toEqual([
       // a: no action, so the parent waits (`noRowIn`); c: goes with its parent;
       // n: the reference is cleared.
-      // Longer period than its job, so the job waits for it (`noRowIn`).
       // awcms_offices and awcms_roles are kept forever (#1397): the purge selects
       // no row of them, so nothing waits on these references.
       "awcms_blog_ads <- awcms_blog_ad_placements (a)",
@@ -1229,6 +1228,7 @@ suite("the age purge spares rows that still count (#2434)", () => {
       "awcms_offices <- awcms_inventory_locations (a)",
       "awcms_offices <- awcms_offices (a)",
       "awcms_omes_enrollments <- awcms_omes_worker_nonces (c)",
+      // Longer period than its job, so the job waits for it (`noRowIn`).
       "awcms_omes_jobs <- awcms_omes_worker_results (c)",
       "awcms_omes_operation_requests <- awcms_omes_jobs (n)",
       "awcms_reporting_scheduled_exports <- awcms_reporting_export_runs (a)",

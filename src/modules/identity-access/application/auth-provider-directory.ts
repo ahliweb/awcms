@@ -308,8 +308,8 @@ async function fetchRawById(
 
 /**
  * Removing a provider destroys its stored client secret in the same statement
- * (owner decision of 31 December 2026, Issue #1397). The row is purged 180 days
- * later, unless an external identity or a sign-in request still refers to it.
+ * (owner decision of 31 December 2026, Issue #1397). The row itself stays: its
+ * 180-day purge is approved and not built yet.
  */
 export async function softDeleteAuthProvider(
   tx: Bun.SQL,
