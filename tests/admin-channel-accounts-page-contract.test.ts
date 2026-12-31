@@ -15,7 +15,8 @@
  *   password field with no "show", and the script touches no web storage;
  * - a capability the provider does not offer is shown DISABLED, never filtered
  *   out of the table;
- * - there is no Connect button, because no connector exists to verify one;
+ * - a Connect button exists only for a provider with a registered publishing
+ *   adapter, for a caller who may register, and is never a disabled stand-in;
  * - every mutation the script sends carries an `Idempotency-Key`, and the two
  *   terminal actions are confirmed by typing, not by a click-through.
  *
@@ -245,7 +246,7 @@ describe("no credential is rendered, fetched or kept", () => {
   });
 });
 
-describe("capability evidence and the absence of a Connect button", () => {
+describe("capability evidence and the Connect button", () => {
   test("every capability row is rendered; an unsupported one is disabled, not filtered", () => {
     expect(detail).toContain("detail.capabilities.map(");
     expect(detail).not.toMatch(/detail\.capabilities\s*\.filter\(/);
@@ -253,17 +254,52 @@ describe("capability evidence and the absence of a Connect button", () => {
     expect(detail).toContain('aria-disabled={display.disabled ? "true"');
   });
 
-  test("there is no Connect control and no OAuth start", () => {
-    for (const source of [list, detail]) {
-      expect(source).not.toContain("oauth/start");
-      expect(source).not.toMatch(/>\s*\{t\("Connect"\)\}/);
-      expect(source).not.toMatch(/js-channel-connect/);
-    }
+  test("the list page offers Connect only through connectOffer", () => {
+    const code = list.replace(/\s+/g, " ");
+
+    expect(code).toContain(
+      "mayConnect: canRegister && !cannotRegisterForScope"
+    );
+    expect(code).toContain(
+      'adapter: getChannelOAuthAdapter(provider, "publishing")'
+    );
+    expect(code).toContain("{connectOffers.has(provider) && (");
+    expect(code).toContain("mountConnect();");
+    expect(code).toContain("mountUseConnection();");
+    expect(code).toContain("announceConnectResult();");
+    // The row actions come from the pure function, over the server's answer.
+    expect(code).toContain("connectionRowAction({");
+    expect(code).toContain("loadConnectionSubjects(context, connections, {");
+    expect(code).toContain("canShow({ ...DISCONNECT_GUARD");
+    // Only the Connect button authorizes again, and only for publishing.
+    expect(code).toContain('connection.purpose === "publishing" &&');
+    // One button, never a disabled one.
+    expect(list.match(/js-channel-connect/g)).toHaveLength(1);
+    expect(list).not.toMatch(/<button[^>]*\sdisabled/);
+    // The result notice is read through the closed code map.
+    expect(code).toContain(
+      'channelConnectResultNotice( t, Astro.url.searchParams.get("connect") )'
+    );
+  });
+
+  test("the detail page has no Connect control", () => {
+    expect(detail).not.toContain("oauth/start");
+    expect(detail).not.toMatch(/js-channel-connect/);
+  });
+
+  test("the start endpoint is guarded by the guard the button is shown on", () => {
+    expect(
+      readFileSync(
+        "src/pages/api/v1/channel-accounts/connections/oauth/start.ts",
+        "utf8"
+      )
+    ).toContain("authorize: CHANNEL_ACCOUNTS_GUARDS.connect");
   });
 
   test("the provider table explains why a provider has no Connect action", () => {
     expect(list).toContain("providerAvailability(");
-    expect(list).toContain("getChannelOAuthAdapter(provider)");
+    // The registry is keyed by purpose: a call without one finds nothing.
+    expect(list).not.toContain("getChannelOAuthAdapter(provider)");
   });
 });
 

@@ -48,6 +48,7 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
 import { channelAccountsModule } from "../../src/modules/channel-accounts/module";
+import { PROVIDER_MATRIX } from "../../src/modules/channel-accounts/domain/provider-matrix";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { GET as getProviders } from "../../src/pages/api/v1/channel-accounts/providers";
@@ -1830,6 +1831,182 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect(expired.status).toBe(400);
       expect(expired.body.error?.code).toBe("STATE_INVALID");
       expect((await counts()).connections).toBe(0);
+    });
+
+    test("a browser page load is redirected to the screen with one result code; a fetch keeps the JSON", async () => {
+      if (!handlerReady) return;
+
+      const load = (query: string, token = env.token) =>
+        invoke(oauthCallback, {
+          path: `${BASE}/connections/oauth/callback?${query}`,
+          headers: {
+            "x-awcms-tenant-id": env.tenantId,
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document"
+          },
+          locals: { correlationId: "corr-api-1154" }
+        });
+      const expectRedirect = (
+        answer: Awaited<ReturnType<typeof load>>,
+        result: string
+      ) => {
+        expect(answer.status).toBe(303);
+        expect(answer.response.headers.get("location")).toBe(
+          `/admin/channel-accounts?connect=${result}`
+        );
+        expect(answer.response.headers.get("cache-control")).toBe("no-store");
+        expect(answer.response.headers.get("referrer-policy")).toBe(
+          "no-referrer"
+        );
+        expect(answer.body).toBeUndefined();
+      };
+
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const query = `state=${encodeURIComponent(state)}&code=${IG_CODE}`;
+
+      expectRedirect(await load(query), "pending");
+      expect((await counts()).connections).toBe(1);
+      expectRedirect(await load(query), "invalid");
+      expectRedirect(await load("code=x"), "invalid");
+      expectRedirect(await load(query, ""), "unavailable");
+
+      const second = stateOf((await start()).body.data!.authorizationUrl);
+
+      expectRedirect(
+        await load(`state=${encodeURIComponent(second)}&error=access_denied`),
+        "denied"
+      );
+
+      // The replay was refused and still left its audit row.
+      const audit = (await admin()`
+        SELECT action FROM awcms_audit_events
+        WHERE action IN ('channel_accounts.oauth.callback_refused',
+                         'channel_accounts.oauth.denied')
+        ORDER BY action
+      `) as { action: string }[];
+
+      expect(audit.map((row) => row.action)).toEqual([
+        "channel_accounts.oauth.callback_refused",
+        "channel_accounts.oauth.denied"
+      ]);
+
+      const fetched = await finish(query);
+
+      expect(fetched.status).toBe(400);
+      expect(fetched.body.error?.code).toBe("STATE_INVALID");
+    });
+
+    /** An active publishing authorization naming `subject`, started by the owner. */
+    const activeConnection = async (subject: string | null) => {
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const done = await finish(
+        `state=${encodeURIComponent(state)}&code=${IG_CODE}`
+      );
+      const id = done.body.data!.connectionId;
+
+      await admin()`
+        UPDATE awcms_channel_provider_connections
+        SET grant_state = 'active', external_subject_id = ${subject}
+        WHERE id = ${id}
+      `;
+
+      return id;
+    };
+    const register = (connectionId: string, externalId?: string) =>
+      call<Account>(createAccount, {
+        method: "POST",
+        path: `${BASE}/accounts`,
+        body: {
+          provider: "instagram",
+          accountKind: Object.keys(PROVIDER_MATRIX.instagram!.kinds)[0]!,
+          authMode: "oauth2",
+          displayName: "Shop",
+          connectionId,
+          ...(externalId ? { externalId } : {})
+        }
+      });
+
+    test("registration without externalId takes the connection's subject; a different one is refused", async () => {
+      if (!handlerReady) return;
+
+      const connectionId = await activeConnection("17840000000000001");
+      const mismatch = await register(connectionId, "17840000000000002");
+
+      expect(mismatch.status).toBe(422);
+      expect(mismatch.body.error?.code).toBe("CONNECTION_NOT_FOUND");
+
+      const created = await register(connectionId);
+
+      expect(created.status).toBe(201);
+      expect(created.body.data).toMatchObject({
+        externalId: "17840000000000001",
+        status: "connected"
+      });
+    });
+
+    test("without a subject externalId stays required", async () => {
+      if (!handlerReady) return;
+
+      const connectionId = await activeConnection(null);
+      const refused = await register(connectionId);
+
+      expect(refused.status).toBe(400);
+      expect(refused.body.error?.code).toBe("VALIDATION_ERROR");
+      expect((await register(connectionId, "17840000000000003")).status).toBe(
+        201
+      );
+    });
+
+    test("another tenant's connection supplies no identity", async () => {
+      if (!handlerReady) return;
+
+      const other = (await admin()`
+        INSERT INTO awcms_tenants (tenant_code, tenant_name)
+        VALUES ('ca-other', 'Other')
+        RETURNING id
+      `) as { id: string }[];
+      const foreign = (await admin()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state, external_subject_id)
+        VALUES (${other[0]!.id}, 'instagram', 'oauth2', 'active',
+                '17840000000000004')
+        RETURNING id
+      `) as { id: string }[];
+      const connectionId = foreign[0]!.id;
+
+      const refused = await register(connectionId);
+
+      expect(refused.status).toBe(422);
+      expect(refused.body.error?.code).toBe("CONNECTION_NOT_FOUND");
+      expect(JSON.stringify(refused.body)).not.toContain("17840000000000004");
+    });
+
+    test("an ended account is moved to a new authorization of the same identity", async () => {
+      if (!handlerReady) return;
+
+      const first = await activeConnection("17840000000000005");
+      const account = (await register(first)).body.data!;
+
+      await admin()`
+        UPDATE awcms_channel_provider_connections
+        SET grant_state = 'expired' WHERE id = ${first}
+      `;
+
+      const second = await activeConnection("17840000000000005");
+      // What the screen's "Use for" button calls.
+      const moved = await call<Account>(putAccountConnection, {
+        method: "PUT",
+        path: `${BASE}/accounts/${account.id}/connection`,
+        params: { id: account.id },
+        body: { connectionId: second }
+      });
+
+      expect(moved.status).toBe(200);
+      expect(moved.body.data).toMatchObject({
+        connectionId: second,
+        status: "connected"
+      });
     });
 
     test("a denial by the person is AUTHORIZATION_DENIED, consumes the state, creates nothing and does not echo Instagram's text", async () => {

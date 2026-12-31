@@ -199,5 +199,15 @@ export const themingModule = defineModule({
       description:
         "Create a short-lived, non-indexable preview session for the draft theme config (audited)"
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_theming_tenant_state",
+        reason:
+          "sql/033: the primary key is tenant_id, so at most one row per tenant, updated in place. It holds pointers to the active and draft theme, not the versions. Grows only with the number of tenants."
+      }
+    ]
+  }
 });

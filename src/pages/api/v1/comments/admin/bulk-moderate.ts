@@ -1,8 +1,4 @@
-import type { APIRoute } from "astro";
-
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { recordCounter } from "../../../../../lib/observability/metrics-port";
 import {
   bodyTooLargeResponse,
@@ -25,10 +21,6 @@ import {
   COMMENTS_MODERATION_ACTIVITY_CODE,
   COMMENTS_MODULE_KEY
 } from "../../../../../modules/comments/domain/comments-permissions";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 
 /**
@@ -39,100 +31,108 @@ import { recordAuditEvent } from "../../../../../modules/logging/application/aud
 type Decision = "approve" | "reject" | "spam";
 const MAX_IDS = 100;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+type Prepared = {
+  idempotencyKey: string;
+  decision: Decision;
+  reasonCode: string | null;
+  uniqueIds: string[];
+};
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-  if (!idempotencyKey)
-    return fail(
-      400,
-      "IDEMPOTENCY_REQUIRED",
-      "Idempotency-Key header is required."
-    );
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-  const body = bodyRead.value;
-  const decision =
-    isRecord(body) &&
-    (body.decision === "approve" ||
-      body.decision === "reject" ||
-      body.decision === "spam")
-      ? (body.decision as Decision)
-      : null;
-  if (!decision)
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "`decision` must be approve|reject|spam."
-    );
-
-  const ids =
-    isRecord(body) && Array.isArray(body.commentIds)
-      ? body.commentIds.filter((v): v is string => typeof v === "string")
-      : [];
-  if (ids.length === 0)
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "`commentIds` must be a non-empty array."
-    );
-  if (ids.length > MAX_IDS)
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      `At most ${MAX_IDS} comments per call.`
-    );
-
-  const fieldProblem = textFieldProblem(body, [], ["reasonCode"]);
-  if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
-
-  const reasonCode =
-    isRecord(body) && typeof body.reasonCode === "string"
-      ? body.reasonCode.slice(0, 64)
-      : null;
-  if ((decision === "reject" || decision === "spam") && !reasonCode) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "A `reasonCode` is required to reject or mark spam."
-    );
-  }
-
-  const guard = {
+// ABAC: approve needs moderation.approve; reject/spam need moderation.reject.
+function guardFor(decision: Decision) {
+  return {
     moduleKey: COMMENTS_MODULE_KEY,
     activityCode: COMMENTS_MODERATION_ACTIVITY_CODE,
     action: (decision === "approve" ? "approve" : "reject") as
       "approve" | "reject"
   };
+}
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-  const uniqueIds = [...new Set(ids)];
-  const requestHash = computeRequestHash({
-    decision,
-    reasonCode,
-    ids: uniqueIds
-  });
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      guard
-    );
-    if (!auth.allowed) return auth.denied;
+export const POST = defineTenantRoute<Prepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  // Every input refusal answers before authorization, as before: the guard is a
+  // function of the body, so there is no guard to evaluate without it.
+  prepare: async ({ request }) => {
+    const idempotencyKey = request.headers.get("idempotency-key");
+    if (!idempotencyKey)
+      return fail(
+        400,
+        "IDEMPOTENCY_REQUIRED",
+        "Idempotency-Key header is required."
+      );
+
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    const body = bodyRead.value;
+    const decision =
+      isRecord(body) &&
+      (body.decision === "approve" ||
+        body.decision === "reject" ||
+        body.decision === "spam")
+        ? (body.decision as Decision)
+        : null;
+    if (!decision)
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "`decision` must be approve|reject|spam."
+      );
+
+    const ids =
+      isRecord(body) && Array.isArray(body.commentIds)
+        ? body.commentIds.filter((v): v is string => typeof v === "string")
+        : [];
+    if (ids.length === 0)
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "`commentIds` must be a non-empty array."
+      );
+    if (ids.length > MAX_IDS)
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        `At most ${MAX_IDS} comments per call.`
+      );
+
+    const fieldProblem = textFieldProblem(body, [], ["reasonCode"]);
+    if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
+
+    const reasonCode =
+      isRecord(body) && typeof body.reasonCode === "string"
+        ? body.reasonCode.slice(0, 64)
+        : null;
+    if ((decision === "reject" || decision === "spam") && !reasonCode) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "A `reasonCode` is required to reject or mark spam."
+      );
+    }
+
+    return {
+      idempotencyKey,
+      decision,
+      reasonCode,
+      uniqueIds: [...new Set(ids)]
+    };
+  },
+  authorize: ({ prepared }) => guardFor(prepared.decision),
+  // A machine credential with a refused body is still decided and recorded.
+  authorizeUnprepared: guardFor("reject"),
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { idempotencyKey, decision, reasonCode, uniqueIds } = prepared;
+    const correlationId = locals.correlationId;
+    const requestHash = computeRequestHash({
+      decision,
+      reasonCode,
+      ids: uniqueIds
+    });
 
     const existing = await findIdempotencyRecord(
       tx,
@@ -219,5 +219,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       successBody
     );
     return successResponse;
-  });
-};
+  }
+});

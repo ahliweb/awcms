@@ -535,13 +535,19 @@ function share(base: bigint, rate: string): bigint {
   return (base * scaled(rate)) / ONE;
 }
 
-function isRounding(rounding: PayRuleRounding): boolean {
+/** A mode of the closed set and a unit above zero, whatever the type says. */
+export function isPayRuleRounding(
+  rounding: unknown
+): rounding is PayRuleRounding {
+  if (typeof rounding !== "object" || rounding === null) return false;
+
+  const { mode, unit } = rounding as Partial<PayRuleRounding>;
+
   return (
-    typeof rounding === "object" &&
-    (PAY_RULE_ROUNDING_MODES as readonly string[]).includes(rounding.mode) &&
-    typeof rounding.unit === "string" &&
-    AMOUNT_PATTERN.test(rounding.unit) &&
-    scaled(rounding.unit) > 0n
+    (PAY_RULE_ROUNDING_MODES as readonly unknown[]).includes(mode) &&
+    typeof unit === "string" &&
+    AMOUNT_PATTERN.test(unit) &&
+    scaled(unit) > 0n
   );
 }
 
@@ -556,8 +562,8 @@ function readTerms(version: PayRuleVersion): PayRuleTerms {
   if (
     !parsed.valid ||
     !version.resultRounding ||
-    !isRounding(version.resultRounding) ||
-    (base !== null && !isRounding(base))
+    !isPayRuleRounding(version.resultRounding) ||
+    (base !== null && !isPayRuleRounding(base))
   ) {
     throw new PayRuleEvaluationError(
       "RULE_INVALID",

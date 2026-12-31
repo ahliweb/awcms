@@ -1,0 +1,132 @@
+/** What the routes that write a payroll run share (Issue #960): input and refusals. */
+import { fail } from "../../_shared/api-response";
+import { validateRunStep } from "../domain/hr-payroll-validation";
+import {
+  asUuid,
+  badId,
+  readIdempotencyKey,
+  readValidatedBody
+} from "./hr-payroll-route-support";
+import type {
+  RunRefusal,
+  RunRefusalReason
+} from "./hr-payroll-run-lifecycle-store";
+
+export type RunStepPrepared = {
+  id: string;
+  idempotencyKey: string;
+  calculationRevision: number;
+};
+
+/** `prepare` of approve, finalize and pay: an id, an `Idempotency-Key` and a revision. */
+export async function prepareRunStep(context: {
+  request: Request;
+  params: Record<string, string | undefined>;
+}): Promise<RunStepPrepared | Response> {
+  const id = asUuid(context.params.id);
+
+  if (!id) return badId();
+
+  const idempotencyKey = readIdempotencyKey(context.request);
+
+  if (idempotencyKey instanceof Response) return idempotencyKey;
+
+  const input = await readValidatedBody(context.request, validateRunStep);
+
+  return input instanceof Response ? input : { id, idempotencyKey, ...input };
+}
+
+const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
+  period_not_found: [404, "PERIOD_NOT_FOUND", "Payroll period not found."],
+  period_not_open: [
+    409,
+    "PERIOD_NOT_OPEN",
+    "This period is locked or voided. Use an open period, or create the next one first."
+  ],
+  period_before_original: [
+    409,
+    "PERIOD_BEFORE_ORIGINAL",
+    "A reversal belongs to the period of the original run or to a later one."
+  ],
+  own_pay: [
+    403,
+    "OWN_PAY_FORBIDDEN",
+    "Nobody approves, finalizes, pays or reverses a run that pays them, or cancels its reversal."
+  ],
+  preparer: [
+    403,
+    "RUN_PREPARER_FORBIDDEN",
+    "The person who calculated this run or wrote or removed one of its lines cannot take this step."
+  ],
+  reversal_requester: [
+    403,
+    "REVERSAL_REQUESTER_FORBIDDEN",
+    "The person who asked for a reversal cannot approve it."
+  ],
+  original_payer: [
+    403,
+    "ORIGINAL_PAYER_FORBIDDEN",
+    "The person who paid a run cannot ask for, approve or cancel its reversal."
+  ],
+  approver_pays: [
+    403,
+    "RUN_APPROVER_FORBIDDEN",
+    "The person who approved a run cannot pay it."
+  ],
+  finalizer_pays: [
+    403,
+    "RUN_FINALIZER_FORBIDDEN",
+    "The person who finalized a run cannot pay it in strict mode."
+  ],
+  stale_revision: [
+    409,
+    "RUN_REVISION_STALE",
+    "The run was calculated again after it was read. Read it again."
+  ],
+  changed_after_calculation: [
+    409,
+    "RUN_CHANGED_AFTER_CALCULATION",
+    "The lines are no longer the ones that were calculated. Calculate the run again."
+  ],
+  deduction_type_withdrawn: [
+    409,
+    "DEDUCTION_TYPE_WITHDRAWN",
+    "A line uses a deduction type that was withdrawn."
+  ],
+  recovery_problem: [
+    409,
+    "RUN_DEDUCTIONS_NOT_ALLOWED",
+    "The deductions or the recovery of an overpayment in this run break a limit. Correct the lines and calculate the run again."
+  ],
+  reversal_open: [
+    409,
+    "RUN_REVERSAL_OPEN",
+    "A reversal of this run was already requested."
+  ],
+  reversal_canceler: [
+    403,
+    "REVERSAL_CANCELER_FORBIDDEN",
+    "The person who canceled a reversal of a run cannot record its payment."
+  ],
+  reversal_not_paid: [
+    409,
+    "RUN_INVALID_STATE",
+    "A reversal moves no money, so it ends when it is finalized."
+  ]
+};
+
+/** One spelling per refusal, for every route that writes a run. */
+export function runRefusal(refusal: RunRefusal): Response {
+  switch (refusal.outcome) {
+    case "not_found":
+      return fail(404, "RESOURCE_NOT_FOUND", "Payroll run not found.");
+    case "invalid_state":
+      return fail(
+        409,
+        "RUN_INVALID_STATE",
+        `This step is not possible for this run: it is ${refusal.status}.`
+      );
+    case "refused":
+      return fail(...REFUSALS[refusal.reason]);
+  }
+}

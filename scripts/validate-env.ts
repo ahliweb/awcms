@@ -73,6 +73,10 @@ import {
   resolveProcurementIdentifierHashRingUnchecked
 } from "../src/modules/procurement/domain/procurement-identifier-protection";
 import { readPayrollAddendumFromEnv } from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import {
+  resolvePayoutEncryptionRingUnchecked,
+  resolvePayoutHashRingUnchecked
+} from "../src/lib/security/payout-account-rings";
 import { describeSetupBootstrapTokenProblem } from "../src/modules/tenant-admin/domain/setup-bootstrap-token";
 import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
 import { resolveTelegramEngagementRing } from "../src/modules/telegram-engagement/domain/telegram-engagement-config";
@@ -531,6 +535,14 @@ export const IDENTIFIER_PROTECTION_PAIRS = [
     hashName: "PROCUREMENT_IDENTIFIER_HASH_KEYS",
     resolveEncryption: resolveProcurementIdentifierEncryptionRingUnchecked,
     resolveHash: resolveProcurementIdentifierHashRingUnchecked
+  },
+  {
+    // Issue #959 (ADR-0137): the account number of a payout account. The same rules.
+    dataset: "hr_payroll",
+    encryptionName: "HR_PAYOUT_ENCRYPTION_KEYS",
+    hashName: "HR_PAYOUT_HASH_KEYS",
+    resolveEncryption: resolvePayoutEncryptionRingUnchecked,
+    resolveHash: resolvePayoutHashRingUnchecked
   }
 ] as const;
 
@@ -1060,6 +1072,17 @@ export function collectEnvWarnings(env: EnvBag): string[] {
         (env[pair.encryptionName] ?? "").trim() === "" &&
         (env[pair.hashName] ?? "").trim() === ""
       ) {
+        if (pair.dataset === "hr_payroll") {
+          // Payroll is refused for everybody until its DPIA addendum is recorded
+          // (Issue #1449), so before that nobody needs these keys.
+          if (readPayrollAddendumFromEnv(env).ok) {
+            warnings.push(
+              "HR_PAYOUT_ENCRYPTION_KEYS and HR_PAYOUT_HASH_KEYS are not set: adding or revealing a payout account is refused with 503 PAYOUT_ENCRYPTION_UNAVAILABLE until both rings are provided (there is no plaintext fallback)."
+            );
+          }
+          continue;
+        }
+
         warnings.push(
           `${pair.encryptionName} dan ${pair.hashName} belum diisi: pengenal terlindungi ${pair.dataset} (NIK/NPWP atau pengenal pemasok) akan ditolak dengan 503 IDENTIFIER_PROTECTION_UNCONFIGURED sampai kedua cincin disediakan (tidak ada fallback plaintext).`
         );

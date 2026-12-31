@@ -275,7 +275,12 @@ export type AccessAction =
   // send one fixed message AS a tenant sender, which spends the tenant's credit
   // and speaks as its brand. HIGH-RISK below (the action-time SoD check becomes
   // available), and a different power from `senders.use` (choosing a sender).
-  | "test";
+  | "test"
+  // HR payroll (`hr_payroll`, Issue #960, `sql/1400`): `lock` closes a payroll period
+  // for good: there is no unlock, and no pay with an earlier date can be entered after
+  // it. HIGH-RISK below. (`create`/`cancel`/`approve`/`finalise`/`pay`/`reverse` for
+  // runs reuse existing members.)
+  | "lock";
 
 export type AccessRequest = {
   moduleKey: string;
@@ -458,7 +463,9 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   "pay",
   "accrue",
   // Email (Issue #1521): a real provider send as the tenant's brand.
-  "test"
+  "test",
+  // HR payroll (Issue #960): a locked period cannot be opened again.
+  "lock"
 ]);
 
 export function isHighRiskAction(action: AccessAction): boolean {

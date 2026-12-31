@@ -1,4 +1,4 @@
-/** Request bodies of `hr_payroll` (Issue #957): each field has its refusals. */
+/** Request bodies of `hr_payroll` (Issue #957, Issue #960): each field has its refusals. */
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -6,6 +6,10 @@ import {
   validateDeductionType,
   validateEmptyBody,
   validatePeriod,
+  validateReversal,
+  validateRun,
+  validateRunCancel,
+  validateRunStep,
   validateSodPolicy,
   type Validated
 } from "../src/modules/hr-payroll/domain/hr-payroll-validation";
@@ -295,5 +299,86 @@ describe("a deduction type", () => {
     expect(
       validateDeductionType({ ...DEDUCTION, legalGround: ground }).valid
     ).toBe(true);
+  });
+});
+
+describe("the steps of a run", () => {
+  const RUN = {
+    periodId: "0B9A0C6E-1111-4111-8111-00000000000A",
+    kind: "off_cycle",
+    currencyCode: "XTS"
+  };
+  const REVERSAL = { periodId: RUN.periodId, reasonCode: "wrong_hours" };
+
+  test("a new run is regular or off-cycle, never a reversal", () => {
+    expect(validateRun(RUN)).toEqual({
+      valid: true,
+      value: { ...RUN, periodId: RUN.periodId.toLowerCase() }
+    } as never);
+    expect(validateRun({ ...RUN, kind: "regular" }).valid).toBe(true);
+    expect(refused(validateRun({ ...RUN, kind: "reversal" }))).toEqual([
+      "kind"
+    ]);
+    expect(refused(validateRun({}))).toEqual([
+      "periodId",
+      "kind",
+      "currencyCode"
+    ]);
+  });
+
+  test("a step names one calculation, as a whole number", () => {
+    expect(validateRunStep({ calculationRevision: 3 })).toEqual({
+      valid: true,
+      value: { calculationRevision: 3 }
+    } as never);
+
+    for (const calculationRevision of [
+      undefined,
+      ...WRONG_TYPES.filter((value) => value !== 5),
+      0,
+      -1,
+      1.5,
+      "1",
+      Number.NaN,
+      Number.MAX_SAFE_INTEGER + 1
+    ]) {
+      expect(refused(validateRunStep({ calculationRevision }))).toEqual([
+        "calculationRevision"
+      ]);
+    }
+  });
+
+  test("a cancellation and a reversal carry a code, not free text", () => {
+    expect(validateRunCancel({ reasonCode: "wrong_input" }).valid).toBe(true);
+    expect(validateReversal(REVERSAL)).toEqual({
+      valid: true,
+      value: { ...REVERSAL, periodId: RUN.periodId.toLowerCase() }
+    } as never);
+
+    for (const reasonCode of [...WRONG_TYPES, "Free text", "a".repeat(41)]) {
+      expect(refused(validateRunCancel({ reasonCode }))).toEqual([
+        "reasonCode"
+      ]);
+      expect(refused(validateReversal({ ...REVERSAL, reasonCode }))).toEqual([
+        "reasonCode"
+      ]);
+    }
+  });
+
+  test("each is an object with known keys only", () => {
+    for (const [validate, body] of [
+      [validateRun, RUN],
+      [validateRunStep, { calculationRevision: 1 }],
+      [validateRunCancel, { reasonCode: "wrong_input" }],
+      [validateReversal, REVERSAL]
+    ] as [(raw: unknown) => Validated<unknown>, object][]) {
+      for (const raw of NOT_A_BODY) {
+        expect(refused(validate(raw))).toContain("body");
+      }
+
+      for (const extra of ["status", "correctsRunId", "approvedBy"]) {
+        expect(refused(validate({ ...body, [extra]: "x" }))).toEqual([extra]);
+      }
+    }
   });
 });

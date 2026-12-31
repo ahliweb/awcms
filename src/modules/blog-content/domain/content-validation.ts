@@ -155,6 +155,10 @@ function validateBlocks(blocks: unknown): ValidationError | null {
       if (typeof (item.url ?? "") !== "string") {
         return refuse(`${itemPath}.url`, "a string");
       }
+
+      if (typeof (item.caption ?? "") !== "string") {
+        return refuse(`${itemPath}.caption`, "a string");
+      }
     }
   }
 
