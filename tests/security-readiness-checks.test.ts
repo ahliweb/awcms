@@ -13,6 +13,10 @@
  * semantics anyway.
  */
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { setEnforceFenceGapForTests } from "../src/modules/_shared/route-rate-limit-contract-gap";
 
 import {
@@ -28,6 +32,7 @@ import {
   printReport,
   checkNoHardcodedSecret,
   scanLineForHardcodedSecret,
+  scanSourceForHardcodedSecrets,
   type SecurityCheckResult
 } from "../scripts/security-readiness";
 
@@ -349,4 +354,132 @@ describe("scanLineForHardcodedSecret exclusions for names and labels", () => {
     expect(result.status).toBe("pass");
     // It reads every tracked source file, which is slow on a busy server.
   }, 300_000);
+});
+
+// Every fixture is assembled from parts, so that no line of this file looks like
+// a credential to the history scanner.
+const FAKE = ["hunter2", "real", "value"].join("-");
+const quoted = (text: string) => `"${text}"`;
+
+/** Runs the check over a throwaway repository holding exactly `files`. */
+async function scanRepository(files: Record<string, string>) {
+  const root = await mkdtemp(path.join(tmpdir(), "secret-scan-"));
+
+  try {
+    for (const [file, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await writeFile(path.join(root, file), content);
+    }
+
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["add", "-A"], { cwd: root });
+
+    return await checkNoHardcodedSecret(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+describe("the files the hardcoded secret check reads", () => {
+  test.each([
+    "src/top.ts",
+    "src/top.astro",
+    "src/top.mjs",
+    "scripts/top.ts",
+    "scripts/top.mjs",
+    "src/a/b/deep.ts",
+    "scripts/lib/deep.ts"
+  ])("reads %s", async (file) => {
+    const result = await scanRepository({
+      [file]: `const apiKey = ${quoted(FAKE)};\n`
+    });
+
+    expect(result.status).toBe("fail");
+    expect(result.evidence).toContain(`${file}:1`);
+    expect(result.evidence).not.toContain(FAKE);
+  });
+
+  test("reads a quoted key of package.json", async () => {
+    const result = await scanRepository({
+      "package.json": `{\n  ${quoted("password")}: ${quoted(FAKE)}\n}\n`
+    });
+
+    expect(result.evidence).toContain("package.json:2");
+  });
+
+  test("a reviewed fixture is accepted only in its own file", async () => {
+    const line = `const APP_PASSWORD = ${quoted("drill_app_role_password")};\n`;
+
+    expect(
+      (await scanRepository({ "scripts/restore-drill.ts": line })).status
+    ).toBe("pass");
+    expect((await scanRepository({ "scripts/other.ts": line })).status).toBe(
+      "fail"
+    );
+  });
+});
+
+describe("hardcoded secret shapes beyond a plain assignment", () => {
+  const flagged: [string, string][] = [
+    [`const apiKey: string = ${quoted(FAKE)};`, "apiKey"],
+    [`  clientSecret?: string | null = ${quoted(FAKE)};`, "clientSecret"],
+    [`  ${quoted("password")}: ${quoted(FAKE)},`, "password"],
+    [`  ${quoted("x-api-key")}: ${quoted(FAKE)},`, "x-api-key"],
+    [`headers[${quoted("x-auth-token")}] = ${quoted(FAKE)};`, "x-auth-token"]
+  ];
+
+  test.each(flagged)("flags %s", (line, name) => {
+    expect(scanLineForHardcodedSecret(line)).toBe(name);
+  });
+
+  const notSecrets = [
+    `  const field = visible ? ${quoted("password")} : ${quoted("text-input")};`,
+    `export const TOKEN_SWEEP_LOCK_NAME = ${quoted("social-publishing:token-refresh")};`,
+    `const TOKENS_FILE = ${quoted("src/styles/tokens.css")};`,
+    `export const RUNNER_SECRET_FILE_END = ${quoted("# END GENERATED: job-only secret files")};`,
+    "      `    JOB_SECRET_REQUIRED=" + quoted("${names.join(' ')}") + "`,"
+  ];
+
+  const more = [
+    `export const CHANNEL_SECRET_READER_ROLE = ${quoted("awcms_channel_secret_reader")};`,
+    `const GENERIC_TOKEN_MESSAGE = ${quoted("This link is invalid or has expired.")};`,
+    `const DUMMY_PASSWORD_HASH = ${quoted("$argon2id$v=19$" + "abc")};`,
+    ` * (\`buildTokenHttp\`: \`safeFetch\`, no redirects)`
+  ];
+
+  test.each([...notSecrets, ...more])("does not flag %s", (line) => {
+    expect(scanLineForHardcodedSecret(line)).toBeNull();
+  });
+
+  test.each([
+    [`const SMTP_PASSWORD_MESSAGE = ${quoted(FAKE)};`, "SMTP_PASSWORD_MESSAGE"],
+    [`const DB_PASSWORD_ROLE = ${quoted(FAKE)};`, "DB_PASSWORD_ROLE"],
+    [`TOKEN_LOCK_NAME = ${quoted(FAKE)};`, "TOKEN_LOCK_NAME"],
+    [`const TOKENS_FILE = ${quoted(FAKE)};`, "TOKENS_FILE"],
+    [`SECRET_FILE_END = ${quoted(FAKE)};`, "SECRET_FILE_END"],
+    [`const apiSecret = ${quoted("${" + FAKE)};`, "apiSecret"]
+  ])("still flags %s", (line, name) => {
+    expect(scanLineForHardcodedSecret(line)).toBe(name);
+  });
+
+  test("flags a literal wrapped to the next line", () => {
+    for (const head of [
+      "const apiKey =",
+      "  clientSecret:",
+      `  ${quoted("password")}:`,
+      "const authToken: string ="
+    ]) {
+      const source = `// intro\n${head}\n    ${quoted(FAKE)};\n`;
+
+      expect(
+        scanSourceForHardcodedSecrets(source).map((hit) => hit.line)
+      ).toEqual([2]);
+    }
+  });
+
+  test("ignores a wrapped value that is read from the environment", () => {
+    const source = `const apiKey =\n  ${quoted("a")} + process.env.KEY;\n`;
+
+    expect(scanSourceForHardcodedSecrets(source)).toEqual([]);
+  });
 });

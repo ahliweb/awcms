@@ -299,8 +299,10 @@ function errorMessage(error: unknown): string {
 
 /**
  * Heuristic, not a full secret-scanner. It flags lines that look like
- * `<name containing password/secret/apiKey/token> = "<literal>"` (or the
- * object-literal form `name: "<literal>"`), where:
+ * `<name containing password/secret/apiKey/token> = "<literal>"`, the
+ * object-literal form `name: "<literal>"`, the same with a quoted key
+ * (`"x-api-key": "<literal>"`, so `package.json` is covered) or a `string`
+ * type annotation (`name: string = "<literal>"`), where:
  *
  * - the line does NOT mention `process.env` (a fallback like
  *   `token: process.env.TOKEN ?? "..."` reads from env, not hardcoded);
@@ -314,24 +316,42 @@ function errorMessage(error: unknown): string {
  * Known limitations (documented, not silently hidden):
  * - A line that mentions `process.env` is skipped as a whole, so a literal
  *   elsewhere on that line is not seen.
- * - A type annotation between the name and the value (`apiKey: string =
- *   "..."`) and a quoted key (`"password": "..."`) do not match at all.
- * - A literal that the formatter moved to the line after the `=` is not seen.
+ * - Of the type annotations only `string` (optionally `| null` or
+ *   `| undefined`) is read: `apiKey: ApiKey = "..."` does not match.
+ * - A wrapped literal is read only when the name and its `=` or `:` end one
+ *   line and the literal starts the very next one. A comment or an open
+ *   bracket in between, or a type annotation wrapped on its own, hides it.
  * - Matches do not overlap: a second assignment written INSIDE the value of an
  *   earlier match (a query string in a template literal) is not judged.
- * - The `src/**` and `scripts/**` pathspecs only match files one directory
- *   deep or more; files directly under `src/` and `scripts/` are not scanned.
  * - Cannot see through string concatenation, or through the VALUE of a
  *   template literal it skips (see `TEMPLATE_INTERPOLATION_MARKER` below): a
  *   secret assembled at runtime from pieces is invisible to a line regex.
  * - A variable whose name merely contains one of the four keywords is the
  *   dominant false-positive source. Each known shape is excluded narrowly and
  *   separately below; anything outside those shapes still fires.
- * - Only scans `src/`, `scripts/`, and root config files. `tests/` is
- *   excluded so test fixtures never count as findings.
+ * - Only scans the `.ts`, `.astro` and `.mjs` files of `src/` and `scripts/`,
+ *   `astro.config.mjs` and `package.json`. `tests/` is excluded so test
+ *   fixtures never count as findings.
  */
-const HARDCODED_SECRET_PATTERN =
-  /(^|[^.\w])([A-Za-z0-9_$]*(?:password|secret|api[_-]?key|token)[A-Za-z0-9_$]*)\s*(?<![=!<>])[:=](?!=)\s*(["'`])([^"'`]{3,})["'`]/i;
+const SECRET_KEYWORD = "(?:password|secret|api[_-]?key|token)";
+// Either a quoted key (which may hold `-`, as a header name does), or an
+// identifier with an optional `string` annotation in front of its `=`.
+const SECRET_TARGET =
+  `(?:(["'])(?<key>[\\w$-]*${SECRET_KEYWORD}[\\w$-]*)\\2\\]?` +
+  `|(?<id>[A-Za-z0-9_$]*${SECRET_KEYWORD}[A-Za-z0-9_$]*)` +
+  `(?:\\s*\\??\\s*:\\s*string(?:\\s*\\|\\s*(?:null|undefined))*(?=\\s*=))?)` +
+  `\\s*(?<![=!<>])(?<separator>[:=])(?!=)`;
+
+const HARDCODED_SECRET_PATTERN = new RegExp(
+  `(^|[^.\\w])${SECRET_TARGET}\\s*(?<quote>["'\x60])(?<value>[^"'\x60]{3,})["'\x60]`,
+  "i"
+);
+
+/** A line that stops at the `=` or `:`, so that its value is on the next one. */
+const WRAPPED_ASSIGNMENT_PATTERN = new RegExp(
+  `(^|[^.\\w])${SECRET_TARGET}\\s*$`,
+  "i"
+);
 
 // `matchAll` works on a copy, so this shared global regex keeps no state.
 const EVERY_HARDCODED_SECRET = new RegExp(
@@ -426,12 +446,14 @@ const WIRE_LABEL_LIKE_VALUE_PATTERN =
  */
 const TEMPLATE_INTERPOLATION_MARKER = "${";
 
+// `:(glob)` lets `**/` match no directory at all; without it the files directly
+// under `src/` and `scripts/` are not listed.
 const SECRET_SCAN_PATHSPECS = [
-  "src/**/*.ts",
-  "src/**/*.astro",
-  "src/**/*.mjs",
-  "scripts/**/*.ts",
-  "scripts/**/*.mjs",
+  ":(glob)src/**/*.ts",
+  ":(glob)src/**/*.astro",
+  ":(glob)src/**/*.mjs",
+  ":(glob)scripts/**/*.ts",
+  ":(glob)scripts/**/*.mjs",
   "astro.config.mjs",
   "package.json"
 ];
@@ -455,18 +477,46 @@ const NON_SECRET_VALUE_PATTERNS = [
 /**
  * Shapes where BOTH the name and the value must agree, each written for one
  * kind of line in this repo: a DOM element id, a form field name, a CSS path,
- * a database role name, a key-derivation purpose prefix, and a token format
- * version. They are deliberately tight. The residual trade is a real secret
- * that has exactly the shape AND sits under a name that lies about it.
+ * a lock name, a generated-block marker, a database role name, an error
+ * message, a dummy password hash, a key-derivation purpose prefix, and a token
+ * format version. They are deliberately tight. The residual trade is a real
+ * secret that has exactly the shape AND sits under a name that lies about it.
  */
 const NAMED_VALUE_EXCLUSIONS: ReadonlyArray<{ name: RegExp; value: RegExp }> = [
   { name: /^secretId$/, value: /^[a-z]+(?:-[a-z]+)*-secret$/ },
   { name: /TokenField$/, value: /^[a-z]+(?:[A-Z][a-z]+)*Token$/ },
-  { name: /^tokensPath$/, value: /^\/src(?:\/[a-z][a-z-]*)+\.css$/ },
-  { name: /_ROLE_NAME$/, value: /^awcms(?:_[a-z]+)+$/ },
+  {
+    name: /^(?:tokensPath|TOKENS_FILE)$/,
+    value: /^\/?src(?:\/[a-z][a-z-]*)+\.css$/
+  },
+  // An advisory lock is named after its job.
+  { name: /_LOCK_NAME$/, value: /^[a-z]+(?:-[a-z]+)*:[a-z]+(?:-[a-z]+)*$/ },
+  // The comment that marks where a generated block begins or ends.
+  {
+    name: /_(?:BEGIN|END)$/,
+    value: /^# (?:BEGIN|END) GENERATED: [a-z ():-]+$/
+  },
+  { name: /_ROLE(?:_NAME)?$/, value: /^awcms(?:_[a-z]+)+$/ },
+  // A sentence for a person: four or more words of letters only.
+  { name: /_MESSAGE$/, value: /^[A-Za-z]+(?: [A-Za-z]+){3,}\.? ?$/ },
+  // A password hash of a fixed string, verified so that a missing account costs
+  // the same time as a wrong password.
+  { name: /^DUMMY_PASSWORD_HASH$/, value: /^\$argon2id\$/ },
   { name: /_PREFIX$/, value: /^[a-z]+(?:_[a-z]+)*:v\d{1,2}:$/ },
   { name: /_TOKEN_VERSION$/, value: /^[a-z]{1,4}\d{1,2}$/ }
 ];
+
+/**
+ * Literals that were read one by one and are fixtures of a throwaway local or
+ * CI environment, or of a schema format. File, name and value must all be
+ * equal: a changed value, or the same line in another file, fires again.
+ */
+const REVIEWED_FIXTURE_LITERALS = [
+  ["scripts/api-contract-fixtures.ts", "password", "example-password"],
+  ["scripts/ci-local.ts", "E2E_PASSWORD", "e2e-password-123"],
+  ["scripts/restore-drill.ts", "APP_PASSWORD", "drill_app_role_password"],
+  ["scripts/restore-drill.ts", "WORKER_PASSWORD", "drill_worker_role_password"]
+] as const;
 
 const SECRET_WORD_AT_END = /(?:password|secret|key|token)s?_?\d*$/;
 
@@ -511,7 +561,10 @@ function isJobNameDefault(
   );
 }
 
-export function scanLineForHardcodedSecret(line: string): string | null {
+export function scanLineForHardcodedSecret(
+  line: string,
+  file?: string
+): string | null {
   if (line.includes("process.env")) {
     return null;
   }
@@ -519,9 +572,11 @@ export function scanLineForHardcodedSecret(line: string): string | null {
   // Every non-overlapping match: an excluded first entry must not hide the
   // next one.
   for (const match of line.matchAll(EVERY_HARDCODED_SECRET)) {
-    const [whole, lead = "", name, quote, value] = match;
+    const [whole, lead = ""] = match;
+    const { key, id, separator, quote, value } = match.groups!;
+    const name = key ?? id;
 
-    if (!name || !value) {
+    if (!name || !separator || !quote || !value) {
       continue;
     }
 
@@ -529,13 +584,21 @@ export function scanLineForHardcodedSecret(line: string): string | null {
     // UNION apart from an assignment, since both start identically.
     const rest = line.slice(match.index + whole.length);
     const before = line.slice(0, match.index + lead.length);
-    const separator = whole.slice(lead.length + name.length).trimStart()[0]!;
 
     const excluded =
       PLACEHOLDER_VALUE_PATTERN.test(value) ||
       I18N_KEY_LIKE_VALUE_PATTERN.test(value) ||
       STRING_LITERAL_UNION_CONTINUATION.test(rest) ||
       (quote === "`" && value.includes(TEMPLATE_INTERPOLATION_MARKER)) ||
+      // A shell assignment written inside a template literal: a backtick is
+      // still open before the name and the value is an interpolation.
+      (value.startsWith(TEMPLATE_INTERPOLATION_MARKER) &&
+        before.split("`").length % 2 === 0) ||
+      // `shown ? "password" : "text"` is a ternary, not a key.
+      (key !== undefined && separator === ":" && /\?\s*$/.test(before)) ||
+      REVIEWED_FIXTURE_LITERALS.some(
+        (entry) => entry[0] === file && entry[1] === name && entry[2] === value
+      ) ||
       (ENV_VAR_NAME_HOLDER_NAME_PATTERN.test(name) &&
         ENV_VAR_NAME_LIKE_VALUE_PATTERN.test(value)) ||
       (WIRE_LABEL_HOLDER_NAME_PATTERN.test(name) &&
@@ -543,7 +606,7 @@ export function scanLineForHardcodedSecret(line: string): string | null {
       // The exclusions below judge the whole value, so they apply only when
       // the literal ends with the quote it started with: the pattern also
       // ends a value at another kind of quote (`"true'..."`).
-      (whole.endsWith(quote!) &&
+      (whole.endsWith(quote) &&
         (NON_SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value)) ||
           NAMED_VALUE_EXCLUSIONS.some(
             (shape) => shape.name.test(name) && shape.value.test(value)
@@ -557,6 +620,29 @@ export function scanLineForHardcodedSecret(line: string): string | null {
   }
 
   return null;
+}
+
+/**
+ * Every finding of one file, by line number. A line that stops at the `=` or
+ * `:` is judged together with the literal the formatter moved below it.
+ */
+export function scanSourceForHardcodedSecrets(
+  content: string,
+  file?: string
+): Array<{ line: number; name: string }> {
+  const lines = content.split("\n");
+
+  return lines.flatMap((line, index) => {
+    const next = lines[index + 1]?.trim() ?? "";
+    const wrapped =
+      /^["'`]/.test(next) && WRAPPED_ASSIGNMENT_PATTERN.test(line);
+    const name = scanLineForHardcodedSecret(
+      wrapped ? `${line.trimEnd()} ${next}` : line,
+      file
+    );
+
+    return name ? [{ line: index + 1, name }] : [];
+  });
 }
 
 export async function checkNoHardcodedSecret(
@@ -580,15 +666,10 @@ export async function checkNoHardcodedSecret(
 
     for (const file of trackedFiles) {
       const content = await readFile(path.join(rootDir, file), "utf8");
-      const lines = content.split("\n");
 
-      lines.forEach((line, index) => {
-        const hit = scanLineForHardcodedSecret(line);
-
-        if (hit) {
-          findings.push(`${file}:${index + 1} (variable "${hit}")`);
-        }
-      });
+      for (const hit of scanSourceForHardcodedSecrets(content, file)) {
+        findings.push(`${file}:${hit.line} (variable "${hit.name}")`);
+      }
     }
 
     if (findings.length > 0) {
