@@ -821,8 +821,17 @@ const runStep =
     call(handler, "POST", `runs/${id}/${name}`, token, { id, key, body });
 const approveRun = runStep("approve", approveRunRoute);
 const finalizeRun = runStep("finalize", finalizeRunRoute);
-const calculateRun = (token: string | null, id: string, key?: string | null) =>
-  call(calculateRunRoute, "POST", `runs/${id}/calculate`, token, { id, key });
+const calculateRun = (
+  token: string | null,
+  id: string,
+  key?: string | null,
+  body?: unknown
+) =>
+  call(calculateRunRoute, "POST", `runs/${id}/calculate`, token, {
+    id,
+    key,
+    body
+  });
 const payRun = runStep("pay", payRunRoute);
 const cancelRun = (
   token: string | null,
@@ -3553,6 +3562,134 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           SELECT element_kind FROM awcms_hr_payroll_run_lines
           WHERE run_id = ${reversalId}`
       ).toEqual([{ element_kind: "earning" }]);
+    });
+
+    test("a calculation takes no field from the caller", async () => {
+      if (!handlerReady) return;
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+      const reversalId = await seedDraftReversal();
+
+      expect(
+        refusalOf(
+          await calculateRun(calculator.token, reversalId, undefined, {
+            amount: "1"
+          })
+        )
+      ).toEqual([400, "VALIDATION_ERROR"]);
+      expect(await stateOf(reversalId)).toBe("draft");
+    });
+
+    test("a reversal of several employees negates every kind of line and claims what each received", async () => {
+      if (!handlerReady) return;
+      const asker = await seedPerson(["hr_payroll.runs.reverse"]);
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+      const [first, second, unpaid] = [
+        await seedEmployment(),
+        await seedEmployment(),
+        await seedEmployment()
+      ];
+      const typeId = await seedDraftType();
+      const publisher = (await seedPerson([])).userId;
+      const preparer = (await seedPerson([])).userId;
+      const periodId = await seedPeriod();
+
+      await asPayrollActor(publisher, async (tx) => {
+        await tx`
+          UPDATE awcms_hr_payroll_deduction_types SET status = 'published'
+          WHERE id = ${typeId}`;
+      });
+
+      const runId = await asPayrollActor(preparer, async (tx) => {
+        const runs = (await tx`
+          INSERT INTO awcms_hr_payroll_runs
+            (tenant_id, period_id, kind, currency_code)
+          VALUES (${tenantId}, ${periodId}, 'regular', 'XTS')
+          RETURNING id`) as { id: string }[];
+        const id = runs[0]!.id;
+
+        for (const [employmentId, kind, amount] of [
+          [first, "earning", "1000"],
+          [first, "withholding", "100"],
+          [first, "deduction", "200"],
+          [second, "earning", "500"],
+          [second, "employer_contribution", "50"],
+          [unpaid, "earning", "300"],
+          [unpaid, "withholding", "300"]
+        ] as const) {
+          const isDeduction = kind === "deduction";
+
+          await tx`
+            INSERT INTO awcms_hr_payroll_run_lines
+              (tenant_id, run_id, employment_id, element_kind, element_code,
+               amount, basis, deduction_type_id, evidence_ref)
+            VALUES (${tenantId}, ${id}, ${employmentId}, ${kind}, ${kind},
+                    ${amount}::numeric, 'fixed',
+                    ${isDeduction ? typeId : null},
+                    ${isDeduction ? "doc:invented-1" : null})`;
+        }
+
+        await tx`
+          UPDATE awcms_hr_payroll_runs SET status = 'calculated'
+          WHERE id = ${id}`;
+
+        return id;
+      });
+
+      await advanceRun(runId, "paid");
+
+      const reversalId = idOf(
+        await askReversal(asker.token, runId, await seedPeriod())
+      );
+
+      expect((await calculateRun(calculator.token, reversalId)).status).toBe(
+        200
+      );
+
+      // Every line of the original comes back negated, once.
+      const negated = (await admin()`
+        SELECT count(*)::int AS lines,
+               bool_and(n.amount = -o.amount AND n.element_kind = o.element_kind
+                        AND n.employment_id = o.employment_id) AS exact
+        FROM awcms_hr_payroll_run_lines o
+        JOIN awcms_hr_payroll_run_lines n
+          ON n.reverses_line_id = o.id AND n.run_id = ${reversalId}
+        WHERE o.run_id = ${runId}`) as Record<string, unknown>[];
+
+      expect(negated[0]).toEqual({ lines: 7, exact: true });
+
+      const claims = (await admin()`
+        SELECT employment_id, amount::text AS amount
+        FROM awcms_hr_payroll_run_lines
+        WHERE run_id = ${reversalId} AND reverses_line_id IS NULL`) as {
+        employment_id: string;
+        amount: string;
+      }[];
+
+      // Nobody is asked for money they never received.
+      expect(
+        Object.fromEntries(
+          claims.map((claim) => [claim.employment_id, claim.amount])
+        )
+      ).toEqual({ [first]: "-700.0000", [second]: "-500.0000" });
+    });
+
+    test("of two calculations at once one writes the lines and the other is refused", async () => {
+      if (!handlerReady) return;
+      const one = await seedPerson(["hr_payroll.runs.calculate"]);
+      const other = await seedPerson(["hr_payroll.runs.calculate"]);
+      const reversalId = await seedDraftReversal();
+
+      const answers = await Promise.all([
+        calculateRun(one.token, reversalId),
+        calculateRun(other.token, reversalId)
+      ]);
+
+      expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+      expect(
+        await admin()`
+          SELECT count(*)::int AS lines FROM awcms_hr_payroll_run_lines
+          WHERE run_id = ${reversalId}`
+      ).toEqual([{ lines: 1 }]);
     });
 
     test("an open reversal blocks the payment until it is cancelled", async () => {

@@ -15,6 +15,9 @@ VALUES
 ON CONFLICT (module_key, activity_code, action) DO NOTHING;
 
 -- sql/1153 took every write from `awcms_app` until a route needs it. A calculation writes
--- lines. `awcms_hr_payroll_run_lines_guard` holds what a line may be. No UPDATE: no route
+-- lines. The right is for the whole table, so it is wider than the route: the application
+-- role may now also insert lines into a draft or calculated regular or off-cycle run, which
+-- no route does. `awcms_hr_payroll_run_lines_guard` holds what a line may be, and SQL as
+-- `awcms_app` still chooses the actor it names. No UPDATE: no route
 -- removes a line yet. No DELETE and no TRUNCATE, and the worker gets nothing.
 GRANT INSERT ON awcms_hr_payroll_run_lines TO awcms_app;
