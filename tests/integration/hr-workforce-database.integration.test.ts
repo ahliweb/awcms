@@ -837,6 +837,11 @@ suite("hr_workforce database invariants (Issue #945, ADR-0132)", () => {
         .filter(
           (c) => c !== "awcms_hr_payroll_rule_run_decisions.correction_reason"
         )
+        // Issue #959 (ADR-0137 section 1): the name on a bank account. A payment
+        // needs it, and it can differ from the name of the employee. Readable by
+        // decision, `confidential`, in this ONE column; it is in no audit row, log
+        // or stored replay body (hr-payroll-foundation-api).
+        .filter((c) => c !== "awcms_hr_payout_accounts.holder_name")
         // Issue #970 (ADR-0138): the centre of a tenant's WORK SITE. A geofence
         // describes a place of business, not a person, and it is the ONLY table
         // with a coordinate; the evidence table keeps just a reference to it, and

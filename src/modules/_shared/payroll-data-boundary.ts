@@ -170,6 +170,7 @@ export const PAYROLL_REQUIRED_TABLES: readonly string[] = [
   "awcms_hr_commission_transitions",
   "awcms_hr_payroll_settings",
   "awcms_hr_compensation",
+  "awcms_hr_payout_accounts",
   "awcms_hr_payroll_periods",
   "awcms_hr_payroll_deduction_types",
   "awcms_hr_payroll_runs",
@@ -666,6 +667,82 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_tenant_users",
         columns: ["tenant_id", "rejected_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payout_accounts: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "employment_id:uuid",
+      "payout_scheme:text",
+      "bank_code:text",
+      "holder_name:text",
+      "account_ciphertext:text",
+      "account_hash:text",
+      "hash_key_id:text",
+      "account_mask:text",
+      "status:text",
+      `proposed_at:${TS}`,
+      "proposed_by:uuid",
+      `approved_at:${TS}`,
+      "approved_by:uuid",
+      `retired_at:${TS}`,
+      "retired_by:uuid",
+      "retired_reason_code:text"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payout_accounts_guard",
+        function: "awcms_hr_payout_accounts_guard",
+        type: 31,
+        functionSha256:
+          "ca5bd9b44e4f75d04cb8bb8933c080e4bcd538df4f5d14ff5d6996343635a12a"
+      },
+      {
+        name: "awcms_hr_payout_accounts_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_employments",
+        columns: ["tenant_id", "employment_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "proposed_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "approved_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "retired_by"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"

@@ -72,8 +72,6 @@ describe("PENDING_PAYROLL_READS", () => {
     expect(result.deadEntries).toEqual([]);
     expect(result.valid).toBe(true);
     expect(Object.keys(PENDING_PAYROLL_READS).sort()).toEqual([
-      "hr_payroll.payout_accounts.read",
-      "hr_payroll.payout_accounts.reveal",
       "hr_payroll.payslips.read"
     ]);
 

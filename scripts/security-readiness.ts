@@ -272,7 +272,11 @@ import {
 } from "../src/lib/edge-cache/cdn-purge-config";
 import { validateEnv } from "./validate-env";
 import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
-import { PAYROLL_ADDENDUM_GATED_MODULE_KEYS } from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import {
+  PAYROLL_ADDENDUM_GATED_MODULE_KEYS,
+  readPayrollAddendumFromEnv
+} from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import { resolvePayoutAccountRings } from "../src/lib/security/payout-account-rings";
 
 export type CheckSeverity = "critical" | "warning" | "info";
 export type CheckStatus = "pass" | "fail";
@@ -13764,6 +13768,11 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   "awcms_profile_identifiers.value_hash_keyed",
   "awcms_procurement_supplier_identifiers.value_encrypted",
   "awcms_procurement_supplier_identifiers.value_hash_keyed",
+  // hr_payroll (sql/1391, ADR-0137, Issue #959): the envelope ciphertext of the
+  // bank or wallet account number of an employee, and its keyed hash (an offline
+  // guessing oracle for a short number). Only awcms_app holds a privilege there.
+  "awcms_hr_payout_accounts.account_ciphertext",
+  "awcms_hr_payout_accounts.account_hash",
   // Channel accounts control plane (sql/318, ADR-0148): per-account webhook
   // callback token hashes and in-flight OAuth state hashes. The envelope-
   // encrypted provider secret (`awcms_channel_secrets.ciphertext`) is a
@@ -16865,6 +16874,50 @@ export function checkIdentifierProtectionRingsConfigured(
   };
 }
 
+/**
+ * The key rings of payout accounts (Issue #959, ADR-0137). Not a third entry of the
+ * list above: `hr_payroll` is `experimental` and refused for everybody until its DPIA
+ * addendum is recorded (Issue #1449), so missing rings are a failure only from then
+ * on. Rings that are set and unusable are a failure at once. Names and the kind of
+ * problem only, never key material.
+ */
+export function checkPayoutAccountRingsConfigured(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name = "Payout account key rings are usable where payroll is on";
+  const severity: CheckSeverity = "critical";
+  const isSet = [env.HR_PAYOUT_ENCRYPTION_KEYS, env.HR_PAYOUT_HASH_KEYS].some(
+    (value) => (value ?? "").trim() !== ""
+  );
+
+  if (!isSet && !readPayrollAddendumFromEnv(env).ok) {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence:
+        "Payroll is switched off in this deployment and no payout account key is set; none is needed."
+    };
+  }
+
+  const resolved = resolvePayoutAccountRings(env);
+
+  return resolved.ok
+    ? {
+        name,
+        severity,
+        status: "pass",
+        evidence:
+          "HR_PAYOUT_ENCRYPTION_KEYS and HR_PAYOUT_HASH_KEYS parse and share no key with each other or with the identifier rings."
+      }
+    : {
+        name,
+        severity,
+        status: "fail",
+        evidence: `${resolved.reason} Adding, revealing and re-keying payout accounts is refused with 503.`
+      };
+}
+
 // ---------------------------------------------------------------------------
 // Ciphertext rows per key id, per ring (warning) — Issue #1098
 // ---------------------------------------------------------------------------
@@ -16875,6 +16928,8 @@ type KeyIdCountInput = {
   rekeyCommand: string;
   /** Replaces the "Run `bun run <rekeyCommand>`" advice when a dataset has no re-key job. */
   remedy?: string;
+  /** Said with a pass: what the count of rows cannot see. */
+  passNote?: string;
   ring: { ok: true; keys: { id: string }[] } | { ok: false };
   count: typeof countPushAuthSecretsByKeyId;
 };
@@ -16953,7 +17008,7 @@ async function checkCiphertextKeyIdDistribution(
       name,
       severity,
       status: "pass",
-      evidence: `Every ciphertext row is under the active key "${activeKeyId}" (rows per key id: ${summary}); no old key in ${input.ringEnv} is still needed.`
+      evidence: `Every ciphertext row is under the active key "${activeKeyId}" (rows per key id: ${summary}); no old key in ${input.ringEnv} is still needed.${input.passNote ? ` ${input.passNote}` : ""}`
     };
   } catch (error) {
     return {
@@ -16976,6 +17031,63 @@ export function checkPushAuthSecretKeyIds(
     rekeyCommand: "push:auth-secret:rekey",
     ring: ring.ok ? ring : { ok: false },
     count: countPushAuthSecretsByKeyId
+  });
+}
+
+/** Payout accounts of one tenant per key id of the ciphertext or of the hash. Ids and counts only. */
+function countPayoutAccountsByKeyId(
+  half: "ciphertext" | "hash"
+): KeyIdCountInput["count"] {
+  return (sql, tenantId) =>
+    withTenantOrThrow(
+      sql,
+      tenantId,
+      async (tx) => {
+        const rows = (await tx`
+          SELECT CASE WHEN ${half === "ciphertext"}
+                      THEN split_part(account_ciphertext, ':', 2)
+                      ELSE hash_key_id END AS key_id,
+                 count(*)::int AS rows
+          FROM awcms_hr_payout_accounts
+          WHERE tenant_id = ${tenantId}
+          GROUP BY 1
+        `) as { key_id: string; rows: number }[];
+
+        return Object.fromEntries(rows.map((row) => [row.key_id, row.rows]));
+      },
+      { workClass: "maintenance" }
+    );
+}
+
+/**
+ * Issue #959. The rotation is a route each tenant calls, so this count over all
+ * tenants is what tells an operator that no row needs the old key any more.
+ */
+export function checkPayoutAccountKeyIds(
+  half: "ciphertext" | "hash",
+  env: NodeJS.ProcessEnv = process.env
+): Promise<SecurityCheckResult> {
+  const resolved = resolvePayoutAccountRings(env);
+  const ring =
+    resolved.ok &&
+    resolved.rings[half === "ciphertext" ? "encryption" : "hash"];
+
+  return checkCiphertextKeyIdDistribution({
+    name:
+      half === "ciphertext"
+        ? "Payout account ciphertexts are under the active key"
+        : "Payout account hashes are under the active key",
+    ringEnv:
+      half === "ciphertext"
+        ? "HR_PAYOUT_ENCRYPTION_KEYS"
+        : "HR_PAYOUT_HASH_KEYS",
+    rekeyCommand: "",
+    remedy:
+      "Call POST /api/v1/hr-payroll/payout-accounts/rekey in each tenant until nothing remains. It is refused in a suspended tenant and where hr_payroll is disabled, so the old key stays until those are active again and moved. A retained backup made under the old key still needs it;",
+    passNote:
+      "Rows only: a retained backup made under an old key still needs that key.",
+    ring: ring || { ok: false },
+    count: countPayoutAccountsByKeyId(half)
   });
 }
 
@@ -20556,7 +20668,10 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkPushAuthSecretsEncryptedAtRest(),
     checkPushAuthSecretRingConfigured(),
     checkIdentifierProtectionRingsConfigured(),
+    checkPayoutAccountRingsConfigured(),
     await checkPushAuthSecretKeyIds(),
+    await checkPayoutAccountKeyIds("ciphertext"),
+    await checkPayoutAccountKeyIds("hash"),
     await checkTelegramChatKeyIds(),
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),

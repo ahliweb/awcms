@@ -41,6 +41,10 @@ export const PAYROLL_NOT_COUNTED_DELEGATED_TABLES: Readonly<
     issue: "#957",
     reason: "salaries: no worker path, not even a count"
   },
+  awcms_hr_payout_accounts: {
+    issue: "#959",
+    reason: "where each person is paid: no worker path, not even a count"
+  },
   awcms_hr_payroll_deduction_types: {
     issue: "#957",
     reason: "payroll family: the worker holds no privilege on it"
