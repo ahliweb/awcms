@@ -16685,7 +16685,7 @@ Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is 
 - **operationId**: `hrPayrollPeriodLock`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.periods.lock` (high-risk). Closes the period for good; there is no unlock. Only an open period that has ended in the time zone of the tenant, when every earlier period is locked or voided and every run in it is paid, reversed or cancelled, or is a finalized reversal. In strict mode refused for a person who prepared, approved, finalized or paid a run of the period. No enrolled factor is asked for. Requires an Idempotency-Key. Audited as critical. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.periods.lock` (high-risk). Closes the period for good; there is no unlock. Only an open period that has ended in the time zone of the tenant, when every earlier period is locked or voided and every run in it is paid, reversed or cancelled, or is a finalized reversal. In strict mode refused for a person who prepared, approved, finalized or paid a run of the period. A person with an enrolled factor needs a recent step-up (403 `STEP_UP_REQUIRED`); enrolment itself is not required. Requires an Idempotency-Key. Audited as critical. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16697,15 +16697,15 @@ Gated by `hr_payroll.periods.lock` (high-risk). Closes the period for good; ther
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The locked period.                                                                                             | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or PERIOD_LOCK_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, PERIOD_INVALID_STATE, PERIOD_NOT_ENDED, EARLIER_PERIOD_OPEN or PERIOD_HAS_OPEN_RUNS.     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                      | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The locked period.                                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, STEP_UP_REQUIRED or PERIOD_LOCK_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PERIOD_INVALID_STATE, PERIOD_NOT_ENDED, EARLIER_PERIOD_OPEN or PERIOD_HAS_OPEN_RUNS.                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                   | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/periods/{id}/void` — Void a mistyped payroll period
 

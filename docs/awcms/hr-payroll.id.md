@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:5a3f7f6d58e5aadcd1aa444c91219457d36e9c89cd94df9119cd63efe9f10312 -->
+<!-- i18n-source-hash: sha256:b29f40634085ce5d3422001a561c9272f2a4133afc109f4c8ac16d1e0631dbc2 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -683,7 +683,11 @@ meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
 - Sebuah langkah menunggu baris run-nya, jadi dari dua orang yang mengambil langkah yang sama
   satu berhasil dan yang lain mendapat `409`.
 - Menyetujui, memfinalkan, membayar, dan membalik membutuhkan faktor terdaftar dan step-up
-  yang baru. Langkah lain dan penguncian periode tidak (ADR-0141 §6 tidak menyebutnya).
+  yang baru (ADR-0141 §6). Penguncian periode tidak bisa dibatalkan, jadi orang yang punya
+  faktor terdaftar juga membutuhkan step-up yang baru untuknya (ADR-0141 §4); pendaftaran
+  tidak diwajibkan, dan baris audit lalu berbunyi `not_enrolled`. Membuat dan membatalkan
+  tidak meminta keduanya: tidak ada uang yang berpindah, dan run yang dibatalkan diganti
+  dengan draft baru.
 - Mutasi menjawab dengan tanda terima bertopeng: tanpa total, tanpa hitungan, tanpa orang.
   Daftar event menunjukkan siapa yang mengambil tiap langkah dan membutuhkan `runs.read`;
   setiap pembacaannya dicatat.
@@ -1039,7 +1043,8 @@ dari satu tenant kecuali dinyatakan lain.
 | SOD29 | revisi         | `approve` diulang (kunci sama) setelah hitung ulang; body yang menyebut `calculation_revision` atau total pada `calculate`      | ulangan mengembalikan hasil pertama; body yang menyebut revisi atau total pada `calculate` adalah `400` yang menyebut field                                               | idempotensi + validasi |
 
 Approve, finalize, pay, dan reverse mensyaratkan faktor terdaftar dan step-up yang baru
-(ADR-0141 §6), juga untuk pengulangan `Idempotency-Key` yang sama.
+(ADR-0141 §6), juga untuk pengulangan `Idempotency-Key` yang sama. Penguncian periode
+mensyaratkan step-up yang baru dari orang yang punya faktor terdaftar (ADR-0141 §4).
 
 ## 8. State machine
 

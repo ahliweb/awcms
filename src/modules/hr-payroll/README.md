@@ -102,7 +102,7 @@ refusal into the right status.
 - **Reads leave a trace.** A read of compensation is recorded in the same transaction. If
   that fails, nothing is returned.
 - **Approving, finalizing, paying and reversing a run need a recent step-up**, and an enrolled
-  factor.
+  factor. Locking a period needs a recent step-up from a person who has a factor.
 - **Changes return a receipt.** It names no amount and no employee, also on a replayed
   `Idempotency-Key`. Audit rows carry no amount either.
 - **The worker has no access.** The retention job reports these tables as not counted.

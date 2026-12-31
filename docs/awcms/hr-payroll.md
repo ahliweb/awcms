@@ -648,8 +648,11 @@ period, list the events of a run.
   the route does.
 - A step waits for the row of the run, so of two people who take the same step one succeeds
   and the other gets `409`.
-- Approve, finalize, pay and reverse need an enrolled factor and a recent step-up. The other
-  steps and the lock of a period do not (ADR-0141 §6 does not list them).
+- Approve, finalize, pay and reverse need an enrolled factor and a recent step-up
+  (ADR-0141 §6). The lock of a period cannot be undone, so a person who has an enrolled
+  factor needs a recent step-up for it too (ADR-0141 §4); enrolment is not required, and the
+  audit row then says `not_enrolled`. Create and cancel ask for neither: they move no money,
+  and a cancelled run is replaced by a new draft.
 - A mutation answers with a masked receipt: no total, no count, no person. The events show
   who took each step and need `runs.read`; each read is recorded.
 - A payment is a recorded fact. The route calls no bank.
@@ -996,7 +999,8 @@ unless stated.
 | SOD29 | revision  | a replayed `approve` (same key) after a recalculation; a body that names `calculation_revision` or a total on `calculate` | the replay returns the first result; the body naming a revision or total on `calculate` is `400` naming the field                                                       | idempotency + validation |
 
 Approve, finalize, pay and reverse require an enrolled factor and a recent step-up
-(ADR-0141 §6), also for a replay of the same `Idempotency-Key`.
+(ADR-0141 §6), also for a replay of the same `Idempotency-Key`. A period lock requires a
+recent step-up from a person who has an enrolled factor (ADR-0141 §4).
 
 ## 8. State machines
 

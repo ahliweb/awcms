@@ -8,6 +8,8 @@ import {
 } from "../../../../../../modules/hr-payroll/application/hr-payroll-route-support";
 import { refuseScopeConfinedCaller } from "../../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
+import { getMfaStatus } from "../../../../../../modules/identity-access/application/mfa";
+import { requireStepUp } from "../../../../../../modules/identity-access/application/mfa-session-assurance";
 
 /**
  * `POST /api/v1/hr-payroll/periods/{id}/lock` — close a period for good; there is no
@@ -15,8 +17,9 @@ import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/h
  * and every run in it is paid, reversed or cancelled, or is a finalized reversal (409
  * otherwise). In strict mode refused with 403 for a person who prepared, approved,
  * finalized or paid a run of the period. High-risk: `Idempotency-Key` required, audited at
- * `critical`. The permission does not ask for an enrolled factor (ADR-0141 section 6 does
- * not list it).
+ * `critical`. Because the lock cannot be undone, a person with an enrolled factor needs a
+ * recent step-up (ADR-0141 section 4). The permission does not require enrolment (section 6
+ * does not list it), so the audit row says `not_enrolled` otherwise.
  */
 export const POST = defineTenantRoute<DecisionPrepared>({
   workClass: "interactive",
@@ -31,6 +34,14 @@ export const POST = defineTenantRoute<DecisionPrepared>({
     );
 
     if (refused) return refused;
+
+    const mfa = await getMfaStatus(tx, tenantId, auth.context.identityId);
+
+    if (mfa.enabled) {
+      const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
+
+      if (!stepUp.ok) return stepUp.denied;
+    }
 
     return runIdempotent(
       tx,
@@ -47,7 +58,8 @@ export const POST = defineTenantRoute<DecisionPrepared>({
             actorTenantUserId: auth.context.tenantUserId,
             correlationId: locals.correlationId
           },
-          prepared.id
+          prepared.id,
+          mfa.enabled ? "satisfied" : "not_enrolled"
         );
 
         switch (result.outcome) {

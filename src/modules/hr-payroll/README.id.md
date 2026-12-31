@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:da064ded4a024966de5a9c96d31889c08473740bb15b52aebd2f8459d6f1256b -->
+<!-- i18n-source-hash: sha256:8c99ca27af55025e6e582c107fff436490bcbdaeb1ab6e205f6c36dc2932f972 -->
 
 # `hr_payroll`
 
@@ -110,7 +110,7 @@ mengubah penolakan menjadi status yang tepat.
 - **Pembacaan meninggalkan jejak.** Pembacaan kompensasi dicatat di transaksi yang sama.
   Bila pencatatan gagal, tidak ada yang dikembalikan.
 - **Menyetujui, memfinalkan, membayar, dan membalik run butuh step-up baru**, dan faktor yang
-  terdaftar.
+  terdaftar. Mengunci periode butuh step-up baru dari orang yang punya faktor.
 - **Perubahan mengembalikan tanda terima.** Isinya tanpa jumlah dan tanpa pegawai, juga
   pada `Idempotency-Key` yang diputar ulang. Baris audit pun tidak memuat jumlah.
 - **Worker tidak punya akses.** Job retensi melaporkan tabel ini sebagai tidak dihitung.

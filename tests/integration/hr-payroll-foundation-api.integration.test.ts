@@ -126,19 +126,19 @@ const CANARY = "918273645.5173";
 const CANARY_DIGITS = "918273645";
 const FUTURE = "2099-01-01";
 
-const CATALOGUE = (hrPayrollModule.permissions ?? []).map(
+const CATALOG = (hrPayrollModule.permissions ?? []).map(
   (permission) => `hr_payroll.${permission.activityCode}.${permission.action}`
 );
 
 /**
  * `first`, and every other permission that no separation-of-duties rule forbids beside
  * them. A person who holds both sides of a rule is refused before the handler, so nobody
- * in these tests can hold the whole catalogue.
+ * in these tests can hold the whole catalog.
  */
 function holdable(...first: string[]): string[] {
   const held = new Set(first);
 
-  for (const key of CATALOGUE) {
+  for (const key of CATALOG) {
     const clash = (hrPayrollModule.sodRules ?? []).some(
       ({ conflictingPermissionKeys: pair }) =>
         pair.includes(key) &&
@@ -305,7 +305,7 @@ async function seedPerson(
   return { token, userId, profileId };
 }
 
-/** Three people who between them hold the whole catalogue. */
+/** Three people who between them hold the whole catalog. */
 async function seedCrew(
   options: Parameters<typeof seedPerson>[1] = {}
 ): Promise<{ people: Person[]; holderOf: (permission: string) => Person }> {
@@ -2812,6 +2812,29 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(await rowCounts()).toMatchObject({ run_steps: 0 });
     });
 
+    test("a lock needs a recent step-up from a person with a factor, and records it when there is none", async () => {
+      if (!handlerReady) return;
+      const stale = await seedPerson(["hr_payroll.periods.lock"], {
+        steppedUp: false
+      });
+      const plain = await seedPerson(["hr_payroll.periods.lock"], {
+        enrolled: false,
+        steppedUp: false
+      });
+      const periodId = await seedEndedPeriod();
+
+      expect(refusalOf(await closePeriod(stale.token, periodId))).toEqual([
+        403,
+        "STEP_UP_REQUIRED"
+      ]);
+      expect((await closePeriod(plain.token, periodId)).status).toBe(200);
+      expect(
+        (await audits("hr_payroll.period.locked")).map(
+          (event) => event.attributes.stepUp
+        )
+      ).toEqual(["not_enrolled"]);
+    });
+
     test("a line written after the calculation blocks the approval", async () => {
       if (!handlerReady) return;
       const approver = await seedPerson(["hr_payroll.runs.approve"]);
@@ -3099,8 +3122,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       const recorded = await audits("hr_payroll.period.locked");
 
       expect(recorded.map((event) => event.attributes)).toEqual([
-        { periodKey: "2025-02" },
-        { periodKey: "2025-03" }
+        { periodKey: "2025-02", stepUp: "satisfied" },
+        { periodKey: "2025-03", stepUp: "satisfied" }
       ]);
       expect(recorded[0]!.severity).toBe("critical");
     });

@@ -216,7 +216,8 @@ export async function lockPeriod(
   tx: Bun.SQL,
   tenantId: string,
   actor: PayrollActor,
-  id: string
+  id: string,
+  stepUp: "satisfied" | "not_enrolled"
 ): Promise<LockPeriodResult> {
   await setPayrollActor(tx, actor.actorTenantUserId);
   await lockPayrollTenant(tx, tenantId, "exclusive");
@@ -284,7 +285,7 @@ export async function lockPeriod(
     resourceId: period.id,
     severity: "critical",
     message: "Payroll period locked.",
-    attributes: { periodKey: period.periodKey },
+    attributes: { periodKey: period.periodKey, stepUp },
     correlationId: actor.correlationId
   });
 
