@@ -1,8 +1,4 @@
-import type { APIRoute } from "astro";
-
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -27,10 +23,6 @@ import {
   COMMENTS_SETTINGS_ACTIVITY_CODE
 } from "../../../../../modules/comments/domain/comments-permissions";
 import { validateCommentSettings } from "../../../../../modules/comments/domain/comment-settings";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 
 /**
@@ -50,54 +42,28 @@ const UPDATE_GUARD = {
 };
 const IDEMPOTENCY_SCOPE = "comments_settings_update";
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) =>
+    ok(await fetchCommentSettings(tx, tenantId))
+});
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
+export const PUT = defineTenantRoute<{ body: unknown }>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: UPDATE_GUARD,
+  // Read before the transaction opens, so a slow client holds no connection.
+  // It is validated in the handler, against the current settings.
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
-    return ok(await fetchCommentSettings(tx, tenantId));
-  });
-};
-
-export const PUT: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { body: bodyRead.value };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, request, locals }) => {
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -110,7 +76,7 @@ export const PUT: APIRoute = async ({ request, cookies, locals }) => {
     }
 
     const current = await fetchCommentSettings(tx, tenantId);
-    const validation = validateCommentSettings(bodyRead.value, current);
+    const validation = validateCommentSettings(prepared.body, current);
     if (!validation.ok) {
       return fail(
         400,
@@ -184,5 +150,5 @@ export const PUT: APIRoute = async ({ request, cookies, locals }) => {
       successBody
     );
     return successResponse;
-  });
-};
+  }
+});

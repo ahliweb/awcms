@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -35,82 +27,63 @@ const CREATE_GUARD = {
 };
 const PARTY_TYPES: readonly PartyType[] = ["person", "organization"];
 
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const typeParam = url.searchParams.get("type");
-  if (typeParam !== null && !PARTY_TYPES.includes(typeParam as PartyType)) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "type must be one of: person, organization."
-    );
-  }
-
-  const limitParam = url.searchParams.get("limit");
-  const limit = limitParam ? Number(limitParam) : undefined;
-  if (
-    limitParam !== null &&
-    (!Number.isFinite(limit) || (limit as number) < 1)
-  ) {
-    return fail(400, "VALIDATION_ERROR", "limit must be a positive number.");
-  }
-
-  const options: ListPartiesOptions = {
-    profileType: (typeParam as PartyType) ?? undefined,
-    status: url.searchParams.get("status") ?? undefined,
-    query: url.searchParams.get("q") ?? undefined,
-    limit
-  };
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
-
-    const result = await listParties(tx, tenantId, options);
-    return ok({ items: result.items.map(toPartyMaskedAdminDTO) });
-  });
+type ListPrepared = { options: ListPartiesOptions };
+type CreatePrepared = {
+  validation: ReturnType<typeof validateCreatePartyInput>;
 };
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute<ListPrepared>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: ({ url }) => {
+    const typeParam = url.searchParams.get("type");
+    if (typeParam !== null && !PARTY_TYPES.includes(typeParam as PartyType)) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "type must be one of: person, organization."
+      );
+    }
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    const limitParam = url.searchParams.get("limit");
+    const limit = limitParam ? Number(limitParam) : undefined;
+    if (
+      limitParam !== null &&
+      (!Number.isFinite(limit) || (limit as number) < 1)
+    ) {
+      return fail(400, "VALIDATION_ERROR", "limit must be a positive number.");
+    }
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    const options: ListPartiesOptions = {
+      profileType: (typeParam as PartyType) ?? undefined,
+      status: url.searchParams.get("status") ?? undefined,
+      query: url.searchParams.get("q") ?? undefined,
+      limit
+    };
 
-  const validation = validateCreatePartyInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
+    return { options };
+  },
+  handler: async ({ tx, tenantId, prepared }) => {
+    const result = await listParties(tx, tenantId, prepared.options);
+    return ok({ items: result.items.map(toPartyMaskedAdminDTO) });
+  }
+});
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CREATE_GUARD,
+  // Read and validated before the transaction opens, so a slow client holds no
+  // connection. The factory holds a refusal until after the permission answer.
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+
+    return { validation: validateCreatePartyInput(bodyRead.value) };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -130,5 +103,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       correlationId
     );
     return ok(toPartyMaskedAdminDTO(record));
-  });
-};
+  }
+});
