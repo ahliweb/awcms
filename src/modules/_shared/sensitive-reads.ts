@@ -370,9 +370,11 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
     "src/modules/hr-payroll/application/hr-payroll-payout-rekey.ts":
       "moves stored payout accounts to another key (Issue #959). A number is in memory between decrypting and encrypting it; the function returns and audits counts only",
     "src/modules/hr-payroll/application/hr-payroll-period-store.ts":
-      "reads and writes the payroll calendar: dates and a status, no person and no amount (hr_payroll.periods.read is in NOT_SENSITIVE_READS). It asks the run table one yes-or-no question: does any run refer to this period",
+      "reads and writes the payroll calendar: dates and a status, no person and no amount (hr_payroll.periods.read is in NOT_SENSITIVE_READS). It asks the run table yes-or-no questions only: does any run refer to this period, is one of them unfinished, and did the person who locks it take a step in one",
     "src/modules/hr-payroll/application/hr-payroll-run-store.ts":
-      "the data-access layer of runs and lines (Issue #957), read only. Its three functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS: only the three GET routes import them, and each records the read under its own permission",
+      "the data-access layer of runs, lines and events (Issue #957, Issue #960), read only. Its four functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS: only the four GET routes import them, and each records the read under its own permission",
+    "src/modules/hr-payroll/application/hr-payroll-run-lifecycle-store.ts":
+      "the steps of a run (Issue #960). It selects the state of a run and never a figure or a person: figures are compared inside the database and only the answer comes back. Its functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the mutation routes return the masked receipt, and a new caller is refused",
     "src/modules/hr-payroll/application/hr-payroll-deduction-type-store.ts":
       "reads and writes deduction types: a code, a legal ground and a state, no person and no amount (hr_payroll.deduction_types.read is in NOT_SENSITIVE_READS)",
     "src/modules/hr-payroll/application/hr-payroll-sod-policy-store.ts":
@@ -710,6 +712,61 @@ export const PAYROLL_READ_FUNCTION_IMPORTS: readonly PayrollReadFunctionImport[]
         "src/pages/api/v1/hr-payroll/runs/index.ts",
         "src/pages/api/v1/hr-payroll/runs/[id].ts"
       ]
+    },
+    {
+      source: "src/modules/hr-payroll/application/hr-payroll-run-store.ts",
+      functions: ["listRunEvents"],
+      permission: "hr_payroll.runs.read",
+      allowedImporters: ["src/pages/api/v1/hr-payroll/runs/[id]/events.ts"]
+    },
+    {
+      // Issue #960. They return the state of a run without a figure or a person; the
+      // receipt is the second wall, for a column that is added later.
+      source:
+        "src/modules/hr-payroll/application/hr-payroll-run-lifecycle-store.ts",
+      functions: ["createRun", "cancelRun", "takeRunStep", "requestReversal"],
+      permission: "hr_payroll.runs.read",
+      allowedImporters: [
+        "src/pages/api/v1/hr-payroll/runs/index.ts",
+        "src/pages/api/v1/hr-payroll/runs/[id]/approve.ts",
+        "src/pages/api/v1/hr-payroll/runs/[id]/cancel.ts",
+        "src/pages/api/v1/hr-payroll/runs/[id]/finalize.ts",
+        "src/pages/api/v1/hr-payroll/runs/[id]/pay.ts",
+        "src/pages/api/v1/hr-payroll/runs/[id]/reversal.ts"
+      ],
+      writePathFunctions: [
+        "createRun",
+        "cancelRun",
+        "takeRunStep",
+        "requestReversal"
+      ],
+      maskedResultImporters: {
+        "src/pages/api/v1/hr-payroll/runs/[id]/approve.ts": {
+          mustCall: ["toRunReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the masked receipt, without a total, a count or a person"
+        },
+        "src/pages/api/v1/hr-payroll/runs/[id]/cancel.ts": {
+          mustCall: ["toRunReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the masked receipt, without a total, a count or a person"
+        },
+        "src/pages/api/v1/hr-payroll/runs/[id]/finalize.ts": {
+          mustCall: ["toRunReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the masked receipt, without a total, a count or a person"
+        },
+        "src/pages/api/v1/hr-payroll/runs/[id]/pay.ts": {
+          mustCall: ["toRunReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the masked receipt, without a total, a count or a person"
+        },
+        "src/pages/api/v1/hr-payroll/runs/[id]/reversal.ts": {
+          mustCall: ["toRunReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the masked receipt, without a total, a count or a person"
+        }
+      }
     },
     {
       source: "src/modules/hr-payroll/application/hr-payroll-run-store.ts",

@@ -98,6 +98,30 @@ export function text(
   return "";
 }
 
+function uuidText(
+  body: Body,
+  field: string,
+  errors: ValidationError[]
+): string {
+  return text(
+    body,
+    field,
+    (value) => UUID_PATTERN.test(value),
+    "must be a UUID.",
+    errors
+  ).toLowerCase();
+}
+
+function currencyText(body: Body, errors: ValidationError[]): string {
+  return text(
+    body,
+    "currencyCode",
+    (value) => CURRENCY_PATTERN.test(value),
+    "must be a three-letter upper-case currency code.",
+    errors
+  );
+}
+
 export function dateText(
   body: Body,
   field: string,
@@ -149,13 +173,7 @@ export function validateCompensationProposal(
   );
 
   return finish(errors, {
-    employmentId: text(
-      body,
-      "employmentId",
-      (value) => UUID_PATTERN.test(value),
-      "must be a UUID.",
-      errors
-    ).toLowerCase(),
+    employmentId: uuidText(body, "employmentId", errors),
     effectiveFrom: dateText(body, "effectiveFrom", errors),
     payBasis: text(
       body,
@@ -171,13 +189,7 @@ export function validateCompensationProposal(
       'must be a decimal string, not negative, below 10^12, with at most 4 decimals (for example "1250000.50"). A JSON number is not accepted.',
       errors
     ),
-    currencyCode: text(
-      body,
-      "currencyCode",
-      (value) => CURRENCY_PATTERN.test(value),
-      "must be a three-letter upper-case currency code.",
-      errors
-    ),
+    currencyCode: currencyText(body, errors),
     reasonCode:
       body.reasonCode === undefined || body.reasonCode === null
         ? null
@@ -260,6 +272,73 @@ export function validatePeriodVoid(
   const body = asBody(raw, ["reasonCode"], errors);
 
   return finish(errors, { reasonCode: reasonCode(body, errors) });
+}
+
+/** A reversal is a run too, but it is asked for on the run it undoes. */
+export const NEW_RUN_KINDS = ["regular", "off_cycle"] as const;
+export type NewRunKind = (typeof NEW_RUN_KINDS)[number];
+
+export type RunInput = {
+  periodId: string;
+  kind: NewRunKind;
+  currencyCode: string;
+};
+
+export function validateRun(raw: unknown): Validated<RunInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["periodId", "kind", "currencyCode"], errors);
+
+  return finish(errors, {
+    periodId: uuidText(body, "periodId", errors),
+    kind: text(
+      body,
+      "kind",
+      (value) => (NEW_RUN_KINDS as readonly string[]).includes(value),
+      `must be one of ${NEW_RUN_KINDS.join(", ")}.`,
+      errors
+    ) as NewRunKind,
+    currencyCode: currencyText(body, errors)
+  });
+}
+
+/** The calculation the caller read. A run that was never calculated has none. */
+export function validateRunStep(
+  raw: unknown
+): Validated<{ calculationRevision: number }> {
+  const errors: ValidationError[] = [];
+  const revision = asBody(
+    raw,
+    ["calculationRevision"],
+    errors
+  ).calculationRevision;
+  const valid = Number.isSafeInteger(revision) && (revision as number) >= 1;
+
+  if (!valid) {
+    errors.push({
+      field: "calculationRevision",
+      message:
+        "calculationRevision must be the whole number, 1 or more, of the calculation you read."
+    });
+  }
+
+  return finish(errors, {
+    calculationRevision: valid ? (revision as number) : 0
+  });
+}
+
+export const validateRunCancel = validatePeriodVoid;
+
+export type ReversalInput = { periodId: string; reasonCode: string };
+
+/** The currency and the lines come from the original, never from the caller. */
+export function validateReversal(raw: unknown): Validated<ReversalInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["periodId", "reasonCode"], errors);
+
+  return finish(errors, {
+    periodId: uuidText(body, "periodId", errors),
+    reasonCode: reasonCode(body, errors)
+  });
 }
 
 export type SodPolicyInput = { mode: PayrollSodMode; reasonCode: string };

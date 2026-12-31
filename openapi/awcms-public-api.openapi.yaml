@@ -24311,6 +24311,80 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/periods/{id}/lock:
+    post:
+      operationId: hrPayrollPeriodLock
+      tags:
+        - HR Payroll
+      summary: Lock a payroll period
+      description: "Gated by `hr_payroll.periods.lock` (high-risk). Closes the period for good; there is no unlock. Only an open period that has ended in the time zone of the tenant, when every earlier period is locked or voided and every run in it is paid, reversed or cancelled, or is a finalized reversal. In strict mode refused for a person who prepared, approved, finalized or paid a run of the period. A person with an enrolled factor needs a recent step-up (403 `STEP_UP_REQUIRED`); enrolment itself is not required. Requires an Idempotency-Key. Audited as critical. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The locked period.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodKey: 2027-02
+                  startsOn: 2027-02-01
+                  endsOn: 2027-02-28
+                  payDate: 2027-02-26
+                  status: locked
+                  createdAt: 2027-01-10T02:00:00.000Z
+                  lockedAt: 2027-03-02T02:00:00.000Z
+                  voidedAt: null
+                  voidReasonCode: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPeriod"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, STEP_UP_REQUIRED or PERIOD_LOCK_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PERIOD_INVALID_STATE, PERIOD_NOT_ENDED, EARLIER_PERIOD_OPEN or PERIOD_HAS_OPEN_RUNS.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-payroll/periods/{id}/void:
     post:
       operationId: hrPayrollPeriodVoid
@@ -24494,6 +24568,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: hrPayrollRunCreate
+      tags:
+        - HR Payroll
+      summary: Create a draft payroll run
+      description: "Gated by `hr_payroll.runs.create`. An empty draft in an open period, of kind `regular` or `off_cycle`; nothing calculates it yet. `warnings` holds `OTHER_RUN_IN_PERIOD` when another run of the period could pay the same people and one of the two is `off_cycle`: the database refuses that between regular runs only. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollRunInput"
+      responses:
+        "201":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  warnings:
+                    - OTHER_RUN_IN_PERIOD
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  runNo: 1
+                  kind: off_cycle
+                  currencyCode: IDR
+                  status: draft
+                  sodMode: null
+                  calculationRevision: 0
+                  reversesRunId: null
+                  createdAt: 2027-02-20T02:00:00.000Z
+                  approvedAt: null
+                  finalizedAt: null
+                  paidAt: null
+                  cancelledAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRunReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: PERIOD_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PERIOD_NOT_OPEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-payroll/runs/{id}:
     get:
       operationId: hrPayrollRunGet
@@ -24584,6 +24738,347 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/runs/{id}/approve:
+    post:
+      operationId: hrPayrollRunApprove
+      tags:
+        - HR Payroll
+      summary: Approve a calculated payroll run
+      description: "Gated by `hr_payroll.runs.approve` (high-risk). Approves the calculation named by `calculationRevision`. In both segregation modes refused for whoever calculated the run or wrote or removed one of its lines, for a person it pays, and on a reversal for whoever asked for it or paid the original, also under another login of the same person. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited with the digest of what was approved, without an amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollRunStepInput"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  warnings: []
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  runNo: 1
+                  kind: regular
+                  currencyCode: IDR
+                  status: approved
+                  sodMode: strict
+                  calculationRevision: 2
+                  reversesRunId: null
+                  createdAt: 2027-02-20T02:00:00.000Z
+                  approvedAt: 2027-02-22T03:00:00.000Z
+                  finalizedAt: null
+                  paidAt: null
+                  cancelledAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRunReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN, RUN_PREPARER_FORBIDDEN, REVERSAL_REQUESTER_FORBIDDEN or ORIGINAL_PAYER_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION, DEDUCTION_TYPE_WITHDRAWN or RUN_DEDUCTIONS_NOT_ALLOWED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/runs/{id}/cancel:
+    post:
+      operationId: hrPayrollRunCancel
+      tags:
+        - HR Payroll
+      summary: Cancel a payroll run
+      description: "Gated by `hr_payroll.runs.cancel` (high-risk). A draft, calculated or approved run, for good; a finalized one is reversed instead. A person the run pays may cancel it, unless it is a reversal: canceling a reversal is refused for a person the original run pays (403 `OWN_PAY_FORBIDDEN`) and for the person who paid it (403 `ORIGINAL_PAYER_FORBIDDEN`), who may still finalize it. Canceling a reversal is audited as critical. Requires an Idempotency-Key and a `reasonCode`. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollRunCancelInput"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  warnings: []
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  runNo: 1
+                  kind: regular
+                  currencyCode: IDR
+                  status: cancelled
+                  sodMode: null
+                  calculationRevision: 0
+                  reversesRunId: null
+                  createdAt: 2027-02-20T02:00:00.000Z
+                  approvedAt: null
+                  finalizedAt: null
+                  paidAt: null
+                  cancelledAt: 2027-02-22T03:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRunReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAY_FORBIDDEN or ORIGINAL_PAYER_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or RUN_INVALID_STATE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/runs/{id}/events:
+    get:
+      operationId: hrPayrollRunEventsList
+      tags:
+        - HR Payroll
+      summary: List the steps of a payroll run
+      description: "Gated by `hr_payroll.runs.read`. Who took which step, when, for which calculation and in which segregation mode, in the order they were taken, keyset paginated (`cursor`). No amount and no employee who is paid. Recorded as a sensitive read of the run. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  events:
+                    - id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                      seq: 1
+                      fromStatus: null
+                      toStatus: draft
+                      calculationRevision: 0
+                      sodMode: null
+                      reasonCode: null
+                      occurredAt: 2027-02-20T02:00:00.000Z
+                      actedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - events
+                      - nextCursor
+                    properties:
+                      events:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollRunEvent"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/runs/{id}/finalize:
+    post:
+      operationId: hrPayrollRunFinalize
+      tags:
+        - HR Payroll
+      summary: Finalize an approved payroll run or reversal
+      description: "Gated by `hr_payroll.runs.finalise` (high-risk). Names the `calculationRevision` that was read. Finalizing a reversal also turns the run it undoes into `reversed`; the person who asked for the reversal may do it. Refused for a person the run pays and, when the run is `strict`, for whoever prepared it. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited, and the reversed run has a `critical` row of its own. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollRunStepInput"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  warnings: []
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  runNo: 1
+                  kind: regular
+                  currencyCode: IDR
+                  status: finalized
+                  sodMode: strict
+                  calculationRevision: 2
+                  reversesRunId: null
+                  createdAt: 2027-02-20T02:00:00.000Z
+                  approvedAt: 2027-02-22T03:00:00.000Z
+                  finalizedAt: 2027-02-23T03:00:00.000Z
+                  paidAt: null
+                  cancelledAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRunReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN or RUN_PREPARER_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE or RUN_CHANGED_AFTER_CALCULATION.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-payroll/runs/{id}/lines:
     get:
       operationId: hrPayrollRunLinesList
@@ -24674,6 +25169,178 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/runs/{id}/pay:
+    post:
+      operationId: hrPayrollRunPay
+      tags:
+        - HR Payroll
+      summary: Record that a payroll run was paid
+      description: "Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and moves no money. Names the `calculationRevision` that was read. In both modes refused for whoever approved the run and for a person it pays; when the run is `strict` also for whoever prepared or finalized it. Also refused for whoever canceled a reversal of the run (403 `REVERSAL_CANCELER_FORBIDDEN`). Refused with 409 while a reversal of the run is open, and for a reversal, which is not paid. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollRunStepInput"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  warnings: []
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  runNo: 1
+                  kind: regular
+                  currencyCode: IDR
+                  status: paid
+                  sodMode: strict
+                  calculationRevision: 2
+                  reversesRunId: null
+                  createdAt: 2027-02-20T02:00:00.000Z
+                  approvedAt: 2027-02-22T03:00:00.000Z
+                  finalizedAt: 2027-02-23T03:00:00.000Z
+                  paidAt: 2027-02-26T03:00:00.000Z
+                  cancelledAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRunReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN, RUN_PREPARER_FORBIDDEN, RUN_APPROVER_FORBIDDEN, RUN_FINALIZER_FORBIDDEN or REVERSAL_CANCELER_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION or RUN_REVERSAL_OPEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/runs/{id}/reversal:
+    post:
+      operationId: hrPayrollRunReversalRequest
+      tags:
+        - HR Payroll
+      summary: Request the reversal of a payroll run
+      description: "Gated by `hr_payroll.runs.reverse` (high-risk). Creates an empty draft of kind `reversal` for a finalized or paid run, in the open period `periodId`: the period of the original or a later one. Without an open period the request is refused; create the next period first. Somebody else calculates it and somebody else approves it; the original is `reversed` when it is finalized. Nothing calculates it yet. Refused for whoever paid the original and for a person it pays. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key and a `reasonCode`, which is kept in the audit row only. Audited as critical. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollRunReversalInput"
+      responses:
+        "201":
+          description: The masked receipt of the reversal.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  warnings: []
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  runNo: 1
+                  kind: reversal
+                  currencyCode: IDR
+                  status: draft
+                  sodMode: null
+                  calculationRevision: 0
+                  reversesRunId: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                  createdAt: 2027-02-20T02:00:00.000Z
+                  approvedAt: null
+                  finalizedAt: null
+                  paidAt: null
+                  cancelledAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRunReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, SOD_CONFLICT, STEP_UP_REQUIRED, OWN_PAY_FORBIDDEN or ORIGINAL_PAYER_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND or PERIOD_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVERSAL_OPEN, PERIOD_NOT_OPEN or PERIOD_BEFORE_ORIGINAL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-payroll/sod-policy:
     get:
       operationId: hrPayrollSodPolicyGet
@@ -58198,6 +58865,92 @@ components:
             - string
             - "null"
           format: uuid
+    HrPayrollRunCancelInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+      properties:
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text.
+    HrPayrollRunEvent:
+      type: object
+      description: One step of a payroll run, without an amount.
+      additionalProperties: false
+      required:
+        - id
+        - seq
+        - fromStatus
+        - toStatus
+        - calculationRevision
+        - sodMode
+        - reasonCode
+        - occurredAt
+        - actedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          description: Counts up per run.
+        fromStatus:
+          type:
+            - string
+            - "null"
+          description: Null for the creation.
+        toStatus:
+          type: string
+          enum:
+            - draft
+            - calculated
+            - approved
+            - finalized
+            - paid
+            - cancelled
+            - reversed
+        calculationRevision:
+          type: integer
+        sodMode:
+          type:
+            - string
+            - "null"
+          enum:
+            - strict
+            - relaxed
+            - null
+        reasonCode:
+          type:
+            - string
+            - "null"
+          description: Of a cancelled run.
+        occurredAt:
+          type: string
+          format: date-time
+        actedBy:
+          type: string
+          format: uuid
+    HrPayrollRunInput:
+      type: object
+      additionalProperties: false
+      required:
+        - periodId
+        - kind
+        - currencyCode
+      properties:
+        periodId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - regular
+            - off_cycle
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
     HrPayrollRunLine:
       type: object
       description: One amount of one employee in a run. Returned only by the audited read of the lines.
@@ -58286,6 +59039,128 @@ components:
         createdBy:
           type: string
           format: uuid
+    HrPayrollRunReceipt:
+      type: object
+      description: "The MASKED answer of a run mutation: no total, no count and no person, because a mutation records no sensitive read. `warnings` is filled by the creation of a run only."
+      additionalProperties: false
+      required:
+        - masked
+        - warnings
+        - id
+        - periodId
+        - runNo
+        - kind
+        - currencyCode
+        - status
+        - sodMode
+        - calculationRevision
+        - reversesRunId
+        - createdAt
+        - approvedAt
+        - finalizedAt
+        - paidAt
+        - cancelledAt
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        warnings:
+          type: array
+          items:
+            type: string
+            enum:
+              - OTHER_RUN_IN_PERIOD
+        id:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        runNo:
+          type: integer
+        kind:
+          type: string
+          enum:
+            - regular
+            - off_cycle
+            - reversal
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        status:
+          type: string
+          enum:
+            - draft
+            - calculated
+            - approved
+            - finalized
+            - paid
+            - cancelled
+            - reversed
+        sodMode:
+          type:
+            - string
+            - "null"
+          enum:
+            - strict
+            - relaxed
+            - null
+        calculationRevision:
+          type: integer
+        reversesRunId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        finalizedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        paidAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        cancelledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    HrPayrollRunReversalInput:
+      type: object
+      additionalProperties: false
+      required:
+        - periodId
+        - reasonCode
+      properties:
+        periodId:
+          type: string
+          format: uuid
+          description: The open period that will hold the reversal.
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text.
+    HrPayrollRunStepInput:
+      type: object
+      additionalProperties: false
+      required:
+        - calculationRevision
+      properties:
+        calculationRevision:
+          type: integer
+          minimum: 1
+          description: The `calculationRevision` of the run as the caller read it.
     HrPayrollSodPolicy:
       type: object
       required:

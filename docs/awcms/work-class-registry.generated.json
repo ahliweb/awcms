@@ -1372,6 +1372,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-payroll/periods/[id]/lock.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-payroll/periods/[id]/void.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -1382,7 +1387,37 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/approve.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/cancel.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/events.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/finalize.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-payroll/runs/[id]/lines.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/pay.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/reversal.ts",
       "workClass": "interactive",
       "source": "factory"
     },

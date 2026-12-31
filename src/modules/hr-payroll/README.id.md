@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:992c8faf5d757e14e64875519aadc378d0578cd9dcf72c6c5e44f7b5b702518d -->
+<!-- i18n-source-hash: sha256:885e772edaaabc0ce0d2c1ccd86fa287c288b48e99a3097612601bfd760b67d9 -->
 
 # `hr_payroll`
 
@@ -46,6 +46,7 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `POST /payout-accounts/{id}/reveal`                              | `payout_accounts.reveal` (satu nomor polos)                 |
 | `GET`, `POST /periods`                                           | `periods.read`, `periods.create`                            |
 | `POST /periods/{id}/void`                                        | `periods.create`                                            |
+| `POST /periods/{id}/lock`                                        | `periods.lock`                                              |
 | `GET`, `PUT /sod-policy`                                         | `sod_policy.read`, `sod_policy.configure`                   |
 | `GET`, `POST /deduction-types`                                   | `deduction_types.read`, `deduction_types.create`            |
 | `POST /deduction-types/{id}/publish`, `/retire`                  | `deduction_types.publish`                                   |
@@ -55,6 +56,10 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET .../versions/{versionId}/affected-runs`, `POST .../publish` | `rules.publish`                                             |
 | `GET /runs`, `/runs/{id}`                                        | `runs.read` (total, tanpa orang)                            |
 | `GET /runs/{id}/lines`                                           | `run_lines.read` (gaji tiap pegawai)                        |
+| `GET /runs/{id}/events`                                          | `runs.read` (siapa mengambil langkah apa)                   |
+| `POST /runs`, `/runs/{id}/cancel`                                | `runs.create`, `runs.cancel`                                |
+| `POST /runs/{id}/approve`, `/finalize`, `/pay`                   | `runs.approve`, `runs.finalise`, `runs.pay`                 |
+| `POST /runs/{id}/reversal`                                       | `runs.reverse`                                              |
 
 **Aturan gaji (#958, tanpa perhitungan run).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
 menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, diterbitkan
@@ -71,7 +76,16 @@ ia tidak memulai pembalikan. **Jangan menyebut orang di alasan atau kutipan.**
 Platform tidak membawa tarif: pemberi kerja memeriksa dan
 menerbitkan setiap aturan dan tetap bertanggung jawab.
 
-**Belum ada:** route apa pun yang menulis run. Menghitung, menyetujui, dan
+**Langkah-langkah run (#960, irisan pertama, `sql/1400`).** Route-nya membuat draft,
+membatalkan, menyetujui, memfinalkan, mencatat pembayaran, meminta pembalikan, dan mengunci
+periode. `application/hr-payroll-run-lifecycle-store.ts` bertanya lebih dulu kepada fungsi
+yang dipakai trigger, supaya penolakan punya status dan kodenya sendiri; trigger yang
+memutuskan.
+
+**Belum ada:** route yang menghitung run atau menulis baris. Jadi hari ini run yang dibuat lewat
+route hanya dapat dibatalkan. Perhitungan, baris, netting klaim, dan pengganti run yang
+dibalik adalah irisan #960 berikutnya, slip gaji #961. Belum ada layar admin. Modul ini tidak
+memuat tarif pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
 
@@ -100,6 +114,9 @@ mengubah penolakan menjadi status yang tepat.
   menulis atau menghapus barisnya, dan tidak membayarnya, di kedua mode. `strict` juga memisahkan
   perhitungan, finalisasi, dan pembayaran. Tidak ada yang menjalankan run yang membayar
   dirinya, kecuali untuk membatalkannya.
+- **Membatalkan pembalikan tidak terbuka bagi orang yang uangnya diambil kembali, maupun bagi
+  pembayar run aslinya.** Yang membatalkan pembalikan tidak membayar run itu. Pembayar asli
+  boleh memfinalkan pembalikan atas pembayarannya sendiri.
 - **Persetujuan berlaku untuk satu perhitungan.** Ia menyebut revisi yang dibaca. Bila sebuah
   baris atau total berubah sejak itu, persetujuan, finalisasi, dan pembayaran ditolak.
 - **Sejak disetujui, barisnya beku.** Sebelumnya baris dihapus lalu ditulis lagi,
@@ -110,9 +127,11 @@ mengubah penolakan menjadi status yang tepat.
 - **Paling banyak separuh dari sebuah pembayaran yang diambil kembali**, semua potongan
   digabung. Sisanya menunggu.
 - **Potongan butuh dasar hukum.** Ia menyebut jenis yang disusun satu orang dan diterbitkan
-  orang lain. Produk tidak membawa jenis apa pun.
+  orang lain. Menerbitkan dan menarik jenis perlu step-up yang masih baru. Produk tidak membawa
+  jenis apa pun.
 - **Aturan gaji diterbitkan orang kedua**, bukan penulis dan bukan penyunting terakhirnya.
-  Setiap run terdampak yang sudah final saat itu mendapat keputusan tercatat.
+  Setiap run terdampak yang sudah final saat itu mendapat keputusan tercatat. Penerbitan perlu
+  step-up yang masih baru.
 - **Hanya pemegang izin seluruh tenant.** Pemanggil yang dibatasi ke satu kantor atau lingkup
   bisnis lain ditolak pada setiap route, termasuk yang menulis, dan ekspor data subjek menahan
   gaji darinya.
@@ -123,12 +142,18 @@ mengubah penolakan menjadi status yang tepat.
   trigger maupun handler. Melonggarkan butuh step-up baru; mengetatkan tidak.
 - **Pembacaan meninggalkan jejak.** Pembacaan kompensasi dicatat di transaksi yang sama.
   Bila pencatatan gagal, tidak ada yang dikembalikan.
+- **Menyetujui, memfinalkan, membayar, dan membalik run butuh step-up baru**, dan faktor yang
+  terdaftar. Mengunci periode butuh step-up baru dari orang yang punya faktor.
 - **Perubahan mengembalikan tanda terima.** Isinya tanpa jumlah dan tanpa pegawai, juga
   pada `Idempotency-Key` yang diputar ulang. Baris audit pun tidak memuat jumlah.
 - **Worker tidak punya akses.** Job retensi melaporkan tabel ini sebagai tidak dihitung.
 
 ## Batas yang perlu diketahui sebelum memakainya
 
+- **Dua syarat hanya dipegang route, bukan database.** Bahwa pembayaran menyebut perhitungan
+  yang dibaca, dan sebagian besar syarat penguncian periode: periodenya sudah lewat, periode
+  sebelumnya sudah ditutup, tidak ada run final yang menunggu pembayaran, dan pada mode ketat
+  orangnya tidak mengambil langkah apa pun di run-nya.
 - **SQL sebagai `awcms_app` memilih aktornya.** Trigger mencegah kesalahan handler, bukan
   role aplikasi yang sudah dikuasai orang lain. Sesi itu juga dapat menimpa ciphertext
   rekening yang tersimpan.
@@ -142,7 +167,7 @@ mengubah penolakan menjadi status yang tepat.
   penerbitan, 250 karakter per alasan. Draf tidak dapat dibuang dan versi terbit tidak dapat
   ditarik.
 - **Run yang difinalkan setelah penerbitan tidak punya keputusan.** Memeriksa ulang aturannya
-  adalah bagian dari finalisasi run (#960).
+  adalah bagian dari finalisasi run (#960) dan belum dibangun.
 - **Keputusan dan orang kedua ditegakkan untuk apa yang dikirim aplikasi.** Siapa pun yang
   mengirim SQL sendiri dengan login databasenya juga memilih nama pelakunya, dan dapat
   menerbitkan versi tanpa keputusan (bagian 7.3).
@@ -152,7 +177,7 @@ mengubah penolakan menjadi status yang tepat.
   didukung: satu kunci bulan dipakai sekali dan periode tidak pernah tumpang tindih.
 - **Periode tidak dapat disunting atau dihapus.** Batalkan yang salah ketik selama masih
   terbuka, lalu tambahkan lagi. Periode yang terkunci, atau yang dirujuk sebuah run, tidak
-  dapat dibatalkan.
+  dapat dibatalkan. Kunci tidak dapat dibuka lagi.
 - **Penyetuju gaji juga butuh `compensation.read`.** Dengan `compensation.approve` saja ia
   memutuskan tanpa melihat jumlahnya.
 - **Pada mode `strict`, orang yang memegang dua tugas ditolak pada langkah kedua**, bukan saat
