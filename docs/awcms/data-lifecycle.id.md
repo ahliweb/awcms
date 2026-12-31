@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:13e542d353d508841bb0175da3711ec6bd283c95a0e467822ed41fb165354a11 -->
+<!-- i18n-source-hash: sha256:f7282a9eb3674c135db9ad4061a87ad8db04f86fdc0235bc2f0d26bedc101ba9 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -133,6 +133,58 @@ retentionMaxDays]` descriptor — operator tidak bisa memaksa retensi di
 luar batas aman yang dideklarasikan pemilik tabel, dan **legal hold
 tetap menang** di atas override apa pun (lihat §Legal hold).
 
+### Riwayat run, rollup, dan sesi pratinjau (Isu #1397)
+
+Menurut keputusan pemilik 31 Desember 2026 baris-baris ini punya masa simpan.
+Masanya dihitung dari kolom yang disebut; legal hold atas deskriptor atau tenant
+menghentikan purge.
+
+| Deskriptor                                | Disimpan | Dihitung dari                   | Baris tetap tinggal                                 |
+| ----------------------------------------- | -------- | ------------------------------- | --------------------------------------------------- |
+| `site_search.index_runs`                  | 90 hari  | `finished_at`                   | selama run berstatus `running`                      |
+| `sync_storage.sync_push_batches`          | 90 hari  | `created_at`                    |                                                     |
+| `reporting.rebuild_runs`                  | 180 hari | `completed_at`                  | selama run berstatus `running`                      |
+| `reporting.reconciliation_runs`           | 180 hari | `executed_at`                   |                                                     |
+| `domain_event_runtime.consumer_effects`   | 180 hari | `applied_at`                    | selama delivery event itu ke consumer itu masih ada |
+| `domain_event_runtime.activity_daily`     | 730 hari | `activity_date`                 |                                                     |
+| `theming.preview_sessions`                | 7 hari   | `expires_at`                    |                                                     |
+| `visitor_analytics.visitor_daily_rollups` | 730 hari | `date` (oleh `analytics:purge`) |                                                     |
+
+- Node sync yang mengirim ulang batch push setelah 90 hari diproses sebagai batch
+  baru. Baris inbox-nya juga dihapus pada hari ke-90.
+- `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS` tetap menentukan jendela total
+  harian; bawaannya 730.
+
+**Langkah deploy untuk `sql/1430`: tahan purge sampai Anda melihat hasilnya.**
+Run pertama rilis baru menghapus semua yang lebih tua dari masanya, dan tidak ada
+yang diarsipkan. Lakukan berurutan:
+
+1. Jeda baris cron yang menjalankan `data-lifecycle:archive-purge`
+   (`deploy/cron/awcms.crontab` atau `ops/awcms-jobs.crontab`), atau timer systemd
+   atau task platform yang Anda pasang untuknya, dan biarkan yang sedang berjalan
+   selesai.
+2. Deploy rilisnya dan jalankan migrasi.
+3. Jalankan `bun run data-lifecycle:archive-purge --dry-run`, lalu baca hitungannya
+   untuk setiap tenant, dengan tenant diatur (`app.current_tenant_id`):
+
+   ```sql
+   SELECT DISTINCT ON (descriptor_key) descriptor_key, eligible_count, held_count
+   FROM awcms_data_lifecycle_runs
+   WHERE run_type = 'dry_run'
+   ORDER BY descriptor_key, created_at DESC;
+   ```
+
+4. Pasang legal hold atas yang harus tetap ada; sebuah hold milik satu tenant.
+   Untuk menyimpan apa yang dikirim node sync, tahan ketiganya:
+   `sync_storage.sync_inbox`, `sync_storage.sync_conflicts`, dan
+   `sync_storage.sync_push_batches`, atau seluruh tenant. Hold atas dua yang
+   pertama tidak menyimpan batch push.
+5. Kembalikan baris cron.
+
+Database juga menolak penghapusan oleh worker atas batch push yang lebih muda dari
+90 hari, dan atas penanda efek yang lebih muda dari 180 hari atau masih punya
+delivery (`sql/1430`, di-pin oleh `security:readiness`).
+
 ### Catatan keuangan: 4018 hari (Issue #1447)
 
 Menurut keputusan pemilik 27 Desember 2026 (bacaan proyek atas undang-undang,
@@ -185,7 +237,7 @@ Hanya disebut di kebijakan privasi:
 
 Tanpa pemberitahuan, karena tidak ada data tentang orang yang dihapus otomatis:
 
-- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30
+- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730
 - **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
 
 Pengenal yang dihapus sendiri, tanpa profilnya, juga dihapus permanen setelah 90 hari.
@@ -515,7 +567,6 @@ tenant yang menjaganya. Ini termasuk tabel profil `profile_identity`:
 - `awcms_profile_entity_links`
 - `awcms_profile_identifiers`
 - `awcms_profiles`
-- `awcms_theming_preview_sessions`
 
 Jalur terjadwal juga membaca penahanan: usulan akun tidak dijalankan selama ada
 penahanan seluruh tenant atau `identity_access.*` (ADR-0184), dan pekerjaan

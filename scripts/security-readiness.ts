@@ -2386,14 +2386,21 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // `bun run domain-events:deliveries:purge`.
   awcms_domain_event_deliveries: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   awcms_domain_event_consumer_state: ["SELECT"],
-  awcms_domain_event_consumer_effects: ["SELECT", "INSERT"],
+  // DELETE added by `sql/1430` (Issue #1397) for the generic age purge, here and
+  // on the other run histories and rollups it names.
+  awcms_domain_event_consumer_effects: ["SELECT", "INSERT", "DELETE"],
   // SELECT added by `sql/127` — `ON CONFLICT (…) DO UPDATE` reads the arbiter.
-  awcms_domain_event_activity_daily: ["INSERT", "UPDATE", "SELECT"],
+  awcms_domain_event_activity_daily: ["INSERT", "UPDATE", "SELECT", "DELETE"],
   awcms_reporting_projection_cursors: ["SELECT", "INSERT", "UPDATE"],
   awcms_reporting_projection_metrics: ["SELECT", "INSERT", "UPDATE"],
   // SELECT added by `sql/127` — `ON CONFLICT (…) DO UPDATE` reads the arbiter.
   awcms_reporting_projection_state: ["INSERT", "UPDATE", "SELECT"],
-  awcms_reporting_rebuild_runs: ["SELECT", "UPDATE"],
+  awcms_reporting_rebuild_runs: ["SELECT", "UPDATE", "DELETE"],
+  // sql/1430: no job writes these; the generic age purge deletes them.
+  awcms_reporting_reconciliation_runs: ["SELECT", "DELETE"],
+  awcms_sync_push_batches: ["SELECT", "DELETE"],
+  // sql/1430: SELECT is COLUMN-ONLY (WORKER_COLUMN_GRANTS), never `token_hash`.
+  awcms_theming_preview_sessions: ["DELETE"],
   awcms_reporting_scheduled_exports: ["SELECT"],
   // sql/191 (Issue #1969): DELETE for reporting:exports:purge, bounded per row by
   // a RESTRICTIVE floor (REPORTING_EXPORT_RETENTION_FLOOR_POLICIES). Still no
@@ -2623,7 +2630,7 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // action on awcms_app; the worker only purges it. Settings are read-only
   // (the reconcile never rewrites tenant config).
   awcms_site_search_documents: ["SELECT", "INSERT", "UPDATE", "DELETE"],
-  awcms_site_search_index_runs: ["SELECT", "INSERT", "UPDATE"],
+  awcms_site_search_index_runs: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   awcms_site_search_index_failures: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   awcms_site_search_query_log: ["SELECT", "DELETE"],
   awcms_site_search_settings: ["SELECT"],
@@ -3045,6 +3052,10 @@ export const WORKER_COLUMN_GRANTS: Record<
     UPDATE: ["status", "decided_by", "decided_at", "updated_at"]
   },
   awcms_hr_employments: { UPDATE: ["updated_at"] },
+  // sql/1430 (Issue #1397): the age purge of preview sessions reads these only.
+  awcms_theming_preview_sessions: {
+    SELECT: ["id", "tenant_id", "expires_at"]
+  },
   // sql/1320 (Issue #2463): the archive pass marks what it has written.
   awcms_subject_requests: { UPDATE: ["archived_at"] },
   // sql/414 (Issue ahliweb/awcms#1335): the omes_control workflow-verdict settler
@@ -4714,6 +4725,31 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   command: "d" as const,
   expression
 }));
+
+/**
+ * sql/1430 (Issue #1397): the floors under the age purge of the two tables where
+ * a row gone too early does harm. A push batch is what makes a resent batch a
+ * duplicate; an effect marker is what stops a second delivery from applying an
+ * effect twice. Each uses the shortest period its descriptor allows.
+ */
+export const OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_sync_push_batches",
+      expression: "(created_at < (now() - '90 days'::interval))"
+    },
+    {
+      table: "awcms_domain_event_consumer_effects",
+      expression:
+        "((applied_at < (now() - '180 days'::interval)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_domain_event_deliveries d WHERE ((d.tenant_id = awcms_domain_event_consumer_effects.tenant_id) AND (d.consumer_name = awcms_domain_event_consumer_effects.consumer_name) AND (d.event_id = awcms_domain_event_consumer_effects.event_id))))))"
+    }
+  ].map(({ table, expression }) => ({
+    table,
+    policy: `${table}_worker_retention_floor`,
+    role: WORKER_ROLE,
+    command: "d" as const,
+    expression
+  }));
 
 /**
  * sql/880 (Issue #1834): the BEFORE INSERT OR UPDATE trigger that is the ONLY
@@ -12772,6 +12808,13 @@ export async function checkWorkerSetupRoleGrants(
       );
 
       if (subjectRequestMark) findings.push(subjectRequestMark);
+
+      // sql/1430 (Issue #1397): push batches and effect markers never go early.
+      for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
 
       // sql/1210 (Issue #2434): the age purge never deletes a row in force.
       for (const pin of AGE_PURGE_FLOOR_POLICIES) {

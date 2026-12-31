@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a8f108d98767c15d699cf9c10bef705a1a77042208d0aef8f62c956316b09f79 -->
+<!-- i18n-source-hash: sha256:6dc00788c9a8ea991846b349f0da48f2a5922f0a0afa4df4f5d2cfef8bf62c14 -->
 
 # theming — presentasi yang bisa dipilih tenant (ADR-0034 Fase 3)
 
@@ -53,8 +53,9 @@ Setiap NILAI design-token divalidasi dengan **PENOLAKAN, BUKAN sanitasi**:
   (`POST /api/v1/theming/preview` → `/theming/preview/{token}`): token disimpan
   sebagai hash, `X-Robots-Tag: noindex`, `private, no-store`, namespace URL berbeda
   dari stylesheet publik (tak bisa meracuni cache publik/CDN). Setiap pembacaan
-  memfilter `expires_at >= now()`, jadi sesi basi bersifat inert (tidak ada job
-  purge latar — engine data_lifecycle generik bukan bagian dari basis ini).
+  memfilter `expires_at >= now()`, jadi sesi basi bersifat inert. Barisnya sendiri dihapus 7 hari setelah kedaluwarsa
+  (`theming.preview_sessions`, `data-lifecycle:archive-purge`, Isu #1397); legal hold
+  menghentikannya.
 - **publish** — INSERT versi **immutable** baru dan menjadikannya tampilan hidup
   (`POST /api/v1/theming/publish`). Versi terbit tidak pernah bisa diubah (engine
   INSERT-only + trigger `BEFORE UPDATE/DELETE` di sql/033).
@@ -91,8 +92,9 @@ diaudit.
   (`src/lib/theming/theme-media.ts`) adalah no-op terdokumentasi yang mengembalikan
   map kosong; aset dihilangkan dari render dan tema merosot dengan aman. Id aset
   yang tersimpan tetap DATA yang sah.
-- **Descriptor purge `data_lifecycle` dilepas** — tidak ada engine/peran worker
-  purge di basis ini; retensi preview menumpang filter baca `expires_at >= now()`.
+- **Descriptor purge `data_lifecycle` dipasang kembali (Isu #1397).** Saat port ia
+  dilepas. Filter baca `expires_at >= now()` tetap menentukan apakah token berlaku;
+  deskriptor hanya menghapus barisnya kemudian.
 - **Resolusi tenant publik berbasis `tenantCode`** (ADR-0009), bukan berbasis Host —
   stylesheet publik tinggal di `/theming/{tenantCode}/tokens.css`.
 
