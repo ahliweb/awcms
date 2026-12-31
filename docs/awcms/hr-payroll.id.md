@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:da18119ce88861cd067d3725961457913c1a1769f96cf644d417388c205ec5e9 -->
+<!-- i18n-source-hash: sha256:1cfcf4751c506011d3a16e3f24e5f00f28c7e594e9548abfe278b2c206ac199e -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -791,10 +791,15 @@ menjawab `409 RUN_PAYOUT_ACCOUNT_CHANGED`.
   yang ditambahkan lagi ikut dihitung. Usulan yang tidak disetujui dan rotasi kunci tidak.
   Perubahan antara perhitungan dan persetujuan tidak.
 - Pembalikan tidak memindahkan uang dan tidak pernah ditolak karena ini.
-- **Jalan keluarnya run baru.** Tidak ada langkah dari `approved` atau `finalized` kembali ke
-  `calculated`. Run yang disetujui dibatalkan; run yang difinalkan dibalik (belum dibayar,
-  jadi pembalikannya tanpa klaim). Run baru dihitung dan disetujui. Perhitungan run reguler
-  atau off-cycle belum punya route (di bawah).
+- **Jalan keluarnya run baru, hanya bila belum ada uang yang dikirim.** Tidak ada langkah
+  dari `approved` atau `finalized` kembali ke `calculated`. Run yang disetujui dibatalkan;
+  run yang difinalkan dibalik. Run baru dihitung dan disetujui. Perhitungan run reguler atau
+  off-cycle belum punya route (di bawah).
+- **Uang sudah dikirim tetapi belum dicatat.** `pay` mencatat transfer yang dilakukan di luar
+  sistem, jadi catat bersamaan dengan transfernya. Bila uang sudah keluar lebih dulu, jangan
+  membatalkan atau membalik: sistem melihat run belum dibayar, pembalikannya tanpa klaim, dan
+  run baru membayar semua orang lagi. **Pertanyaan terbuka, diputuskan sebelum payroll
+  dinyalakan:** cara mencatat pembayaran yang sudah terjadi ketika aturan ini menolaknya.
 - Jawaban dan baris audit (`hr_payroll.run.payout_account_changed`, `critical`, berisi run,
   periode, dan langkahnya) tidak menyebut rekening maupun pegawai. Siapa mengubah rekening
   mana ada di baris audit rekening.
@@ -802,6 +807,12 @@ menjawab `409 RUN_PAYOUT_ACCOUNT_CHANGED`.
   yang lebih dulu dikunci oleh setiap penulis rekening pembayaran. Sebuah langkah menunggu
   perubahan yang sedang ditulis; perubahan yang datang kemudian diberi stempel kemudian.
   Perubahan sesudah pembayaran tidak dicakup apa pun di sini.
+- **Batas: rotasi kunci.** Rotasi menulis ulang nomor tersimpan tanpa stempel apa pun, jadi
+  aturan ini tidak melihatnya. SQL yang berjalan sebagai peran aplikasi dapat menimpa
+  ciphertext seolah-olah rotasi (`sql/1391`); itu tidak terlihat di sini.
+- **Batas: jam dinding.** Aturan ini membandingkan stempel waktu server database
+  (`clock_timestamp()`). Bila jam dimundurkan, atau failover jatuh ke server yang jamnya
+  tertinggal, perubahan sesudah persetujuan bisa berstempel lebih awal dan luput.
 - **Belum dibangun:** rekening yang dipakai saat baris atau slip gaji dihitung (#961).
 
 **Perhitungan membaca kehadiran dan komisi sebagai snapshot**: ringkasan kehadiran

@@ -15,7 +15,8 @@
 -- change: it is another approval. A reversal moves no money and is never refused.
 --
 -- A refused run is not edited. An approved run is cancelled; a finalized one is reversed.
--- A new run is then calculated and approved.
+-- A new run is then calculated and approved. Only when no money was sent: the system sees an
+-- unrecorded transfer as unpaid, and the new run would pay it again.
 --
 -- ## Concurrency
 --

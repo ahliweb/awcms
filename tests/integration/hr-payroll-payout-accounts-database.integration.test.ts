@@ -661,24 +661,26 @@ suite("payout account database invariants (Issue #959)", () => {
       await assertRejected(step(payer, PAY), CHANGED);
     });
 
-    /** Holds an approval of an account open while `change` is tried on the run. */
-    async function duringAnApproval(who: Login, change: string) {
-      const account = await add(maker.userId, employment);
+    /** Holds `write` open; `waiting` must not finish before it commits. */
+    async function behind(
+      actor: Login,
+      write: (tx: Bun.TransactionSQL) => Promise<unknown>,
+      waiting: () => Promise<unknown>
+    ): Promise<string> {
       const written = Promise.withResolvers<void>();
       const gate = Promise.withResolvers<void>();
-      const writing = asActor(TENANT, checker.userId, async (tx) => {
-        await tx`UPDATE awcms_hr_payout_accounts SET status = 'approved'
-                 WHERE id = ${account}`;
+      const writing = asActor(TENANT, actor.userId, async (tx) => {
+        await write(tx);
         written.resolve();
         await gate.promise;
       });
       await written.promise;
       let settled = false;
-      const stepping = step(who, change).then(
+      const second = waiting().then(
         () => "done",
         (error: Error) => error.message
       );
-      void stepping.then(() => {
+      void second.then(() => {
         settled = true;
       });
       await Bun.sleep(300);
@@ -686,18 +688,83 @@ suite("payout account database invariants (Issue #959)", () => {
       gate.resolve();
       await writing;
 
-      return await stepping;
+      return await second;
     }
+
+    const approving = (account: string) => (tx: Bun.TransactionSQL) =>
+      tx`UPDATE awcms_hr_payout_accounts SET status = 'approved'
+         WHERE id = ${account}`;
 
     test("a finalization waits for an account that is being approved, and is refused", async () => {
       await step(checker, approveRun(1));
+      const account = await add(maker.userId, employment);
 
-      expect(await duringAnApproval(checker, finalize(1))).toMatch(CHANGED);
+      expect(
+        await behind(checker, approving(account), () =>
+          step(checker, finalize(1))
+        )
+      ).toMatch(CHANGED);
     });
 
     test("an approval of the run waits for it too, and then covers it", async () => {
-      expect(await duringAnApproval(checker, approveRun(1))).toBe("done");
+      const account = await add(maker.userId, employment);
+
+      expect(
+        await behind(checker, approving(account), () =>
+          step(checker, approveRun(1))
+        )
+      ).toBe("done");
       await step(checker, finalize(1));
+    });
+
+    test("an account approval waits for an approval of the run, and then counts as a change", async () => {
+      const account = await add(maker.userId, employment);
+
+      expect(
+        await behind(
+          checker,
+          (tx) =>
+            tx.unsafe(
+              `UPDATE awcms_hr_payroll_runs SET ${approveRun(1)} WHERE id = '${run}'`
+            ),
+          () => approve(checker.userId, account)
+        )
+      ).toBe("done");
+      await assertRejected(step(checker, finalize(1)), CHANGED);
+    });
+
+    test("a payment waits for a retirement that is being written, and is refused", async () => {
+      const account = await inForce();
+      await step(checker, approveRun(1));
+      await step(checker, finalize(1));
+
+      expect(
+        await behind(
+          maker,
+          (tx) =>
+            tx`UPDATE awcms_hr_payout_accounts
+               SET status = 'retired', retired_reason_code = 'account_closed'
+               WHERE id = ${account}`,
+          () => step(payer, PAY)
+        )
+      ).toMatch(CHANGED);
+    });
+
+    test("one changed account among several employees refuses; an employee with no net pay does not", async () => {
+      const second = await seedEmployment(TENANT);
+      const unpaid = await seedEmployment(TENANT);
+      await addLine(TENANT, maker.userId, run, second);
+      await addLine(TENANT, maker.userId, run, unpaid, {
+        kind: "employer_contribution"
+      });
+      await step(maker, CALCULATE);
+      await step(checker, approveRun(2));
+
+      await inForce("20000000001", unpaid);
+      await step(checker, finalize(2));
+      await inForce("20000000002", second);
+
+      await assertRejected(step(payer, PAY), CHANGED);
     });
   });
 });

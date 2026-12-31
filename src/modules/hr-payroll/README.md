@@ -153,7 +153,8 @@ refusal into the right status.
 - **An approver of a payout account types its number again** and sees only the last four characters. Whoever has revealed the number, under any login, may not approve it, and an account the proposer or the approver is paid to is not approved for another employee (`docs/awcms/hr-payroll.md` section 7.1). Wrong numbers are limited per login, not per account. An account another employee has is allowed after `acknowledgeSharedAccount`.
 - **No run records a payout account yet** (#961). Finalize and pay are refused when the
   account of an employee the run pays changed after the approval (`sql/1470`,
-  `docs/awcms/hr-payroll.md` section 7.2); the way out is a new run.
+  `docs/awcms/hr-payroll.md` section 7.2); a new run is the way out only if no money
+  was sent (same section).
 - **Retention of a retired account is decided and not built.** As long as the payroll records that used it, else 180 days (owner, 31 December 2026). Nothing deletes one: no line or payslip names the account it used.
 - **Pay rules have limits.** 200 sets per tenant, 500 versions per set, 200 affected runs
   per publication, 250 characters per reason. A draft cannot be discarded and a published

@@ -748,10 +748,15 @@ period, list the events of a run.
   was not approved and a key rotation do not. A change between the calculation and the
   approval does not.
 - A reversal moves no money and is never refused.
-- **The way out is a new run.** No step leads from `approved` or `finalized` back to
-  `calculated`. An approved run is cancelled; a finalized one is reversed (it was not paid,
-  so the reversal holds no claim). The new run is calculated and approved. Calculating a
-  regular or off-cycle run has no route yet (below).
+- **The way out is a new run, only if no money was sent.** No step leads from `approved` or
+  `finalized` back to `calculated`. An approved run is cancelled; a finalized one is reversed.
+  The new run is calculated and approved. Calculating a regular or off-cycle run has no route
+  yet (below).
+- **Money already sent but not recorded.** `pay` records a transfer made outside the system,
+  so record it together with the transfer. If the money went out first, do not cancel or
+  reverse: the system sees an unpaid run, the reversal holds no claim, and the new run pays
+  everyone again. **Open question, to decide before payroll is switched on:** how a payment
+  already made is recorded when this rule refuses it.
 - The answer and the audit row (`hr_payroll.run.payout_account_changed`, `critical`, with
   the run, its period and the step) name no account and no employee. Who changed which
   account is in the audit rows of the accounts.
@@ -759,6 +764,12 @@ period, list the events of a run.
   run, which every writer of a payout account locks first. A step waits for a change that is
   being written; a later change is stamped later. A change after the payment is not covered
   by anything here.
+- **Limit: key rotation.** A rotation rewrites the stored number and no stamp, so the rule
+  does not look at it. SQL run as the application role can overwrite a ciphertext as if it
+  were a rotation (`sql/1391`); that is not seen here.
+- **Limit: wall clock.** The rule compares timestamps of the database server
+  (`clock_timestamp()`). If the clock is set back, or a failover lands on a server whose
+  clock is behind, a change made after the approval can carry an earlier time and be missed.
 - **Not built:** the account a line or payslip was calculated against (#961).
 
 **Calculation reads attendance and commission as snapshots**: attendance summary

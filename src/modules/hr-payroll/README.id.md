@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:765b41e14f063c7f95512fdaaeb4cad1d7572695ba54cace95584f0367352086 -->
+<!-- i18n-source-hash: sha256:91d73a9df20f59f92ca7df83f2b407a2ac07c69418afcfbf15a7776a62be6abc -->
 
 # `hr_payroll`
 
@@ -165,7 +165,8 @@ mengubah penolakan menjadi status yang tepat.
   dimiliki karyawan lain diperbolehkan setelah `acknowledgeSharedAccount`.
 - **Belum ada run yang mencatat rekening pembayaran** (#961). Finalize dan pay ditolak bila
   rekening pegawai yang dibayar run itu berubah setelah persetujuan (`sql/1470`,
-  `docs/awcms/hr-payroll.id.md` bagian 7.2); jalan keluarnya run baru.
+  `docs/awcms/hr-payroll.id.md` bagian 7.2); run baru adalah jalan keluar hanya bila
+  belum ada uang yang dikirim (bagian yang sama).
 - **Masa simpan rekening yang dipensiunkan sudah diputuskan dan belum dibangun.** Selama
   catatan penggajian yang memakainya, selain itu 180 hari (pemilik, 31 Desember 2026). Tidak
   ada yang menghapusnya: belum ada baris atau slip gaji yang menyebut rekening yang dipakai.
