@@ -1902,6 +1902,7 @@ paths:
       tags:
         - Identity & Access
       summary: Authenticate with a login identifier and password; issues a session token.
+      description: Where the tenant's MFA policy asks for a factor the account does not have, or a restore from backup took away a second factor changed after the backup (ADR-0209), a correct password answers 401 `MFA_ENROLLMENT_REQUIRED` with `mfaEnrollmentToken` in place of a session. The second case applies whatever the MFA policy says.
       security: []
       parameters:
         - name: X-AWCMS-Tenant-ID
@@ -1971,6 +1972,12 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`PASSWORD_LOGIN_DISABLED`, or `MFA_DISABLED` - a new second factor is required after a restore (ADR-0209) and enrollment is not enabled on this deployment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "429":
           description: Too many login attempts from this source.
           headers:
@@ -2345,7 +2352,7 @@ paths:
             type: string
       requestBody:
         required: false
-        description: A SESSION alone does not suffice (#1004, ADR-0141 section 7) - it must re-authenticate with the account's CURRENT password (`currentPassword`, verified by the login rule - the principal credential once promoted, else the identity hash; wrong passwords count toward the principal lockout and a locked person gets 429). An SSO session is exempt only when minted by the identity provider within the last 5 minutes AND the person has no identity in another tenant (the factor is principal-global); otherwise the password is required. 403 REAUTHENTICATION_REQUIRED means no password can be presented (password login disabled, or none exists) - ask an administrator. The enrollment grant waives the password ONLY when it was minted by a login that just verified it (origin login - the password sign-in, or the tenantless sign-in redeemed at POST /auth/session/tenant). A grant minted by POST /auth/session/switch (origin switch, reached with a bearer session alone) or a grant that predates the origin column re-authenticates exactly like a session. A stolen session therefore cannot enrol an attacker's authenticator, directly or through a tenant switch. An account with an active factor is refused (409) whatever the credentials; replacing a factor means disabling it first, which needs a fresh step-up. Rate limited per session or grant and per source.
+        description: A SESSION alone does not suffice (#1004, ADR-0141 section 7) - it must re-authenticate with the account's CURRENT password (`currentPassword`, verified by the login rule - the principal credential once promoted, else the identity hash; wrong passwords count toward the principal lockout and a locked person gets 429). An SSO session is exempt only when minted by the identity provider within the last 5 minutes AND the person has no identity in another tenant (the factor is principal-global); otherwise the password is required. 403 REAUTHENTICATION_REQUIRED means no password can be presented (password login disabled, or none exists) - ask an administrator. The enrollment grant waives the password ONLY when it was minted right after a credential was verified (origin login - the password sign-in, or the tenantless sign-in redeemed at POST /auth/session/tenant; origin sso - the single sign-on callback after a restore, ADR-0209, and then only when the person has no identity in another tenant; otherwise currentPassword is required, after a password reset). A grant minted by POST /auth/session/switch (origin switch, reached with a bearer session alone) or a grant that predates the origin column re-authenticates exactly like a session. A stolen session therefore cannot enroll an attacker's authenticator, directly or through a tenant switch. An account with an active factor is refused (409) whatever the credentials; replacing a factor means disabling it first, which needs a fresh step-up. Rate limited per session or grant and per source.
         content:
           application/json:
             schema:
@@ -2354,7 +2361,7 @@ paths:
                 currentPassword:
                   type: string
                   maxLength: 1024
-                  description: Required for a session-authorized start (except a fresh single-tenant SSO session) and for a grant minted by a tenant switch; ignored for a grant minted by a password login.
+                  description: Required for a session-authorized start (except a fresh single-tenant SSO session) and for a grant minted by a tenant switch; ignored for a grant minted by a password login, or by a single sign-on of a person with no identity in another tenant.
       responses:
         "200":
           description: Pending factor created; secret shown once.
@@ -3454,7 +3461,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: "`SESSION_NOT_SWITCHABLE` (the session was not issued by a global credential), `TENANT_UNAVAILABLE`, or `PASSWORD_LOGIN_DISABLED`."
+          description: "`SESSION_NOT_SWITCHABLE` (the session was not issued by a global credential), `TENANT_UNAVAILABLE`, `PASSWORD_LOGIN_DISABLED`, or `MFA_DISABLED` (a new second factor is required after a restore, ADR-0209, and enrollment is not enabled)."
           content:
             application/json:
               schema:
@@ -3480,7 +3487,7 @@ paths:
       tags:
         - Identity & Access
       summary: Exchange a tenant-selection token for a session in a named tenant.
-      description: ADR-0088. Spends the single-use selection token returned by a `POST /api/v1/auth/login` that carried NO tenant header, and issues a session in the tenant named in the body. The token lives at most 120 seconds, is spent whether or not the exchange succeeds, and can never authenticate any other endpoint — the authorization chokepoint refuses its hash namespace outright. Every gate login applies once a tenant is known applies here too, including the target tenant's MFA policy.
+      description: ADR-0088. Spends the single-use selection token returned by a `POST /api/v1/auth/login` that carried NO tenant header, and issues a session in the tenant named in the body. The token lives at most 120 seconds, is spent whether or not the exchange succeeds, and can never authenticate any other endpoint — the authorization chokepoint refuses its hash namespace outright. Every gate login applies once a tenant is known applies here too, including the target tenant's MFA policy and the new second factor a restore from backup asks for (ADR-0209).
       security: []
       requestBody:
         required: true
@@ -3531,7 +3538,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "403":
-          description: The tenant is suspended (`TENANT_UNAVAILABLE`) or disables password sign-in for this identity (`PASSWORD_LOGIN_DISABLED`). Reachable only with a genuine token, so it discloses nothing.
+          description: The tenant is suspended (`TENANT_UNAVAILABLE`), disables password sign-in for this identity (`PASSWORD_LOGIN_DISABLED`), or a new second factor is required after a restore and enrollment is not enabled (`MFA_DISABLED`). Reachable only with a genuine token, so it discloses nothing.
           content:
             application/json:
               schema:
@@ -4132,6 +4139,7 @@ paths:
       tags:
         - Identity & Access
       summary: OIDC provider redirect target — validates state/nonce/PKCE/ID-token, then mints an opaque awcms session (or a 401 MFA_REQUIRED).
+      description: "An account with an active factor gets 401 `MFA_REQUIRED`. After a restore from backup, an account whose second factor changed after the backup (ADR-0209) gets 401 `MFA_ENROLLMENT_REQUIRED` with `mfaEnrollmentToken`: enroll with `enroll/start` and `enroll/verify`, which answers with an `sso` session. No password is needed, except where the person also has an identity in another tenant: then `enroll/start` asks for `currentPassword`, which needs a password reset first. Where enrollment is not enabled, 403 `MFA_DISABLED`."
       security: []
       parameters:
         - name: providerKey
@@ -11806,6 +11814,166 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/channel-accounts/provider-apps/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - facebook
+            - instagram
+            - tiktok
+    put:
+      operationId: writeChannelProviderApp
+      tags:
+        - Channel Accounts
+      summary: Store or replace the tenant's own provider app (WRITE-ONLY).
+      description: |-
+        Stores the public app id and, as envelope-encrypted ciphertext in the channel secret vault (purpose `provider_app_secret`), the app secret of the tenant's own app for Instagram, Facebook or TikTok (Issue #2358, ADR-0205). YouTube uses the app of the deployment and has no entry here. There is no GET: the secret is read by the token jobs only, and neither the response, the audit row, the stored idempotency response nor any log carries it. Storing an app switches no provider on, and no connector uses it yet.
+
+        HIGH-RISK: `channel_accounts.provider_apps.configure` declares `requiresMfaEnrolment` (`403 MFA_ENROLMENT_REQUIRED` without a factor); a person with a factor must also present a fresh step-up (`403 STEP_UP_REQUIRED`); the app is tenant-wide, so the permission must come from a tenant-wide grant and the caller must not be confined to business scopes (`403 ACCESS_DENIED`); `Idempotency-Key` is required; the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - appId
+                - appSecret
+              additionalProperties: false
+              properties:
+                appId:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: The public app id. Digits only (at most 32) for Facebook and Instagram; letters and digits for TikTok.
+                appSecret:
+                  type: string
+                  minLength: 16
+                  maxLength: 128
+                  writeOnly: true
+                  description: The app secret. Letters and digits for Facebook and Instagram; printable ASCII without a space for TikTok. Never echoed, in a response or in an error message.
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  provider: instagram
+                  replaced: false
+                  cipherVersion: 1
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - provider
+                      - replaced
+                      - cipherVersion
+                    properties:
+                      provider:
+                        type: string
+                      replaced:
+                        type: boolean
+                      cipherVersion:
+                        type: integer
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: removeChannelProviderApp
+      tags:
+        - Channel Accounts
+      summary: Remove the tenant's own provider app and erase its secret.
+      description: "Deletes the app of this provider and hard-deletes the ciphertext of its secret. It needs no key ring. Guarded like the write: `channel_accounts.provider_apps.configure` with MFA enrolment, a tenant-wide caller, a conditional step-up, `Idempotency-Key` and a `warning` audit row. `404` when the tenant has no app for the provider. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential. It also works while channel accounts are switched off for the deployment."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  provider: instagram
+                  removed: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - provider
+                      - removed
+                    properties:
+                      provider:
+                        type: string
+                      removed:
+                        type: boolean
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/channel-accounts/providers:
     get:
       operationId: listChannelProviders

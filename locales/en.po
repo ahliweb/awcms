@@ -10972,7 +10972,7 @@ msgid "Verification could not be completed. Sign in again."
 msgstr ""
 
 msgctxt "login"
-msgid "Your organization requires two-factor authentication. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
+msgid "This account has to set up two-factor authentication before you can sign in. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
 msgstr ""
 
 msgctxt "login"

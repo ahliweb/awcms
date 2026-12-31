@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:407c58edc0c73e26a723b2cb05b252c2dd084b6059be800e4aefc4103d1bcde3 -->
+<!-- i18n-source-hash: sha256:35cf9333aeaff99ebe9bbb37062698a2eea49ec640ea2ae3257caf38b7fd9b55 -->
 
 # `channel_accounts`
 
@@ -51,6 +51,7 @@ Sebuah **jenis** akun dapat ditolak untuk kapabilitas yang diizinkan sel penyedi
 | `GET providers`                                                   | `accounts.read`                                              | Matriks                                                                                                                                                         |
 | `GET/POST accounts`, `GET/PATCH/DELETE accounts/{id}`             | `accounts.read` / `create` / `revoke`                        | Daftar keyset; PATCH mengganti nama atau `disabled` / aktifkan ulang (`pending`); DELETE adalah soft delete final                                               |
 | `PUT accounts/{id}/credential`                                    | `credentials.manage`                                         | **Hanya tulis.** Wajib terdaftar MFA, step-up kondisional, `Idempotency-Key`, diaudit `warning`                                                                 |
+| `PUT/DELETE provider-apps/{provider}`                             | `provider_apps.configure`                                    | App penyedia milik tenant (Issue #2358). **Hanya tulis.** Wajib terdaftar MFA, step-up kondisional, pemanggil berlingkup tenant, `Idempotency-Key`, `warning`   |
 | `POST accounts/{id}/disconnect`                                   | `accounts.revoke`                                            | `revoked`, kredensial milik akun dihapus permanen, webhook dicabut; akun hidup terakhir di koneksi OAuth ikut mencabut koneksinya. `warning`                    |
 | `PUT accounts/{id}/connection`                                    | `accounts.create` (+ `revoke` untuk mengakhiri koneksi lain) | Mengarahkan akun ke otorisasi akun eksternal dan tujuan yang sama, lalu menyambungkannya (Issue #2358). Step-up kondisional, `Idempotency-Key`, `warning`       |
 | `GET accounts/{id}/health`                                        | `accounts.read`                                              | Dilaporkan konektor, tidak pernah diklaim oleh manusia                                                                                                          |
@@ -97,6 +98,15 @@ Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris kone
 - **Penghapusan.** Job penukaran token menghapus token dalam satu atau dua menit.
 - **Surel.** `channel-accounts:authorization-notice` (tiap 5 menit, sebagai `awcms_worker`) mengantrekan satu surel per grant kepada owner akun, atau kepada orang yang menghubungkannya. Kategori `channel.authorization_ended`. Tenant yang sudah ada mendapat templatnya lewat `bun run email:templates:seed-defaults`; tanpa itu job melaporkan `undelivered` dan mencoba lagi selama tujuh hari.
 - **Di penyedia.** Tidak ada yang ditarik di sana. Orangnya menghapus app di pengaturan penyedia.
+
+### App penyedia milik tenant (Issue #2358, ADR-0205, `sql/1410`)
+
+Untuk Instagram, Facebook, dan TikTok, izin percakapan dipegang app milik tenant; YouTube memakai app milik deployment. `PUT provider-apps/{provider}` menerima `appId` dan `appSecret`; `DELETE` menghapus keduanya. `awcms_channel_provider_apps` menyimpan app id publik dan sebuah referensi; rahasianya ada di vault dengan purpose `provider_app_secret` (lihat "Secret").
+
+- **Siapa yang membacanya.** Hanya `awcms_social_token`, lewat `resolveProviderApp` (`application/provider-app-credential.ts`) dan baris yang merujuk rahasia itu. Ia tidak bisa menulis tabel atau mengubah atau menghapus rahasianya. Login web menyimpan dan menghapusnya dan tidak bisa membacanya. Rotasi kunci mengenkripsi ulang bersama rahasia lain.
+- **Siapa yang tidak boleh.** Sesi dukungan (`403 SUPPORT_SESSION_FORBIDDEN`) dan kredensial mesin: app diisi oleh orang tenant sendiri.
+- **Saat dimatikan.** Bila `CHANNEL_ACCOUNTS_ENABLED` bukan `true`, `PUT` menjawab `503 CHANNEL_ACCOUNTS_DISABLED` dan `DELETE` tetap berjalan, sehingga tenant selalu bisa menarik kembali rahasianya.
+- **Belum ada.** Belum ada connector yang memanggil `resolveProviderApp`, belum ada layar dan `GET`, dan setiap penyedia tetap dimatikan.
 
 ## Role balasan `awcms_channel_reply` (Issue #2333)
 

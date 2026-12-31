@@ -305,8 +305,9 @@ const identity = resolveProductIdentity(process.env);
             </div>
           </form>
 
-          {/* Pre-session enrolment (#1425): a tenant policy requires a second
-              factor and this person has none yet. The grant lives in script
+          {/* Pre-session enrollment (#1425): this person has no factor and a
+              tenant policy requires one, or a restore asks for a new one
+              (ADR-0209). The grant lives in script
               memory only; the secret is the QR plus the manual key, nothing
               else, and both are cleared when the step ends. */}
           <form
@@ -319,7 +320,7 @@ const identity = resolveProductIdentity(process.env);
             <p class="auth-subtitle" id="enrol-intro">
               {tx(
                 "login",
-                "Your organization requires two-factor authentication. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
+                "This account has to set up two-factor authentication before you can sign in. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
               )}
             </p>
             <p id="enrol-error" class="auth-error" role="alert" hidden></p>

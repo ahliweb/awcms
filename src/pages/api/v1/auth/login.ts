@@ -48,7 +48,8 @@ import {
 import {
   createEnrollmentGrant,
   createMfaChallenge,
-  findActiveMfaFactor
+  findActiveMfaFactor,
+  REENROLLMENT_UNAVAILABLE_MESSAGE
 } from "../../../../modules/identity-access/application/mfa";
 import { getTenantMfaPolicy } from "../../../../modules/identity-access/application/tenant-mfa-policy";
 import {
@@ -61,6 +62,7 @@ import { isPasswordLoginDisabledForIdentity } from "../../../../modules/identity
 import {
   clearPrincipalLockout,
   findPrincipalByEmail,
+  isPrincipalMfaReenrollmentRequired,
   issuePrincipalSelectionToken,
   loadPrincipalSecret,
   lockPrincipalByEmail,
@@ -843,6 +845,61 @@ export const POST: APIRoute = async ({
           403,
           "PASSWORD_LOGIN_DISABLED",
           "Password sign-in is disabled for this account by tenant policy. Use single sign-on."
+        );
+      }
+
+      // ADR-0209 — this person's second factor changed after a restored backup.
+      // No session and no challenge: an enrollment grant, whatever the tenant's
+      // MFA policy says. Before the factor read, so no factor stands in for the
+      // new one. Where enrollment is turned off, sign-in is refused.
+      if (
+        principal &&
+        (await isPrincipalMfaReenrollmentRequired(tx, principal.id))
+      ) {
+        await clearPrincipalLockout(tx, principal.id);
+
+        const grant = isMfaFeatureEnabled()
+          ? await createEnrollmentGrant(
+              tx,
+              tenantId,
+              identityRow!.id,
+              resolveChallengeTtlSec(),
+              now,
+              "login"
+            )
+          : null;
+
+        await recordAuditEvent(tx, {
+          tenantId,
+          moduleKey: "identity_access",
+          action: "mfa_enrollment_required",
+          resourceType: "identity",
+          resourceId: identityRow!.id,
+          severity: "warning",
+          message: grant
+            ? "Password verified; a new second factor is required after a restore before a session is issued."
+            : "Sign-in refused: a new second factor is required after a restore and enrollment is turned off.",
+          attributes: {
+            method: "password",
+            reason: "restored_second_factor",
+            ...auditContext
+          },
+          correlationId: locals.correlationId
+        });
+
+        if (!grant) {
+          return fail(403, "MFA_DISABLED", REENROLLMENT_UNAVAILABLE_MESSAGE);
+        }
+
+        return fail(
+          401,
+          "MFA_ENROLLMENT_REQUIRED",
+          "Multi-factor authentication enrollment is required before sign-in can complete.",
+          {},
+          {
+            mfaEnrollmentToken: grant.token,
+            expiresAt: grant.expiresAt.toISOString()
+          }
         );
       }
 

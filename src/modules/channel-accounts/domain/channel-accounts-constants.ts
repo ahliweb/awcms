@@ -10,6 +10,7 @@ export const CHANNEL_ACCOUNTS_MODULE_KEY = "channel_accounts";
 export const ACCOUNTS_ACTIVITY_CODE = "accounts";
 export const CAPABILITIES_ACTIVITY_CODE = "capabilities";
 export const CREDENTIALS_ACTIVITY_CODE = "credentials";
+export const PROVIDER_APPS_ACTIVITY_CODE = "provider_apps";
 export const ASSIGNMENTS_ACTIVITY_CODE = "assignments";
 export const RISK_ACKNOWLEDGEMENTS_ACTIVITY_CODE = "risk_acknowledgements";
 export const WEBHOOKS_ACTIVITY_CODE = "webhooks";
@@ -56,6 +57,12 @@ export const CHANNEL_ACCOUNTS_GUARDS = {
     moduleKey: CHANNEL_ACCOUNTS_MODULE_KEY,
     activityCode: CREDENTIALS_ACTIVITY_CODE,
     action: "manage" as const
+  },
+  // Issue #2358 (sql/1410): the tenant's own provider app. Tenant-wide state.
+  manageProviderApps: {
+    moduleKey: CHANNEL_ACCOUNTS_MODULE_KEY,
+    activityCode: PROVIDER_APPS_ACTIVITY_CODE,
+    action: "configure" as const
   },
   manageAssignments: {
     moduleKey: CHANNEL_ACCOUNTS_MODULE_KEY,
@@ -112,6 +119,7 @@ export function isChannelAccountsEnabled(
 export const CHANNEL_SECRET_AAD_PURPOSE_PREFIX = "channel_secret:v1:";
 
 export const CHANNEL_SECRET_PURPOSES = [
+  "provider_app_secret",
   "provider_access_token",
   "provider_refresh_token",
   "api_token",

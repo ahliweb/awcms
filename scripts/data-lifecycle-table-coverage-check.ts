@@ -236,6 +236,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0148 / Issue #1140. A unique key per (account, person): at most one row per person per account, written only by a holder of `assignments.assign`. Bounded by accounts times the tenant's staff, and removed when unassigned."
   },
   {
+    table: "awcms_channel_provider_apps",
+    reason:
+      "ADR-0205 / Issue #2358. A unique key per (tenant, provider) and a closed list of three providers, so at most three rows per tenant, overwritten on replacement and written only by a holder of `provider_apps.configure`. Removal HARD-DELETES the row and its ciphertext."
+  },
+  {
     table: "awcms_channel_oauth_states",
     reason:
       "ADR-0148 / Issue #1140. A single-use authorisation nonce created only by an authenticated person starting a flow, capped at ten unconsumed per person, and swept (with its PKCE verifier ciphertext) on the next start (`sweepExpiredOAuthStates`). A state a connection still references is kept until that connection is done with it. Delegated lifecycle was considered and rejected: it would need an `awcms_worker` read grant on a control-plane table that nothing else lets the worker role touch."
