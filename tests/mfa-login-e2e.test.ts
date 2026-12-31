@@ -188,6 +188,8 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
       await sql`DELETE FROM awcms_tenant_users WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_identities WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_profiles WHERE tenant_id = ${tenantId}`;
+      // A changed password or factor is in the ledger (ADR-0209).
+      await sql`DELETE FROM awcms_executed_erasures WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenants WHERE id = ${tenantId}`;
     }
 
@@ -269,6 +271,13 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
       await tx`UPDATE awcms_identities SET principal_id = NULL WHERE id = ${identityId}`;
     });
   }
+
+  /** As the application: a credential change is recorded for its tenant. */
+  const inTenant = <T>(tenantId: string, fn: (t: Bun.SQL) => Promise<T>) =>
+    sql.begin(async (t) => {
+      await t`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+      return fn(t);
+    });
 
   async function principalOf(identityId: string): Promise<string> {
     const rows = (await sql`
@@ -619,7 +628,9 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const newHash = await hashPassword(OTHER_PASSWORD);
     await sql`SELECT set_config('app.current_tenant_id', ${tenantA}, false)`;
     await sql`UPDATE awcms_identities SET password_hash = ${newHash} WHERE id = ${userA.identityId}`;
-    await setPrincipalCredential(sql, principalId, newHash);
+    await inTenant(tenantA, (t) =>
+      setPrincipalCredential(t, principalId, newHash)
+    );
     return { tenantA, tenantB, userA, userB, principalId };
   }
 
@@ -1003,10 +1014,10 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const loginIdentifier = `unl-${Math.random().toString(36).slice(2)}`;
     const userA = await seedUser(tenantA, loginIdentifier);
     const newHash = await hashPassword(OTHER_PASSWORD);
-    await setPrincipalCredential(
-      sql,
-      await principalOf(userA.identityId),
-      newHash
+    const linkedPrincipal = await principalOf(userA.identityId);
+
+    await inTenant(tenantA, (t) =>
+      setPrincipalCredential(t, linkedPrincipal, newHash)
     );
 
     // Tenant B's identity for the same address was never linked to the principal.
@@ -1209,10 +1220,10 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const userB = await seedUser(tenantB, loginIdentifier);
     const principalId = await principalOf(userA.identityId);
     // The person's live credential is the PRINCIPAL's (the leaked password).
-    await setPrincipalCredential(
-      sql,
-      principalId,
-      await hashPassword(PASSWORD)
+    const leakedHash = await hashPassword(PASSWORD);
+
+    await inTenant(tenantA, (t) =>
+      setPrincipalCredential(t, principalId, leakedHash)
     );
 
     // Tenant B's identity was never linked (the missed-writer case).
@@ -1289,10 +1300,10 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const thiefs = await mintSession(tenantId, user.identityId, "local");
 
     // The credential changes: both sessions are now behind the new epoch.
-    await setPrincipalCredential(
-      sql,
-      principalId,
-      await hashPassword(NEW_PASSWORD)
+    const changedHash = await hashPassword(NEW_PASSWORD);
+
+    await inTenant(tenantId, (t) =>
+      setPrincipalCredential(t, principalId, changedHash)
     );
     await sql`SELECT set_config('app.current_tenant_id', ${tenantId}, false)`;
     await restampOwnSessionAfterCredentialChange(
@@ -1341,10 +1352,15 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const tenantId = await createTenant();
     const user = await seedUser(tenantId);
     await seedActiveFactor(user.identityId, generateTotpSecret());
-    await sql`
+    const codeOwner = await principalOf(user.identityId);
+
+    await inTenant(
+      tenantId,
+      async (t) => t`
       INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
-      VALUES (${await principalOf(user.identityId)}, ${hashLegacyRecoveryCode("LOGINRC1")})
-    `;
+      VALUES (${codeOwner}, ${hashLegacyRecoveryCode("LOGINRC1")})
+    `
+    );
 
     const login = await callRoute(loginPOST, {
       tenantId,
@@ -1389,10 +1405,13 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     // Seed a recovery code for step-up (not timestep-bound, avoids collision).
     // Principal-owned since ADR-0168 A1 (`sql/442`): no factor id.
     const adminPrincipal = await principalOf(admin.identityId);
-    await sql`
+    await inTenant(
+      tenantId,
+      async (t) => t`
       INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
       VALUES (${adminPrincipal}, ${hashLegacyRecoveryCode("RECOVER1")})
-    `;
+    `
+    );
 
     // A target user with MFA to be reset.
     const target = await seedUser(tenantId);

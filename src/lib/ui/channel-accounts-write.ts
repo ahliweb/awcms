@@ -50,9 +50,8 @@ export function connectionFieldKey(provider: string): string {
  * own credential (device key, bot token, API token) for a kind with no parent,
  * which need nothing else to exist. With `available`, also the OAuth methods
  * for which an ACTIVE provider authorisation exists (the account borrows its
- * token) and the child kinds for which a parent exists. A provider with no
- * connector still has no Connect button: an OAuth account here is registered
- * under an authorisation that something already obtained.
+ * token) and the child kinds for which a parent exists. An OAuth account here
+ * is registered under an authorization that already exists.
  */
 export function registrationChoices(
   available?: RegistrationAvailability

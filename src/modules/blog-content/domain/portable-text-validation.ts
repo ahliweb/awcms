@@ -331,6 +331,12 @@ function validateGalleryNode(
         "A gallery item must carry exactly one of url or mediaObjectId."
       );
     }
+
+    // Null passes: the readers take it for "no caption", and a stored body
+    // that has it must stay savable.
+    if (typeof (item.caption ?? "") !== "string") {
+      pushError(errors, `${itemPath}.caption`, "caption must be a string.");
+    }
   }
 }
 

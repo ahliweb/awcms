@@ -212,7 +212,7 @@ async function checks() {
 
   expect(
     "purge with a wrong token",
-    await purge("t:page", { token: "wrong" }),
+    await purge("t:page", { token: "xxxxx" }),
     403
   );
   expect("purge with an invalid key", await purge(".*"), 400);

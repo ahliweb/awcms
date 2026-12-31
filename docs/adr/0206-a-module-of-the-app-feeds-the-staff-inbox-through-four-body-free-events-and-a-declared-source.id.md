@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:c7dbd69f1a52f659d2276d4799e403170e249fc247fd62be92fb5844735e36a3 -->
+<!-- i18n-source-hash: sha256:71c33ae87cafeb076ce8dfb547b001f9536768cf112d0adadb6a7b6c26b538ab -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
@@ -74,17 +74,18 @@ atau diubah pemilik bersama ADR ini.
   event netral dari log dan mempercayainya hanya lewat `readInboxSourceEvent`, kecuali di sapuan SLA
   (butir berikut).
 - **Sapuan SLA tidak membaca registry.** Job itu berjalan sebagai `awcms_app`,
-  dan impor registry akan memberinya login worker juga. Ia menerapkan perubahan
-  consent atau erasure hanya bila modul yang memublikasikannya juga
-  memublikasikan interaksi percakapan itu, setelah cek bentuk yang sama. Ia
-  tidak menerapkan cek deklarasi butir 6.
+  dan impor registry akan memberinya login worker juga. Karena itu
+  proyektor menyimpan modul yang mendeklarasikan sumbernya di percakapan
+  (`source_module`, `sql/1371`), dan sapuan menerapkan perubahan consent atau
+  erasure hanya dari modul itu, setelah cek bentuk yang sama.
 - **Balasan** memindahkan cap respons, mengakhiri masa tunggu yang dimulai pada
   atau sebelum balasan itu, dan memulai masa tunggu berikutnya dari pesan
   pertama yang diterima sesudahnya. Balasan bertanggal sebelum pesan pertama
   percakapan, atau lebih dari 5 menit melewati waktu pencatatannya sendiri,
   diabaikan. Ia tidak menulis entri riwayat.
 - **Makna.** `opt_out` membuat percakapan kontak itu `opted_out`, `opt_in`
-  mengembalikannya ke `active`, penghapusan menjadikannya `withdrawn` (final).
+  mengembalikannya ke `active`, penghapusan menjadikannya `withdrawn` (final,
+  juga bila perubahan consent yang lebih baru sudah diterapkan lebih dulu).
 - **Riwayat saat menyisipkan.** Percakapan baru membaca perubahan consent dan
   penghapusan kontaknya (penghapusan lebih dulu) serta balasannya sendiri dari
   log.

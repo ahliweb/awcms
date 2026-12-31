@@ -336,7 +336,7 @@ before this change and refuses rows in this scope from then on.
 
 A person may ask that their data is only stored and no longer used. The rules are in
 [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
-(proposed). The screen is the section "Restrictions of processing" on `/admin/subject-requests`
+(accepted). The screen is the section "Restrictions of processing" on `/admin/subject-requests`
 (it also needs `data_lifecycle.subject_request.read` to open); the API is under
 `/api/v1/data-lifecycle/processing-restrictions`.
 

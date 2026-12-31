@@ -218,6 +218,24 @@ export async function fetchConnection(
   return rows.length === 0 ? null : toConnectionView(rows[0]!);
 }
 
+/** Several connections of one tenant in one statement. */
+export async function fetchConnectionsByIds(
+  tx: Bun.SQL,
+  tenantId: string,
+  connectionIds: readonly string[]
+): Promise<ConnectionView[]> {
+  if (connectionIds.length === 0) return [];
+
+  const rows = (await tx`
+    SELECT ${tx.unsafe(CONNECTION_COLUMNS)}
+    FROM awcms_channel_provider_connections
+    WHERE tenant_id = ${tenantId}
+      AND id = ANY(${tx.array([...connectionIds], "uuid")})
+  `) as ConnectionRow[];
+
+  return rows.map(toConnectionView);
+}
+
 // ---------------------------------------------------------------------------
 // Bounded sweep of abandoned authorisations
 // ---------------------------------------------------------------------------
