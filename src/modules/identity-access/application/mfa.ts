@@ -51,7 +51,8 @@ import {
   clearPrincipalMfaReenrollment,
   isIssuedBeforeMfaReenrollment,
   linkIdentityToPrincipal,
-  lockAndCheckMfaReenrollmentForIdentity
+  lockAndCheckMfaReenrollmentForIdentity,
+  lockPrincipalById
 } from "./principal-store";
 import { principalHasOtherTenantIdentity } from "./principal-tenant-reach";
 import * as factorStore from "./principal-mfa-store";
@@ -321,6 +322,10 @@ export async function verifyTotpEnrollment(
   if (!principalId) {
     return { ok: false, code: "MFA_ENROLLMENT_NOT_FOUND" };
   }
+
+  // The person before the factor: this function clears the mark on the person
+  // below, and the replay (ADR-0209) takes the two in that order.
+  await lockPrincipalById(tx, principalId);
 
   const row = await factorStore.findPendingFactor(
     tx,

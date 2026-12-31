@@ -193,6 +193,31 @@ describe("entering a tenant with the mark", () => {
   test("lets a person without the mark in as before", async () => {
     expect(await enter(member(false).tx)).toMatchObject({ ok: true });
   });
+
+  test("sees a replay that commits while it waits for the person's row", async () => {
+    // The replay holds this row while it marks the person, so here the mark is
+    // readable only after the row lock has been granted.
+    const fake = member(false);
+    let locked = false;
+    const tx = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join("$").replace(/\s+/g, " ").trim();
+
+      if (text.includes("FOR NO KEY UPDATE")) {
+        locked = values.includes(PRINCIPAL);
+      }
+
+      if (locked && text.includes("mfa_reenrollment_required_at IS NOT NULL")) {
+        return Promise.resolve([{ required: true }]);
+      }
+
+      return fake.tx(strings, ...values);
+    }) as unknown as Bun.SQL;
+
+    expect(await enter(tx)).toMatchObject({
+      ok: false,
+      kind: "mfa_enrollment"
+    });
+  });
 });
 
 describe("the enrollment grant of a single sign-on", () => {
@@ -294,6 +319,30 @@ describe("enrolling a new factor", () => {
 
     expect(await confirm(accepted.tx, good)).toMatchObject({ ok: true });
     expect(accepted.ran(CLEAR_MARK)[0]?.values).toContain(PRINCIPAL);
+  });
+
+  test("takes the person's row before the factor, as the replay does", async () => {
+    const fake = fakeTx([
+      ["SELECT principal_id", [{ principal_id: PRINCIPAL }]]
+    ]);
+
+    await verifyTotpEnrollment(
+      fake.tx,
+      TENANT,
+      IDENTITY,
+      "000000",
+      process.env,
+      new Date(),
+      "binding"
+    );
+
+    const [lock] = fake.ran("FOR NO KEY UPDATE");
+    const [factor] = fake.ran("status = 'pending' FOR UPDATE");
+
+    expect(lock?.values).toContain(PRINCIPAL);
+    expect(fake.statements.indexOf(lock!)).toBeLessThan(
+      fake.statements.indexOf(factor!)
+    );
   });
 });
 

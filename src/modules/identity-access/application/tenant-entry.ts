@@ -33,7 +33,10 @@
  * would have to grow a flag per caller.
  */
 import { fetchGrantedPermissionKeys } from "./auth-context";
-import { isPrincipalMfaReenrollmentRequired } from "./principal-store";
+import {
+  isPrincipalMfaReenrollmentRequired,
+  lockPrincipalById
+} from "./principal-store";
 import {
   createEnrollmentGrant,
   type EnrollmentGrantOrigin,
@@ -155,7 +158,10 @@ export async function evaluateTenantEntry(
   }
 
   // ADR-0209: before the factor read, so that no factor stands in for the new
-  // one, and whatever the tenant's MFA policy says.
+  // one, and whatever the tenant's MFA policy says. The row lock is held until
+  // the caller commits, so the replay cannot set the mark between this read and
+  // the session it allows. Person first, as sign-in and the replay take it.
+  await lockPrincipalById(tx, input.principalId);
   if (await isPrincipalMfaReenrollmentRequired(tx, input.principalId)) {
     if (!isMfaFeatureEnabled()) {
       return { ok: false, kind: "mfa_reenrollment_unavailable" };
