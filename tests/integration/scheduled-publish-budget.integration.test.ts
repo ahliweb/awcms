@@ -531,9 +531,28 @@ suite("the scheduled sweeps cost the same for twelve posts as for one", () => {
       true
     );
 
-    // The worker still cannot rewrite or remove history.
-    await expect(
-      getWorkerRoleSql()`DELETE FROM awcms_blog_revisions WHERE tenant_id = ${TENANT}`
-    ).rejects.toThrow();
+    // The worker still cannot rewrite history, and may remove only what lies
+    // beyond the newest 50 revisions of a post (sql/1450). The tenant is set so
+    // that row-level security does not hide the rows from the statement.
+    for (const statement of [
+      (tx: Bun.TransactionSQL) =>
+        tx`UPDATE awcms_blog_revisions SET revision_number = 99 WHERE tenant_id = ${TENANT}`,
+      (tx: Bun.TransactionSQL) =>
+        tx`DELETE FROM awcms_blog_revisions WHERE tenant_id = ${TENANT}`
+    ]) {
+      await expect(
+        getWorkerRoleSql().begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+          await statement(tx);
+        })
+      ).rejects.toThrow();
+    }
+
+    const kept = (await getAdminSql()`
+      SELECT count(*)::int AS n FROM awcms_blog_revisions
+      WHERE tenant_id = ${TENANT}
+    `) as { n: number }[];
+
+    expect(kept[0]!.n).toBe(2);
   });
 });

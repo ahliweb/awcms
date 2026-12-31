@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { softDeletedRowLifecycle } from "../_shared/soft-delete-retention";
 import {
   SEO_CONFIG_ACTIVITY_CODE,
   SEO_MODULE_KEY,
@@ -302,7 +303,14 @@ export const seoDistributionModule = defineModule({
         reason:
           "An observation of missing pages. The cursor is the last time the page was asked for, so a page people still ask for stays."
       }
-    }
+    },
+    softDeletedRowLifecycle({
+      key: "seo_distribution.redirects",
+      tableName: "awcms_seo_redirects",
+      ownerModuleKey: "seo_distribution",
+      indexName: "awcms_seo_redirects_deleted_idx (sql/060).",
+      stateColumns: ["state", "effective_until"]
+    })
   ],
   // Issue #1397: legacy tables whose row count does not follow time or traffic.
   exemptions: {

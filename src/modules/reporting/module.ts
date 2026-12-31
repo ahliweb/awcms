@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { softDeletedRowLifecycle } from "../_shared/soft-delete-retention";
 import {
   ACCESS_AUDIT_METRIC_KEYS,
   ACCESS_AUDIT_SUMMARY_PROJECTION_KEY,
@@ -269,6 +270,19 @@ export const reportingModule = defineModule({
     }
   ],
   dataLifecycle: [
+    softDeletedRowLifecycle({
+      key: "reporting.scheduled_exports",
+      tableName: "awcms_reporting_scheduled_exports",
+      ownerModuleKey: "reporting",
+      indexName:
+        "awcms_reporting_scheduled_exports_tenant_deleted_idx (sql/1450).",
+      keptWhile: [
+        {
+          noRowIn: "awcms_reporting_export_runs",
+          match: { scheduled_export_id: "id" }
+        }
+      ]
+    }),
     {
       // Issue #1969 (finding B-PERF-04): `expires_at` used to only refuse a
       // download. Delegated, not generic: the generic executor deletes rows

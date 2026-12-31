@@ -201,6 +201,22 @@ export function purgeCandidates(
         `r.${assertSafeIdentifier(condition.personByAddress, "column")}`
       );
     }
+    if ("newerRowsAtLeast" in condition) {
+      const { newerRowsAtLeast, groupBy, orderBy } = condition;
+
+      if (!isDayCount(newerRowsAtLeast) || groupBy.length === 0) {
+        throw new MissingPurgeableRowsError(descriptor.key);
+      }
+
+      const order = assertSafeIdentifier(orderBy, "column");
+      const sameGroup = [tenantColumn, ...groupBy]
+        .map((name) => assertSafeIdentifier(name, "column"))
+        .map((column) => `o.${column} = r.${column}`)
+        .join(" AND ");
+
+      // A row exists past the offset only when that many newer rows exist.
+      return `EXISTS (SELECT 1 FROM ${table} AS o WHERE ${sameGroup} AND o.${order} > r.${order} OFFSET $${params.push(newerRowsAtLeast - 1)}::int)`;
+    }
     if ("noRowIn" in condition) {
       return `NOT ${inOtherTable(condition.noRowIn, condition.match, [])}`;
     }
