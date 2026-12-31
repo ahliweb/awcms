@@ -17166,7 +17166,7 @@ Gated by `hr_payroll.runs.read`. Newest first, keyset paginated (`cursor`), opti
 - **operationId**: `hrPayrollRunCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.runs.create`. An empty draft in an open period, of kind `regular` or `off_cycle`; nothing calculates it yet. `warnings` holds `OTHER_RUN_IN_PERIOD` when another run of the period could pay the same people and one of the two is `off_cycle`: the database refuses that between regular runs only. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.runs.create`. An empty draft in an open period, of kind `regular` or `off_cycle`; no route calculates such a run yet. `warnings` holds `OTHER_RUN_IN_PERIOD` when another run of the period could pay the same people and one of the two is `off_cycle`: the database refuses that between regular runs only. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -17241,6 +17241,33 @@ Gated by `hr_payroll.runs.approve` (high-risk). Approves the calculation named b
 | 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
 | 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION, DEDUCTION_TYPE_WITHDRAWN or RUN_DEDUCTIONS_NOT_ALLOWED.                                                                                                | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/runs/{id}/calculate` — Calculate the draft reversal of a payroll run
+
+- **operationId**: `hrPayrollRunCalculate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.calculate` (high-risk). Only for a draft run of kind `reversal`: it takes no body, writes the negation of every line of the original and, when the original was paid, one claim per employee over what they received, and moves the run to `calculated`. No rate or rule is applied. A regular or off-cycle run is not calculated by any route (409 `RUN_CALCULATION_NOT_AVAILABLE`). Refused for whoever asked for the reversal and for a person the run pays, also under another login. Requires an Idempotency-Key. Audited without an amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                                                            | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                    | object                                 |
+| 400    | Validation error.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, SOD_CONFLICT, OWN_PAY_FORBIDDEN or REVERSAL_REQUESTER_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE or RUN_CALCULATION_NOT_AVAILABLE.                                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                         | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/runs/{id}/cancel` — Cancel a payroll run
 
@@ -17384,7 +17411,7 @@ Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and
 - **operationId**: `hrPayrollRunReversalRequest`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.runs.reverse` (high-risk). Creates an empty draft of kind `reversal` for a finalized or paid run, in the open period `periodId`: the period of the original or a later one. Without an open period the request is refused; create the next period first. Somebody else calculates it and somebody else approves it; the original is `reversed` when it is finalized. Nothing calculates it yet. Refused for whoever paid the original and for a person it pays. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key and a `reasonCode`, which is kept in the audit row only. Audited as critical. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.runs.reverse` (high-risk). Creates an empty draft of kind `reversal` for a finalized or paid run, in the open period `periodId`: the period of the original or a later one. Without an open period the request is refused; create the next period first. Somebody else calculates it (`POST /runs/{id}/calculate`) and somebody else approves it; the original is `reversed` when it is finalized. Refused for whoever paid the original and for a person it pays. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key and a `reasonCode`, which is kept in the audit row only. Audited as critical. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 

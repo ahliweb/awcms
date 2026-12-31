@@ -24840,7 +24840,7 @@ paths:
       tags:
         - HR Payroll
       summary: Create a draft payroll run
-      description: "Gated by `hr_payroll.runs.create`. An empty draft in an open period, of kind `regular` or `off_cycle`; nothing calculates it yet. `warnings` holds `OTHER_RUN_IN_PERIOD` when another run of the period could pay the same people and one of the two is `off_cycle`: the database refuses that between regular runs only. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.runs.create`. An empty draft in an open period, of kind `regular` or `off_cycle`; no route calculates such a run yet. `warnings` holds `OTHER_RUN_IN_PERIOD` when another run of the period could pay the same people and one of the two is `off_cycle`: the database refuses that between regular runs only. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -25085,6 +25085,86 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "409":
           description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION, DEDUCTION_TYPE_WITHDRAWN or RUN_DEDUCTIONS_NOT_ALLOWED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/runs/{id}/calculate:
+    post:
+      operationId: hrPayrollRunCalculate
+      tags:
+        - HR Payroll
+      summary: Calculate the draft reversal of a payroll run
+      description: "Gated by `hr_payroll.runs.calculate` (high-risk). Only for a draft run of kind `reversal`: it takes no body, writes the negation of every line of the original and, when the original was paid, one claim per employee over what they received, and moves the run to `calculated`. No rate or rule is applied. A regular or off-cycle run is not calculated by any route (409 `RUN_CALCULATION_NOT_AVAILABLE`). Refused for whoever asked for the reversal and for a person the run pays, also under another login. Requires an Idempotency-Key. Audited without an amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  warnings: []
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  runNo: 1
+                  kind: reversal
+                  currencyCode: IDR
+                  status: calculated
+                  sodMode: strict
+                  calculationRevision: 1
+                  reversesRunId: 9c3e2a11-7b64-4f0d-a1c8-3d5e8f2b6a47
+                  createdAt: 2027-02-20T02:00:00.000Z
+                  approvedAt: null
+                  finalizedAt: null
+                  paidAt: null
+                  cancelledAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRunReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, SOD_CONFLICT, OWN_PAY_FORBIDDEN or REVERSAL_REQUESTER_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE or RUN_CALCULATION_NOT_AVAILABLE.
           content:
             application/json:
               schema:
@@ -25528,7 +25608,7 @@ paths:
       tags:
         - HR Payroll
       summary: Request the reversal of a payroll run
-      description: "Gated by `hr_payroll.runs.reverse` (high-risk). Creates an empty draft of kind `reversal` for a finalized or paid run, in the open period `periodId`: the period of the original or a later one. Without an open period the request is refused; create the next period first. Somebody else calculates it and somebody else approves it; the original is `reversed` when it is finalized. Nothing calculates it yet. Refused for whoever paid the original and for a person it pays. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key and a `reasonCode`, which is kept in the audit row only. Audited as critical. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.runs.reverse` (high-risk). Creates an empty draft of kind `reversal` for a finalized or paid run, in the open period `periodId`: the period of the original or a later one. Without an open period the request is refused; create the next period first. Somebody else calculates it (`POST /runs/{id}/calculate`) and somebody else approves it; the original is `reversed` when it is finalized. Refused for whoever paid the original and for a person it pays. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key and a `reasonCode`, which is kept in the audit row only. Audited as critical. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path

@@ -77,7 +77,7 @@ const TABLES = [DEDUCTION_TYPES, RUNS, LINES, EVENTS] as const;
 const APP_MAY: Record<(typeof TABLES)[number], string> = {
   [DEDUCTION_TYPES]: "INSERT,SELECT,UPDATE",
   [RUNS]: "INSERT,SELECT,UPDATE",
-  [LINES]: "SELECT",
+  [LINES]: "INSERT,SELECT",
   [EVENTS]: "INSERT,SELECT"
 };
 
@@ -212,7 +212,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       }
     });
 
-    test("as shipped the runtime role writes no line and deletes nothing; the worker has nothing", async () => {
+    test("as shipped the runtime role edits no line and deletes nothing; the worker has nothing", async () => {
       for (const table of TABLES) {
         expect({
           table,

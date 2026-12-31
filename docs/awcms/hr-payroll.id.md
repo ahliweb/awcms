@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:5f4ba030f0e3a27b5e1625b05584ca60d7214d6892a4b88ebbbf44d88d56b248 -->
+<!-- i18n-source-hash: sha256:7172df3a3a0d558248d1992de6191f2276f4c182ea2d617921856f504c699343 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -725,9 +725,10 @@ Route siklus hidupnya ada di bawah. Sebuah baris dapat menyebut versi aturan yan
   Produk tidak membawa jenis apa pun.
 - Setiap langkah run menulis satu baris di `awcms_hr_payroll_run_events` dari trigger, tanpa
   jumlah. Database menolak event yang tidak mengulang isi run-nya, dari mana pun asalnya.
-- **Aplikasi menulis run dan event, dan hanya membaca baris serta persetujuan netting**
-  (`sql/1400`). Haknya atas run berlaku untuk seluruh barisnya; trigger menolak setiap
-  langkah yang tidak ada di §8 dan setiap angka atau stempel yang dikirim.
+- **Aplikasi menulis run dan event** (`sql/1400`), **menyisipkan baris** (`sql/1460`, belum
+  ada UPDATE), dan hanya membaca persetujuan netting. Haknya atas run berlaku untuk seluruh
+  barisnya; trigger menolak setiap langkah yang tidak ada di §8 dan setiap angka atau stempel
+  yang dikirim.
 - **Belum ada pemusnahan yang dapat melewati trigger ini.** Penghapusan setelah sepuluh
   tahun butuh jalannya sendiri (#1447).
 
@@ -735,9 +736,9 @@ Route siklus hidupnya ada di bawah. Sebuah baris dapat menyebut versi aturan yan
 API.** Membuat draft kosong, membatalkan, menyetujui, memfinalkan, mencatat pembayaran,
 meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
 
-- **Belum ada yang menghitung run.** Tidak ada route yang menulis baris atau membawa run ke
-  `calculated`, jadi hari ini run atau pembalikan yang dibuat lewat route hanya dapat
-  dibatalkan. Langkah setelah perhitungan dibuktikan dengan run yang ditulis oleh tes.
+- **Hanya pembalikan yang dihitung** (irisan kedua, di bawah). Tidak ada route yang menghitung
+  run reguler atau off-cycle, jadi run seperti itu yang dibuat lewat route hanya dapat
+  dibatalkan, dan tidak ada run yang dapat dibalik selain yang ditulis oleh tes.
 - Menyetujui, memfinalkan, dan membayar menyebut `calculationRevision` yang dibaca. Nilai
   lain dijawab `409`. Database memintanya untuk persetujuan dan finalisasi; untuk pembayaran
   hanya route yang memintanya.
@@ -759,10 +760,27 @@ meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
   Daftar event menunjukkan siapa yang mengambil tiap langkah dan membutuhkan `runs.read`;
   setiap pembacaannya dicatat.
 - Pembayaran adalah fakta yang dicatat. Route-nya tidak memanggil bank.
-- **Irisan #960 berikutnya:** perhitungan, baris, slip gaji, netting klaim dan
+- **Irisan #960 berikutnya:** perhitungan run reguler atau off-cycle beserta barisnya, slip gaji, netting klaim dan
   persetujuannya, run pengganti, rekonsiliasi, port kehadiran dan komisi, pemeriksaan
   rekening pembayaran yang berubah (butuh #959), keterlambatan bayar, dan pertanyaan apakah
   data seseorang sedang dibatasi (ADR-0203).
+
+**Sudah dibangun (#960, irisan kedua, `sql/1460`): perhitungan pembalikan**
+(`POST /runs/{id}/calculate`, izin `runs.calculate`).
+
+- Tanpa body. Dalam satu transaksi database menyalin negasi setiap baris hidup run asli,
+  menambah satu klaim (`recovery`, `overpayment`, basis `original_net`) per pegawai sebesar
+  yang diterimanya bila run asli sudah dibayar, dan membawa run ke `calculated`. Tidak ada
+  jumlah yang lewat kode aplikasi, dan tidak ada tarif atau aturan yang diterapkan.
+- Hanya run `draft` berjenis `reversal`: jenis lain `409 RUN_CALCULATION_NOT_AVAILABLE`,
+  keadaan lain `409 RUN_INVALID_STATE`. Dihitung sekali, karena run asli sudah beku.
+- Ditolak untuk peminta pembalikan (R × C) dan untuk orang yang dibayar run itu. Pemeriksaan
+  peminta, penerima gaji, dan negasi yang tepat juga dipegang trigger `sql/1154`.
+- Tanpa step-up dan tanpa faktor terdaftar: izinnya tidak termasuk daftar ADR-0141 §6.
+  Menyetujui dan memfinalkan pembalikan meminta keduanya.
+- **Belum tercakup:** batas laju atau batas jumlah baris satu perhitungan (temuan PS-16).
+  Ukurannya sebesar run asli, dan perhitungan yang melewati batas waktu statement tidak
+  menulis apa pun.
 
 **Perhitungan membaca kehadiran dan komisi sebagai snapshot**: ringkasan kehadiran
 (menit kerja dan lembur) dan akrual komisi payable dibaca **lewat dua port internal
@@ -1252,22 +1270,22 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 
 ### Fase 3 (`hr_payroll`)
 
-| Tabel                                 | Memuat                                                            | Hak `awcms_app`                                                                                                                   | Klasifikasi  |
-| ------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `awcms_hr_compensation`               | versi gaji berlaku-efektif                                        | SELECT, INSERT, UPDATE (hanya status)                                                                                             | **sensitif** |
-| `awcms_hr_payout_accounts`            | ciphertext, hash berkunci, dan mask rekening, kode bank, pemegang | SELECT, INSERT, UPDATE (status, atau rotasi kunci); tidak pernah DELETE                                                           | **sensitif** |
-| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant                                       | SELECT, INSERT, UPDATE                                                                                                            | internal     |
-| `awcms_hr_payroll_periods`            | periode dan kunci                                                 | SELECT, INSERT, UPDATE (kunci atau batal)                                                                                         | rahasia      |
-| `awcms_hr_payroll_runs`               | header run, id snapshot, total, cap aktor                         | SELECT, INSERT, UPDATE (dibatasi trigger)                                                                                         | **sensitif** |
-| `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                                     | SELECT; irisan #960 berikutnya menambah INSERT dan UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
-| `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                             | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                                     | internal     |
-| `awcms_hr_payslips`                   | slip gaji turunan immutable                                       | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                         | **sensitif** |
-| `awcms_hr_payroll_run_events`         | log event run append-only                                         | SELECT, INSERT (oleh trigger run)                                                                                                 | rahasia      |
-| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana         | SELECT; irisan #960 berikutnya menambah INSERT                                                                                    | **sensitif** |
-| `awcms_hr_pay_rule_sets`              | identitas set aturan                                              | SELECT, INSERT                                                                                                                    | internal     |
-| `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                        | SELECT, INSERT, UPDATE (hanya draft)                                                                                              | internal     |
-| `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                                | SELECT, INSERT                                                                                                                    | internal     |
-| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final                | SELECT, INSERT (hanya dari trigger, bagian 7.3)                                                                                   | internal     |
+| Tabel                                 | Memuat                                                            | Hak `awcms_app`                                                                                                                             | Klasifikasi  |
+| ------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `awcms_hr_compensation`               | versi gaji berlaku-efektif                                        | SELECT, INSERT, UPDATE (hanya status)                                                                                                       | **sensitif** |
+| `awcms_hr_payout_accounts`            | ciphertext, hash berkunci, dan mask rekening, kode bank, pemegang | SELECT, INSERT, UPDATE (status, atau rotasi kunci); tidak pernah DELETE                                                                     | **sensitif** |
+| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant                                       | SELECT, INSERT, UPDATE                                                                                                                      | internal     |
+| `awcms_hr_payroll_periods`            | periode dan kunci                                                 | SELECT, INSERT, UPDATE (kunci atau batal)                                                                                                   | rahasia      |
+| `awcms_hr_payroll_runs`               | header run, id snapshot, total, cap aktor                         | SELECT, INSERT, UPDATE (dibatasi trigger)                                                                                                   | **sensitif** |
+| `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                                     | SELECT, INSERT (`sql/1460`); irisan #960 berikutnya menambah UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
+| `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                             | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                                               | internal     |
+| `awcms_hr_payslips`                   | slip gaji turunan immutable                                       | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                                   | **sensitif** |
+| `awcms_hr_payroll_run_events`         | log event run append-only                                         | SELECT, INSERT (oleh trigger run)                                                                                                           | rahasia      |
+| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana         | SELECT; irisan #960 berikutnya menambah INSERT                                                                                              | **sensitif** |
+| `awcms_hr_pay_rule_sets`              | identitas set aturan                                              | SELECT, INSERT                                                                                                                              | internal     |
+| `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                        | SELECT, INSERT, UPDATE (hanya draft)                                                                                                        | internal     |
+| `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                                | SELECT, INSERT                                                                                                                              | internal     |
+| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final                | SELECT, INSERT (hanya dari trigger, bagian 7.3)                                                                                             | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,
