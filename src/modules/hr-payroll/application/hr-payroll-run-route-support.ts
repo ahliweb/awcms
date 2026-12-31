@@ -51,7 +51,7 @@ const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
   own_pay: [
     403,
     "OWN_PAY_FORBIDDEN",
-    "Nobody approves, finalizes, pays or reverses a run that pays them, or cancels its reversal."
+    "Nobody calculates, approves, finalizes, pays or reverses a run that pays them, or cancels its reversal."
   ],
   preparer: [
     403,
@@ -61,7 +61,7 @@ const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
   reversal_requester: [
     403,
     "REVERSAL_REQUESTER_FORBIDDEN",
-    "The person who asked for a reversal cannot approve it."
+    "The person who asked for a reversal cannot calculate or approve it."
   ],
   original_payer: [
     403,
@@ -107,6 +107,11 @@ const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
     403,
     "REVERSAL_CANCELER_FORBIDDEN",
     "The person who canceled a reversal of a run cannot record its payment."
+  ],
+  calculation_not_available: [
+    409,
+    "RUN_CALCULATION_NOT_AVAILABLE",
+    "Only a reversal can be calculated. Calculating any other run is not built yet."
   ],
   reversal_not_paid: [
     409,

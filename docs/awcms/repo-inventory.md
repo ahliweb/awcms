@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 515   |
+| Migrations                          | 516   |
 | `awcms_*` tables                    | 322   |
 | Tables with `FORCE` RLS             | 300   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1560  |
-| Route files                         | 799   |
+| Route files                         | 800   |
 | ADR                                 | 420   |
 
 ### Modules
@@ -581,6 +581,7 @@
 | 513 | `sql/1420_awcms_principals_mfa_reenrollment.sql`                          |
 | 514 | `sql/1430_awcms_operational_history_retention.sql`                        |
 | 515 | `sql/1440_awcms_mfa_challenge_origin_auth.sql`                            |
+| 516 | `sql/1460_awcms_hr_payroll_reversal_calculation.sql`                      |
 
 ### Tables & Row-Level Security
 
@@ -922,7 +923,7 @@
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 654   |
+| `/api/v1/**`    | 655   |
 | `/admin/**`     | 113   |
 | publik / anonim | 32    |
 

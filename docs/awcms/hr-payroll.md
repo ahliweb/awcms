@@ -685,9 +685,9 @@ reversal (`sql/1154`) is in §7.4.
 - Every step of a run writes one row in `awcms_hr_payroll_run_events` from a trigger,
   without an amount. The database refuses an event that does not repeat the run it belongs
   to, wherever it comes from.
-- **The application writes runs and events, and only reads lines and netting approvals**
-  (`sql/1400`). The right on a run is for the whole row; the trigger refuses every step
-  that is not in §8 and every figure or stamp that was sent.
+- **The application writes runs and events** (`sql/1400`), **inserts lines** (`sql/1460`,
+  no UPDATE yet) and only reads netting approvals. The right on a run is for the whole row;
+  the trigger refuses every step that is not in §8 and every figure or stamp that was sent.
 - **No purge can pass these triggers yet.** The ten-year removal needs its own way through
   them (#1447).
 
@@ -695,9 +695,9 @@ reversal (`sql/1154`) is in §7.4.
 empty draft, cancel, approve, finalize, record the payment, request a reversal, lock a
 period, list the events of a run.
 
-- **Nothing calculates a run yet.** No route writes a line or moves a run to `calculated`,
-  so today a run or a reversal that a route created can only be cancelled. The steps after
-  the calculation are proved with runs the tests write.
+- **Only a reversal is calculated** (second slice, below). No route calculates a regular or
+  off-cycle run, so such a run that a route created can only be cancelled, and there is no
+  run to reverse outside what the tests write.
 - Approve, finalize and pay name the `calculationRevision` that was read. Another one is
   `409`. The database asks this for the approval and the finalization; for the payment only
   the route does.
@@ -716,10 +716,27 @@ period, list the events of a run.
 - A mutation answers with a masked receipt: no total, no count, no person. The events show
   who took each step and need `runs.read`; each read is recorded.
 - A payment is a recorded fact. The route calls no bank.
-- **Later slices of #960:** calculation, lines, payslips, the netting of claims and its
+- **Later slices of #960:** the calculation of a regular or off-cycle run and its lines, payslips, the netting of claims and its
   approval, the replacement run, reconciliation, the attendance and commission ports, the
   check of a payout account that changed (needs #959), late payment, and the question
   whether a person's data is restricted (ADR-0203).
+
+**Built (#960, second slice, `sql/1460`): the calculation of a reversal**
+(`POST /runs/{id}/calculate`, permission `runs.calculate`).
+
+- It takes no body. In one transaction the database copies the negation of every live line
+  of the original, adds one claim (`recovery`, `overpayment`, basis `original_net`) per
+  employee over what they received when the original was paid, and moves the run to
+  `calculated`. No amount passes through application code, and no rate or rule is applied.
+- Only a `draft` run of kind `reversal`: another kind is `409 RUN_CALCULATION_NOT_AVAILABLE`,
+  another state `409 RUN_INVALID_STATE`. It is calculated once, because the original is frozen.
+- Refused for the requester (R × C) and for a person the run pays. The requester check, the
+  payee check and the exact negation are held by the triggers of `sql/1154` too.
+- No step-up and no enrolled factor: the permission is not one ADR-0141 §6 lists. Approving
+  and finalizing the reversal ask for both.
+- **Not covered:** a rate limit or a cap on the lines of one calculation (finding PS-16).
+  The size is that of the original run, and a calculation that outlasts the statement
+  timeout writes nothing.
 
 **Calculation reads attendance and commission as snapshots**: attendance summary
 (worked and overtime minutes) and payable commission accruals are read **through
@@ -903,7 +920,7 @@ names the clause of the contract or company rules. Every other deduction needs a
 legal-ground field and a reference to its evidence.
 
 **Built in the database (#957, third slice, `sql/1154`). A route asks for a reversal and
-finalizes it (#960); writing its lines, the replacement and the netting have no route yet.**
+calculates and finalizes it (#960); the replacement and the netting have no route yet.**
 
 - **The reversal** names the original in `reverses_run_id` and holds the exact negation of
   every line. For each employee who was paid it also holds one **claim**: a `recovery` line
@@ -1197,22 +1214,22 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 
 ### Phase 3 (`hr_payroll`)
 
-| Table                                 | Holds                                                             | `awcms_app` privileges                                                                                            | Classification |
-| ------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------- |
-| `awcms_hr_compensation`               | effective-dated salary versions                                   | SELECT, INSERT, UPDATE (status only)                                                                              | **sensitive**  |
-| `awcms_hr_payout_accounts`            | ciphertext, keyed hash and mask of the account, bank code, holder | SELECT, INSERT, UPDATE (state, or key rotation); never DELETE                                                     | **sensitive**  |
-| `awcms_hr_payroll_settings`           | segregation mode of the tenant                                    | SELECT, INSERT, UPDATE                                                                                            | internal       |
-| `awcms_hr_payroll_periods`            | period and lock                                                   | SELECT, INSERT, UPDATE (lock or void)                                                                             | confidential   |
-| `awcms_hr_payroll_runs`               | run header, snapshot ids, totals, actor stamps                    | SELECT, INSERT, UPDATE (trigger-limited)                                                                          | **sensitive**  |
-| `awcms_hr_payroll_run_lines`          | per employee per element amounts                                  | SELECT; a later slice of #960 adds INSERT and UPDATE (`removed_at` only, while draft or calculated); never DELETE | **sensitive**  |
-| `awcms_hr_payroll_deduction_types`    | kinds of deduction with their legal ground                        | SELECT, INSERT, UPDATE (publish or withdraw)                                                                      | internal       |
-| `awcms_hr_payslips`                   | derived immutable payslip                                         | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                         | **sensitive**  |
-| `awcms_hr_payroll_run_events`         | append-only run event log                                         | SELECT, INSERT (by the trigger of a run)                                                                          | confidential   |
-| `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause              | SELECT; a later slice of #960 adds INSERT                                                                         | **sensitive**  |
-| `awcms_hr_pay_rule_sets`              | rule set identity                                                 | SELECT, INSERT                                                                                                    | internal       |
-| `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation                        | SELECT, INSERT, UPDATE (draft only)                                                                               | internal       |
-| `awcms_hr_payroll_rule_publications`  | which revision of a version was published                         | SELECT, INSERT                                                                                                    | internal       |
-| `awcms_hr_payroll_rule_run_decisions` | the decision on each affected run finalized by then               | SELECT, INSERT (only from a trigger, section 7.3)                                                                 | internal       |
+| Table                                 | Holds                                                             | `awcms_app` privileges                                                                                                      | Classification |
+| ------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `awcms_hr_compensation`               | effective-dated salary versions                                   | SELECT, INSERT, UPDATE (status only)                                                                                        | **sensitive**  |
+| `awcms_hr_payout_accounts`            | ciphertext, keyed hash and mask of the account, bank code, holder | SELECT, INSERT, UPDATE (state, or key rotation); never DELETE                                                               | **sensitive**  |
+| `awcms_hr_payroll_settings`           | segregation mode of the tenant                                    | SELECT, INSERT, UPDATE                                                                                                      | internal       |
+| `awcms_hr_payroll_periods`            | period and lock                                                   | SELECT, INSERT, UPDATE (lock or void)                                                                                       | confidential   |
+| `awcms_hr_payroll_runs`               | run header, snapshot ids, totals, actor stamps                    | SELECT, INSERT, UPDATE (trigger-limited)                                                                                    | **sensitive**  |
+| `awcms_hr_payroll_run_lines`          | per employee per element amounts                                  | SELECT, INSERT (`sql/1460`); a later slice of #960 adds UPDATE (`removed_at` only, while draft or calculated); never DELETE | **sensitive**  |
+| `awcms_hr_payroll_deduction_types`    | kinds of deduction with their legal ground                        | SELECT, INSERT, UPDATE (publish or withdraw)                                                                                | internal       |
+| `awcms_hr_payslips`                   | derived immutable payslip                                         | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                   | **sensitive**  |
+| `awcms_hr_payroll_run_events`         | append-only run event log                                         | SELECT, INSERT (by the trigger of a run)                                                                                    | confidential   |
+| `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause              | SELECT; a later slice of #960 adds INSERT                                                                                   | **sensitive**  |
+| `awcms_hr_pay_rule_sets`              | rule set identity                                                 | SELECT, INSERT                                                                                                              | internal       |
+| `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation                        | SELECT, INSERT, UPDATE (draft only)                                                                                         | internal       |
+| `awcms_hr_payroll_rule_publications`  | which revision of a version was published                         | SELECT, INSERT                                                                                                              | internal       |
+| `awcms_hr_payroll_rule_run_decisions` | the decision on each affected run finalized by then               | SELECT, INSERT (only from a trigger, section 7.3)                                                                           | internal       |
 
 Money and quantity are `numeric`, decimal **strings** on the wire, never floats.
 Every cross-table reference, including to `awcms_profiles`, `awcms_offices`,
@@ -2313,11 +2330,11 @@ A lawyer's review is optional (ADR-0201). These points are not:
 It records where each blocking finding is now stated **as design** (Issue #956, decision-support comment of
 24 October 2026).
 
-| Finding | Written into the design                                                                                             | Still open                                                                                                                                                                   |
-| ------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Built for approve, finalize, pay and reverse (#957, #960); the calculation route is a later slice of #960                                                                    |
-| PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | Database half built in #957 under ADR-0136 Amendment A1; request and finalization built in #960, its lines and the netting are a later slice; the commission accrual in #962 |
-| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Built (#957, #960); the calculation route is a later slice of #960                                                                                                           |
-| PS-04   | [DPIA draft 2.1](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                                                                           |
+| Finding | Written into the design                                                                                             | Still open                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Built for approve, finalize, pay and reverse (#957, #960); the only calculation route is that of a reversal (#960)                                                   |
+| PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | Database half built in #957 under ADR-0136 Amendment A1; request, lines and finalization built in #960, the netting is a later slice; the commission accrual in #962 |
+| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Built (#957, #960); only a reversal has a calculation route                                                                                                          |
+| PS-04   | [DPIA draft 2.1](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                                                                   |
 
 Amendment A1 is accepted, so #957 may fix its reversal columns. What remains before go-live: §17.4.

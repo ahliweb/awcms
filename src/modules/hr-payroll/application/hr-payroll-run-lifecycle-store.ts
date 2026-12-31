@@ -1,7 +1,8 @@
 /**
  * The steps of a payroll run (Issue #960; `docs/awcms/hr-payroll.md` sections 7.4, 7.5
- * and 8): create, cancel, approve, finalize, record as paid, and request a reversal. No
- * step calculates a run, writes a line or moves money.
+ * and 8): create, cancel, calculate a reversal, approve, finalize, record as paid, and
+ * request a reversal. Only the calculation of a reversal writes lines; no step calculates
+ * any other run or moves money.
  *
  * The triggers of `sql/1153` and `sql/1154` are the rule. A function here asks the same
  * functions of the database first, only to answer with the right status; if the two ever
@@ -10,7 +11,8 @@
  * undoes, then the tenant), and asks in a second statement, which sees what the previous
  * writer committed.
  *
- * It reads no amount: the figures are compared inside the database. An audit row names
+ * No amount leaves the database: the figures are compared inside it, and the lines of a
+ * reversal are written from the original by the database itself. An audit row names
  * ids, a state and codes, and for an approval the digest of what was approved.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
@@ -102,7 +104,8 @@ export type RunRefusalReason =
   | "recovery_problem"
   | "reversal_open"
   | "reversal_canceler"
-  | "reversal_not_paid";
+  | "reversal_not_paid"
+  | "calculation_not_available";
 
 export type RunRefusal =
   | { outcome: "not_found" }
@@ -120,6 +123,7 @@ const refuse = (reason: RunRefusalReason): RunRefusal => ({
 type RunAction =
   | "created"
   | "cancelled"
+  | "calculated"
   | "approved"
   | "finalized"
   | "paid"
@@ -129,6 +133,7 @@ type RunAction =
 const SEVERITY: Record<RunAction, "info" | "warning" | "critical"> = {
   created: "info",
   cancelled: "warning",
+  calculated: "warning",
   approved: "warning",
   finalized: "warning",
   paid: "warning",
@@ -271,6 +276,92 @@ export async function cancelRun(
     { reasonCode },
     isReversal ? "critical" : SEVERITY.cancelled
   );
+
+  return { outcome: "ok", run };
+}
+
+/**
+ * Writes the lines of a draft reversal from the run it undoes, and calculates it: the
+ * negation of every line, and for a run that was paid one claim per employee over what
+ * they received. Nothing is taken from the caller, and no rule or rate is applied. The
+ * other kinds of run are not calculated here.
+ */
+export async function calculateReversalRun(
+  tx: Bun.SQL,
+  tenantId: string,
+  actor: PayrollActor,
+  id: string
+): Promise<RunResult> {
+  await setPayrollActor(tx, actor.actorTenantUserId);
+  const current = await lockRun(tx, tenantId, id);
+
+  if (!current) return NOT_FOUND;
+  if (current.kind !== "reversal") return refuse("calculation_not_available");
+  // A reversal is calculated once: its lines follow from the original, which is frozen.
+  if (current.status !== "draft") {
+    return { outcome: "invalid_state", status: current.status };
+  }
+
+  const originalId = current.reversesRunId!;
+  await lockRun(tx, tenantId, originalId);
+  // Exclusive, as the trigger takes it for a calculation.
+  await lockPayrollTenant(tx, tenantId, "exclusive");
+
+  const facts = await readFacts(tx, tenantId, actor.actorTenantUserId, id);
+
+  if (facts.pays_actor) return refuse("own_pay");
+  if (facts.requested_reversal) return refuse("reversal_requester");
+
+  await tx`
+    INSERT INTO awcms_hr_payroll_run_lines
+      (tenant_id, run_id, employment_id, element_kind, element_code, amount, basis,
+       worked_minutes, units, deduction_type_id, evidence_ref, compensation_id,
+       rule_version_id, reverses_line_id)
+    SELECT tenant_id, ${id}::uuid, employment_id, element_kind, element_code, -amount,
+           basis, worked_minutes, units, deduction_type_id, evidence_ref,
+           compensation_id, rule_version_id, id
+    FROM awcms_hr_payroll_run_lines
+    WHERE tenant_id = ${tenantId} AND run_id = ${originalId} AND removed_at IS NULL
+    ORDER BY created_at, id
+  `;
+  // What a person received, as the trigger counts it. A run that was never paid leaves no
+  // claim, and neither does a person who received nothing.
+  await tx`
+    INSERT INTO awcms_hr_payroll_run_lines
+      (tenant_id, run_id, employment_id, element_kind, element_code, amount, basis)
+    SELECT l.tenant_id, v.id, l.employment_id, 'recovery', 'overpayment',
+           -sum(CASE l.element_kind
+                  WHEN 'earning' THEN l.amount
+                  WHEN 'recovery' THEN l.amount
+                  WHEN 'deduction' THEN -l.amount
+                  WHEN 'withholding' THEN -l.amount
+                  ELSE 0
+                END),
+           'original_net'
+    FROM awcms_hr_payroll_runs v
+    JOIN awcms_hr_payroll_run_lines l
+      ON l.tenant_id = v.tenant_id AND l.run_id = v.reverses_run_id
+    WHERE v.tenant_id = ${tenantId} AND v.id = ${id}
+      AND v.reverses_paid_by IS NOT NULL AND l.removed_at IS NULL
+    GROUP BY l.tenant_id, v.id, l.employment_id
+    HAVING sum(CASE l.element_kind
+                 WHEN 'earning' THEN l.amount
+                 WHEN 'recovery' THEN l.amount
+                 WHEN 'deduction' THEN -l.amount
+                 WHEN 'withholding' THEN -l.amount
+                 ELSE 0
+               END) > 0
+  `;
+
+  const rows = (await tx`
+    UPDATE awcms_hr_payroll_runs SET status = 'calculated'
+    WHERE tenant_id = ${tenantId} AND id = ${id}
+    RETURNING ${tx.unsafe(STATE_COLUMNS)}
+  `) as StateRow[];
+  const run = toState(rows[0]!);
+  await audit(tx, tenantId, actor, "calculated", run, {
+    reversesRunId: originalId
+  });
 
   return { outcome: "ok", run };
 }

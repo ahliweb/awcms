@@ -151,6 +151,7 @@ import {
 import { POST as rekeyAccountsRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/rekey";
 import { POST as payRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/pay";
 import { POST as reverseRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/reversal";
+import { POST as calculateRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/calculate";
 import {
   GET as listRuns,
   POST as createRunRoute
@@ -512,6 +513,24 @@ async function seedRun(
   });
 }
 
+/** A reversal of a finalized run, asked for by somebody else. */
+async function seedDraftReversal(): Promise<string> {
+  const runId = await seedRunAt("finalized");
+  const periodId = await seedPeriod();
+  const actor = (await seedPerson([])).userId;
+
+  return await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+    const rows = (await tx`
+      INSERT INTO awcms_hr_payroll_runs
+        (tenant_id, period_id, kind, currency_code, reverses_run_id)
+      VALUES (${tenantId}, ${periodId}, 'reversal', 'XTS', ${runId})
+      RETURNING id`) as { id: string }[];
+
+    return rows[0]!.id;
+  });
+}
+
 /** A draft of its own code, by somebody else, whatever the switch says. */
 async function seedDraftType(): Promise<string> {
   const actor = (await seedPerson([])).userId;
@@ -802,6 +821,17 @@ const runStep =
     call(handler, "POST", `runs/${id}/${name}`, token, { id, key, body });
 const approveRun = runStep("approve", approveRunRoute);
 const finalizeRun = runStep("finalize", finalizeRunRoute);
+const calculateRun = (
+  token: string | null,
+  id: string,
+  key?: string | null,
+  body?: unknown
+) =>
+  call(calculateRunRoute, "POST", `runs/${id}/calculate`, token, {
+    id,
+    key,
+    body
+  });
 const payRun = runStep("pay", payRunRoute);
 const cancelRun = (
   token: string | null,
@@ -1120,6 +1150,12 @@ const SURFACE: {
     permission: "hr_payroll.runs.finalise",
     success: 200,
     run: async (token) => finalizeRun(token, await seedRunAt("approved"))
+  },
+  {
+    route: "runs/[id]/calculate POST",
+    permission: "hr_payroll.runs.calculate",
+    success: 200,
+    run: async (token) => calculateRun(token, await seedDraftReversal())
   },
   {
     route: "runs/[id]/pay POST",
@@ -2232,11 +2268,21 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         [200, await cancelRun(hr.token, draft.body.data!.id as string)],
         [200, await approveRun(approver.token, runId)],
         [200, await finalizeRun(approver.token, runId)],
-        [409, await payRun(payer.token, runId, { calculationRevision: 2 })],
-        [201, await askReversal(hr.token, runId, await seedPeriod())]
+        [409, await payRun(payer.token, runId, { calculationRevision: 2 })]
       ] as const) {
         expect(answer.status).toBe(status);
       }
+
+      const reversal = await askReversal(hr.token, runId, await seedPeriod());
+
+      expect(reversal.status).toBe(201);
+
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+
+      expect(
+        (await calculateRun(calculator.token, reversal.body.data!.id as string))
+          .status
+      ).toBe(200);
 
       const paid = (await seedRun(second, undefined, CANARY)).runId;
       await advanceRun(paid, "finalized");
@@ -2372,13 +2418,20 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         steps.push(await payRun(payer.token, runId));
         refusals.push(await cancelRun(hr.token, runId));
         steps.push(await runEvents(hr.token, runId));
+        const reversal = await askReversal(hr.token, runId, await seedPeriod());
+        const reversalId = reversal.body.data!.id as string;
+        const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+
         steps.push(
-          await askReversal(hr.token, runId, await seedPeriod()),
+          reversal,
           await cancelRun(
             hr.token,
             (await seedRun(undefined, undefined, CANARY)).runId
-          )
+          ),
+          // The run was paid, so this writes a claim over the canary amount.
+          await calculateRun(calculator.token, reversalId)
         );
+        refusals.push(await calculateRun(calculator.token, reversalId));
 
         await list(hr.token);
         await readOne(hr.token, id);
@@ -2392,10 +2445,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       }
 
       expect(refusals.map((answer) => answer.status)).toEqual([
-        409, 409, 400, 400, 403, 403, 409, 409, 409, 409, 409, 409
+        409, 409, 400, 400, 403, 403, 409, 409, 409, 409, 409, 409, 409
       ]);
       expect(steps.map((answer) => answer.status)).toEqual([
-        200, 200, 200, 200, 201, 200
+        200, 200, 200, 200, 201, 200, 200
       ]);
       expect(JSON.stringify([refusals, steps])).not.toContain(CANARY_DIGITS);
       expect(lines.join("\n")).toContain("payroll_canary_capture_probe");
@@ -2855,35 +2908,6 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           status: string;
         }[]
       )[0]!.status;
-
-    /** What a calculation of a reversal would write: negations, then the claim. */
-    async function calculateReversal(
-      reversalId: string,
-      originalId: string,
-      preparer: string
-    ): Promise<void> {
-      await asPayrollActor(preparer, async (tx) => {
-        await tx`
-          INSERT INTO awcms_hr_payroll_run_lines
-            (tenant_id, run_id, employment_id, element_kind, element_code, amount,
-             basis, reverses_line_id)
-          SELECT tenant_id, ${reversalId}::uuid, employment_id, element_kind,
-                 element_code, -amount, basis, id
-          FROM awcms_hr_payroll_run_lines
-          WHERE tenant_id = ${tenantId} AND run_id = ${originalId}`;
-        await tx`
-          INSERT INTO awcms_hr_payroll_run_lines
-            (tenant_id, run_id, employment_id, element_kind, element_code, amount,
-             basis)
-          SELECT tenant_id, ${reversalId}::uuid, employment_id, 'recovery',
-                 'overpayment', -amount, 'original_net'
-          FROM awcms_hr_payroll_run_lines
-          WHERE tenant_id = ${tenantId} AND run_id = ${originalId}`;
-        await tx`
-          UPDATE awcms_hr_payroll_runs SET status = 'calculated'
-          WHERE id = ${reversalId}`;
-      });
-    }
 
     test("a draft is created in an open period, with a warning when an off-cycle run is beside it", async () => {
       if (!handlerReady) return;
@@ -3431,13 +3455,23 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         "RUN_REVERSAL_OPEN"
       ]);
 
-      // Nothing calculates it yet, so here its request ends in production.
       expect(refusalOf(await approveRun(approver.token, reversalId))).toEqual([
         409,
         "RUN_INVALID_STATE"
       ]);
 
-      await calculateReversal(reversalId, runId, (await seedPerson([])).userId);
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+      const calculated = await calculateRun(calculator.token, reversalId);
+
+      expect(calculated.status).toBe(200);
+      expect(calculated.body.data).toMatchObject({
+        status: "calculated",
+        calculationRevision: 1
+      });
+      expect(JSON.stringify(calculated.body)).not.toContain("98765");
+      expect(
+        refusalOf(await calculateRun(calculator.token, reversalId))
+      ).toEqual([409, "RUN_INVALID_STATE"]);
 
       expect(refusalOf(await approveRun(asker.token, reversalId))).toEqual([
         403,
@@ -3455,6 +3489,22 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(finalized.body.data!.status).toBe("finalized");
       expect(JSON.stringify(finalized.body)).not.toContain("98765");
       expect(await stateOf(runId)).toBe("reversed");
+
+      // The reversal gives the totals back and claims what was paid.
+      const totals = (await admin()`
+        SELECT sum(l.amount) FILTER (WHERE l.element_kind = 'earning') = 0 AS earnings_restored,
+               -sum(l.amount) FILTER (WHERE l.element_kind = 'recovery')
+                 = sum(l.amount) FILTER (WHERE l.run_id = ${runId}) AS claim_is_what_was_paid
+        FROM awcms_hr_payroll_run_lines l
+        WHERE l.run_id IN (${runId}, ${reversalId})`) as Record<
+        string,
+        unknown
+      >[];
+
+      expect(totals[0]).toEqual({
+        earnings_restored: true,
+        claim_is_what_was_paid: true
+      });
 
       // It ends there: it is not paid, and a reversal is not reversed.
       const payer = await seedPerson(["hr_payroll.runs.pay"]);
@@ -3487,6 +3537,176 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         toStatus: "reversed",
         actedBy: asker.userId
       });
+    });
+
+    test("only a reversal is calculated, and not by who asked for it or whom it takes money from", async () => {
+      if (!handlerReady) return;
+      const asker = await seedPerson([
+        "hr_payroll.runs.reverse",
+        "hr_payroll.runs.calculate"
+      ]);
+      const payee = await seedPerson(["hr_payroll.runs.calculate"]);
+      const { runId } = await seedRun(
+        await seedEmployment({ profileId: payee.profileId })
+      );
+
+      expect(refusalOf(await calculateRun(asker.token, runId))).toEqual([
+        409,
+        "RUN_CALCULATION_NOT_AVAILABLE"
+      ]);
+      await advanceRun(runId, "finalized");
+
+      const reversalId = idOf(
+        await askReversal(asker.token, runId, await seedPeriod())
+      );
+
+      expect(refusalOf(await calculateRun(asker.token, reversalId))).toEqual([
+        403,
+        "REVERSAL_REQUESTER_FORBIDDEN"
+      ]);
+      expect(refusalOf(await calculateRun(payee.token, reversalId))).toEqual([
+        403,
+        "OWN_PAY_FORBIDDEN"
+      ]);
+      expect(await stateOf(reversalId)).toBe("draft");
+
+      // Never paid, so there is nothing to claim.
+      const other = await seedPerson(["hr_payroll.runs.calculate"]);
+
+      expect((await calculateRun(other.token, reversalId)).status).toBe(200);
+      expect(
+        await admin()`
+          SELECT element_kind FROM awcms_hr_payroll_run_lines
+          WHERE run_id = ${reversalId}`
+      ).toEqual([{ element_kind: "earning" }]);
+    });
+
+    test("a calculation takes no field from the caller", async () => {
+      if (!handlerReady) return;
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+      const reversalId = await seedDraftReversal();
+
+      expect(
+        refusalOf(
+          await calculateRun(calculator.token, reversalId, undefined, {
+            amount: "1"
+          })
+        )
+      ).toEqual([400, "VALIDATION_ERROR"]);
+      expect(await stateOf(reversalId)).toBe("draft");
+    });
+
+    test("a reversal of several employees negates every kind of line and claims what each received", async () => {
+      if (!handlerReady) return;
+      const asker = await seedPerson(["hr_payroll.runs.reverse"]);
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+      const [first, second, unpaid] = [
+        await seedEmployment(),
+        await seedEmployment(),
+        await seedEmployment()
+      ];
+      const typeId = await seedDraftType();
+      const publisher = (await seedPerson([])).userId;
+      const preparer = (await seedPerson([])).userId;
+      const periodId = await seedPeriod();
+
+      await asPayrollActor(publisher, async (tx) => {
+        await tx`
+          UPDATE awcms_hr_payroll_deduction_types SET status = 'published'
+          WHERE id = ${typeId}`;
+      });
+
+      const runId = await asPayrollActor(preparer, async (tx) => {
+        const runs = (await tx`
+          INSERT INTO awcms_hr_payroll_runs
+            (tenant_id, period_id, kind, currency_code)
+          VALUES (${tenantId}, ${periodId}, 'regular', 'XTS')
+          RETURNING id`) as { id: string }[];
+        const id = runs[0]!.id;
+
+        for (const [employmentId, kind, amount] of [
+          [first, "earning", "1000"],
+          [first, "withholding", "100"],
+          [first, "deduction", "200"],
+          [second, "earning", "500"],
+          [second, "employer_contribution", "50"],
+          [unpaid, "earning", "300"],
+          [unpaid, "withholding", "300"]
+        ] as const) {
+          const isDeduction = kind === "deduction";
+
+          await tx`
+            INSERT INTO awcms_hr_payroll_run_lines
+              (tenant_id, run_id, employment_id, element_kind, element_code,
+               amount, basis, deduction_type_id, evidence_ref)
+            VALUES (${tenantId}, ${id}, ${employmentId}, ${kind}, ${kind},
+                    ${amount}::numeric, 'fixed',
+                    ${isDeduction ? typeId : null},
+                    ${isDeduction ? "doc:invented-1" : null})`;
+        }
+
+        await tx`
+          UPDATE awcms_hr_payroll_runs SET status = 'calculated'
+          WHERE id = ${id}`;
+
+        return id;
+      });
+
+      await advanceRun(runId, "paid");
+
+      const reversalId = idOf(
+        await askReversal(asker.token, runId, await seedPeriod())
+      );
+
+      expect((await calculateRun(calculator.token, reversalId)).status).toBe(
+        200
+      );
+
+      // Every line of the original comes back negated, once.
+      const negated = (await admin()`
+        SELECT count(*)::int AS lines,
+               bool_and(n.amount = -o.amount AND n.element_kind = o.element_kind
+                        AND n.employment_id = o.employment_id) AS exact
+        FROM awcms_hr_payroll_run_lines o
+        JOIN awcms_hr_payroll_run_lines n
+          ON n.reverses_line_id = o.id AND n.run_id = ${reversalId}
+        WHERE o.run_id = ${runId}`) as Record<string, unknown>[];
+
+      expect(negated[0]).toEqual({ lines: 7, exact: true });
+
+      const claims = (await admin()`
+        SELECT employment_id, amount::text AS amount
+        FROM awcms_hr_payroll_run_lines
+        WHERE run_id = ${reversalId} AND reverses_line_id IS NULL`) as {
+        employment_id: string;
+        amount: string;
+      }[];
+
+      // Nobody is asked for money they never received.
+      expect(
+        Object.fromEntries(
+          claims.map((claim) => [claim.employment_id, claim.amount])
+        )
+      ).toEqual({ [first]: "-700.0000", [second]: "-500.0000" });
+    });
+
+    test("of two calculations at once one writes the lines and the other is refused", async () => {
+      if (!handlerReady) return;
+      const one = await seedPerson(["hr_payroll.runs.calculate"]);
+      const other = await seedPerson(["hr_payroll.runs.calculate"]);
+      const reversalId = await seedDraftReversal();
+
+      const answers = await Promise.all([
+        calculateRun(one.token, reversalId),
+        calculateRun(other.token, reversalId)
+      ]);
+
+      expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+      expect(
+        await admin()`
+          SELECT count(*)::int AS lines FROM awcms_hr_payroll_run_lines
+          WHERE run_id = ${reversalId}`
+      ).toEqual([{ lines: 1 }]);
     });
 
     test("an open reversal blocks the payment until it is cancelled", async () => {
@@ -3740,6 +3960,11 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       for (const answer of [
         await newRun(hr.token, id, {}, null),
         await cancelRun(hr.token, id, undefined, null),
+        await calculateRun(
+          (await seedPerson(["hr_payroll.runs.calculate"])).token,
+          id,
+          null
+        ),
         await approveRun(approver.token, id, revision, null),
         await finalizeRun(approver.token, id, revision, null),
         await payRun(payer.token, id, revision, null),

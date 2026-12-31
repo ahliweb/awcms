@@ -62,6 +62,11 @@ export const HR_PAYROLL_GUARDS = {
       activityCode: "runs",
       action: "cancel" as const
     },
+    calculate: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "calculate" as const
+    },
     approve: {
       moduleKey: "hr_payroll",
       activityCode: "runs",

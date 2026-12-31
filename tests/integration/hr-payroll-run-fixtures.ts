@@ -5,11 +5,11 @@
  * handler would set, so a test can only do what the application can do. Seeding of
  * people goes through the admin connection.
  *
- * The runtime role may only read lines and netting approvals until the next slices of
- * Issue #960 bring the calculation and the netting. `allowRunWrites` gives the test
- * database the rights those slices will grant, so that the triggers and constraints are
- * proved against the role that will meet them, and `forbidRunWrites` takes them away
- * again. The rights on runs and events are granted by `sql/1400`.
+ * The runtime role may not remove a line or write a netting approval until the next slices
+ * of Issue #960. `allowRunWrites` gives the test database the rights those slices will
+ * grant, so that the triggers and constraints are proved against the role that will meet
+ * them, and `forbidRunWrites` takes them away again. The rights on runs and events are
+ * granted by `sql/1400`, the INSERT of a line by `sql/1460`.
  */
 import { expect } from "bun:test";
 
@@ -51,7 +51,7 @@ export function asActor<T>(
 
 /** What the next slices of Issue #960 will grant. Never a DELETE, and an UPDATE of a line only to remove it. */
 const RUN_WRITES = [
-  "INSERT, UPDATE (removed_at) ON awcms_hr_payroll_run_lines",
+  "UPDATE (removed_at) ON awcms_hr_payroll_run_lines",
   "INSERT ON awcms_hr_payroll_recovery_approvals"
 ];
 

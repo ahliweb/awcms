@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0eec18d07abb8119d88fdca15e772a32eeba1ae7f06bfc3b9196f65a214745fb -->
+<!-- i18n-source-hash: sha256:4a4aa27d71c1685ce7199d796cfe753357d81e35557ad3766d841e51564a5308 -->
 
 # `hr_payroll`
 
@@ -58,6 +58,7 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET /runs/{id}/lines`                                           | `run_lines.read` (gaji tiap pegawai)                        |
 | `GET /runs/{id}/events`                                          | `runs.read` (siapa mengambil langkah apa)                   |
 | `POST /runs`, `/runs/{id}/cancel`                                | `runs.create`, `runs.cancel`                                |
+| `POST /runs/{id}/calculate` (hanya pembalikan)                   | `runs.calculate`                                            |
 | `POST /runs/{id}/approve`, `/finalize`, `/pay`                   | `runs.approve`, `runs.finalise`, `runs.pay`                 |
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                              |
 
@@ -82,10 +83,12 @@ periode. `application/hr-payroll-run-lifecycle-store.ts` bertanya lebih dulu kep
 yang dipakai trigger, supaya penolakan punya status dan kodenya sendiri; trigger yang
 memutuskan.
 
-**Belum ada:** route yang menghitung run atau menulis baris. Jadi hari ini run yang dibuat lewat
-route hanya dapat dibatalkan. Perhitungan, baris, netting klaim, dan pengganti run yang
-dibalik adalah irisan #960 berikutnya, slip gaji #961. Belum ada layar admin. Modul ini tidak
-memuat tarif pajak maupun aturan negara mana pun.
+**Perhitungan pembalikan (#960, irisan kedua, `sql/1460`).**
+`POST /runs/{id}/calculate` menulis negasi setiap baris run asli beserta klaimnya, di dalam
+database. **Belum ada:** perhitungan run reguler atau off-cycle, jadi run seperti itu yang dibuat
+lewat route hanya dapat dibatalkan. Perhitungan itu, netting klaim, dan pengganti run yang dibalik
+adalah irisan #960 berikutnya, slip gaji #961. Belum ada layar admin. Modul ini tidak memuat tarif
+pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
 

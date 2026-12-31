@@ -107,7 +107,8 @@ describe("permissions", () => {
       "1152_awcms_hr_payroll_run_permissions.sql",
       "1380_awcms_hr_pay_rule_permissions.sql",
       "1390_awcms_hr_payout_account_permissions.sql",
-      "1400_awcms_hr_payroll_run_lifecycle.sql"
+      "1400_awcms_hr_payroll_run_lifecycle.sql",
+      "1460_awcms_hr_payroll_reversal_calculation.sql"
     ]
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
       .join("\n");
