@@ -48,7 +48,8 @@ export type ConversationLockRow = {
 /**
  * Applies one customer-state fact by sequence. A state other than `active`
  * owes nothing: the wait and its due time are cleared, and a withdrawal closes
- * the conversation (it can no longer be answered at all).
+ * the conversation (it can no longer be answered at all). A withdrawal is
+ * terminal, so it applies even when a newer consent change was applied first.
  */
 export async function applyCustomerState(
   tx: Bun.SQL,
@@ -76,7 +77,8 @@ export async function applyCustomerState(
     WHERE tenant_id = ${tenantId}
       AND source_kind = ${sourceKind}
       AND source_ref = ${sourceRef}
-      AND customer_state_sequence < ${sequence}::bigint
+      AND (${closes}::boolean
+           OR customer_state_sequence < ${sequence}::bigint)
       AND customer_state <> 'withdrawn'
     RETURNING id
   `) as { id: string }[];

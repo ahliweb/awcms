@@ -300,8 +300,10 @@ describe("the purge", () => {
 });
 
 describe("the descriptors, the ledger and the job registry agree", () => {
-  const descriptors = (syncStorageModule.dataLifecycle ?? []).filter((d) =>
-    d.key.startsWith("sync_storage.sync_")
+  // The push batches are on the generic engine instead (Issue #1397).
+  const descriptors = (syncStorageModule.dataLifecycle ?? []).filter(
+    (d) =>
+      d.key.startsWith("sync_storage.sync_") && d.executionMode === "delegated"
   );
 
   test("both tables are delegated, and point at the job and at functions that exist", () => {

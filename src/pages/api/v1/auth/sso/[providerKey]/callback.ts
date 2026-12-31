@@ -1,6 +1,9 @@
 import type { APIRoute } from "astro";
 
-import { clearPrincipalLockoutForIdentity } from "../../../../../../modules/identity-access/application/principal-store";
+import {
+  clearPrincipalLockoutForIdentity,
+  lockAndCheckMfaReenrollmentForIdentity
+} from "../../../../../../modules/identity-access/application/principal-store";
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import {
@@ -21,6 +24,7 @@ import {
   clearSsoBrowserBindingCookie,
   readSsoBrowserBindingCookie
 } from "../../../../../../lib/auth/sso-browser-binding";
+import { REENROLLMENT_UNAVAILABLE_MESSAGE } from "../../../../../../modules/identity-access/application/mfa";
 import { completeTenantSsoCallback } from "../../../../../../modules/identity-access/application/tenant-sso";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import {
@@ -38,7 +42,8 @@ import {
  * `state`/nonce/
  * PKCE/ID-token are all validated cryptographically before any claim is trusted
  * (`completeTenantSsoCallback`). MFA is always checked before session creation
- * (fail-closed). On success mints an awcms OPAQUE session (never the ID token
+ * (fail-closed). A person whose second factor a restore took away (ADR-0209)
+ * gets `MFA_ENROLLMENT_REQUIRED` and an enrollment grant instead. On success mints an awcms OPAQUE session (never the ID token
  * itself) at `aal1` — an active MFA factor routes through `MFA_REQUIRED` to an
  * aal2 session instead. The post-login redirect is the server-validated
  * same-origin `returnTo` captured at `start`, defaulting to `/admin` (never a
@@ -122,14 +127,49 @@ export const GET: APIRoute = async ({
         : result.code === "SSO_ALREADY_LINKED"
           ? 409
           : result.code === "ACCESS_DENIED" ||
-              result.code === "SSO_PROVIDER_DISABLED"
+              result.code === "SSO_PROVIDER_DISABLED" ||
+              result.code === "MFA_DISABLED"
             ? 403
             : 401;
 
     return fail(
       status,
       result.code,
-      "SSO sign-in could not be completed. Please try again."
+      result.code === "MFA_DISABLED"
+        ? REENROLLMENT_UNAVAILABLE_MESSAGE
+        : "SSO sign-in could not be completed. Please try again."
+    );
+  }
+
+  if (result.outcome === "mfa_enrollment_required") {
+    await withTenantOrThrow(sql, result.tenantId, (tx) =>
+      recordAuditEvent(tx, {
+        tenantId: result.tenantId,
+        moduleKey: "identity_access",
+        action: "mfa_enrollment_required",
+        resourceType: "identity",
+        resourceId: result.identityId,
+        severity: "warning",
+        message:
+          "SSO sign-in verified; a new second factor is required after a restore before a session is issued.",
+        attributes: {
+          method: "sso",
+          providerKey,
+          reason: "restored_second_factor"
+        },
+        correlationId: locals.correlationId
+      })
+    );
+
+    return fail(
+      401,
+      "MFA_ENROLLMENT_REQUIRED",
+      "Multi-factor authentication enrollment is required before sign-in can complete.",
+      {},
+      {
+        mfaEnrollmentToken: result.enrollmentToken,
+        expiresAt: result.enrollmentExpiresAt.toISOString()
+      }
     );
   }
 
@@ -188,6 +228,12 @@ export const GET: APIRoute = async ({
   const policy = resolveLoginPolicyConfig();
 
   const mintResult = await withTenant(sql, result.tenantId, async (tx) => {
+    // ADR-0209 — judged again where the session is written: the callback was
+    // judged in an earlier transaction, and a replay may have run since.
+    if (await lockAndCheckMfaReenrollmentForIdentity(tx, result.identityId)) {
+      return null;
+    }
+
     await tx`
       UPDATE awcms_identities
       SET last_login_at = ${now}
@@ -246,6 +292,15 @@ export const GET: APIRoute = async ({
 
   if (mintResult instanceof Response) {
     return mintResult;
+  }
+
+  // The next sign-in attempt is answered with the enrollment grant.
+  if (mintResult === null) {
+    return fail(
+      403,
+      "ACCESS_DENIED",
+      "SSO sign-in could not be completed. Please try again."
+    );
   }
 
   setSessionCookies(

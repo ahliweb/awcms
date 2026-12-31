@@ -272,7 +272,11 @@ import {
 } from "../src/lib/edge-cache/cdn-purge-config";
 import { validateEnv } from "./validate-env";
 import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
-import { PAYROLL_ADDENDUM_GATED_MODULE_KEYS } from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import {
+  PAYROLL_ADDENDUM_GATED_MODULE_KEYS,
+  readPayrollAddendumFromEnv
+} from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import { resolvePayoutAccountRings } from "../src/lib/security/payout-account-rings";
 
 export type CheckSeverity = "critical" | "warning" | "info";
 export type CheckStatus = "pass" | "fail";
@@ -299,8 +303,10 @@ function errorMessage(error: unknown): string {
 
 /**
  * Heuristic, not a full secret-scanner. It flags lines that look like
- * `<name containing password/secret/apiKey/token> = "<literal>"` (or the
- * object-literal form `name: "<literal>"`), where:
+ * `<name containing password/secret/apiKey/token> = "<literal>"`, the
+ * object-literal form `name: "<literal>"`, the same with a quoted key
+ * (`"x-api-key": "<literal>"`, so `package.json` is covered) or a `string`
+ * type annotation (`name: string = "<literal>"`), where:
  *
  * - the line does NOT mention `process.env` (a fallback like
  *   `token: process.env.TOKEN ?? "..."` reads from env, not hardcoded);
@@ -312,22 +318,56 @@ function errorMessage(error: unknown): string {
  *   `...`, `redacted`, `todo`) or an i18n/error-code lookup key.
  *
  * Known limitations (documented, not silently hidden):
+ * - A line that mentions `process.env` is skipped as a whole, so a literal
+ *   elsewhere on that line is not seen. For a wrapped literal this covers the
+ *   joined pair of lines.
+ * - Of the type annotations only `string` (optionally `| null` or
+ *   `| undefined`) is read. `apiKey!: string` and `apiKey: null | string` are
+ *   not; `apiKey: ApiKey = "..."` matches only because the type name holds a
+ *   keyword.
+ * - Not read: a value behind `??` or parentheses, a call argument
+ *   (`headers.set("x-api-key", "...")`), the branches of a ternary, and a
+ *   quoted key that holds `.`, `:` or `/`.
+ * - A wrapped literal is read only when the name and its `=` or `:` end one
+ *   line and the literal starts the very next one. A comment or an open
+ *   bracket in between, or a type annotation wrapped on its own, hides it.
+ * - A second assignment written inside the value of an earlier match is judged
+ *   only when that earlier match was excluded.
  * - Cannot see through string concatenation, or through the VALUE of a
  *   template literal it skips (see `TEMPLATE_INTERPOLATION_MARKER` below): a
  *   secret assembled at runtime from pieces is invisible to a line regex.
  * - A variable whose name merely contains one of the four keywords is the
- *   dominant false-positive source, and this repo has ELEVEN of them — not
- *   zero, as this comment claimed until the exclusions below were written.
- *   They fall into exactly three shapes (a string-literal UNION type, a
- *   `_PREFIX`/`_HEADER`/`_ACTION` constant naming a wire label rather than
- *   holding a credential, and an interpolated template literal), each excluded
- *   narrowly and separately below. Anything outside those three shapes still
- *   fires, including on a name ending in one of the three suffixes.
- * - Only scans `src/`, `scripts/`, and root config files. `tests/` is
- *   excluded so test fixtures never count as findings.
+ *   dominant false-positive source. Each known shape is excluded narrowly and
+ *   separately below; anything outside those shapes still fires.
+ * - Only scans the `.ts`, `.astro` and `.mjs` files of `src/` and `scripts/`,
+ *   `astro.config.mjs` and `package.json`. `tests/` is excluded so test
+ *   fixtures never count as findings.
  */
-const HARDCODED_SECRET_PATTERN =
-  /(^|[^.\w])([A-Za-z0-9_$]*(?:password|secret|api[_-]?key|token)[A-Za-z0-9_$]*)\s*(?<![=!<>])[:=](?!=)\s*(["'`])([^"'`]{3,})["'`]/i;
+const SECRET_KEYWORD = "(?:password|secret|api[_-]?key|token)";
+// Either a quoted key (which may hold `-`, as a header name does), or an
+// identifier with an optional `string` annotation in front of its `=`.
+const SECRET_TARGET =
+  `(?:(["'])(?<key>[\\w$-]*${SECRET_KEYWORD}[\\w$-]*)\\2\\]?` +
+  `|(?<id>[A-Za-z0-9_$]*${SECRET_KEYWORD}[A-Za-z0-9_$]*)` +
+  `(?:\\s*\\??\\s*:\\s*string(?:\\s*\\|\\s*(?:null|undefined))*(?=\\s*=))?)` +
+  `\\s*(?<![=!<>])(?<separator>[:=])(?!=)`;
+
+const HARDCODED_SECRET_PATTERN = new RegExp(
+  `(^|[^.\\w])${SECRET_TARGET}\\s*(?<quote>["'\x60])(?<value>[^"'\x60]{3,})["'\x60]`,
+  "i"
+);
+
+/** A line that stops at the `=` or `:`, so that its value is on the next one. */
+const WRAPPED_ASSIGNMENT_PATTERN = new RegExp(
+  `(^|[^.\\w])${SECRET_TARGET}\\s*$`,
+  "i"
+);
+
+// Each scan works on a copy, so this shared global regex keeps no state.
+const EVERY_HARDCODED_SECRET = new RegExp(
+  HARDCODED_SECRET_PATTERN.source,
+  "gi"
+);
 
 const PLACEHOLDER_VALUE_PATTERN = /^(\*+|x+|change-?me|redacted|todo|\.{3})$/i;
 
@@ -416,12 +456,22 @@ const WIRE_LABEL_LIKE_VALUE_PATTERN =
  */
 const TEMPLATE_INTERPOLATION_MARKER = "${";
 
+/**
+ * A quoted value that is one interpolation and nothing else: `${name}`, or the
+ * start of a call that the value pattern cut at a quote (`${list.join(`). This
+ * is a shell assignment written inside a template literal. A literal before,
+ * after or inside it (a suffix, a `??` fallback) does not fit.
+ */
+const WHOLE_INTERPOLATION_VALUE = /^\$\{[\w.$]+(?:(?:\(\))?\}|\()$/;
+
+// `:(glob)` lets `**/` match no directory at all; without it the files directly
+// under `src/` and `scripts/` are not listed.
 const SECRET_SCAN_PATHSPECS = [
-  "src/**/*.ts",
-  "src/**/*.astro",
-  "src/**/*.mjs",
-  "scripts/**/*.ts",
-  "scripts/**/*.mjs",
+  ":(glob)src/**/*.ts",
+  ":(glob)src/**/*.astro",
+  ":(glob)src/**/*.mjs",
+  ":(glob)scripts/**/*.ts",
+  ":(glob)scripts/**/*.mjs",
   "astro.config.mjs",
   "package.json"
 ];
@@ -431,40 +481,192 @@ const SECRET_SCAN_PATHSPECS = [
 // known-safe placeholder strings. A secret scanner should not flag itself.
 const SECRET_SCAN_SELF_EXCLUDE = "scripts/security-readiness.ts";
 
-export function scanLineForHardcodedSecret(line: string): string | null {
+/**
+ * Values that carry no secret whatever the name is: a boolean, a redaction
+ * marker, and a template made of `<placeholder>` parts (the whole value, so a
+ * generated password that merely contains `<` and `>` still fires).
+ */
+const NON_SECRET_VALUE_PATTERNS = [
+  /^(?:true|false)$/,
+  /^\[redacted(?:-[a-z]+)*\]$/,
+  /^(?:[a-z]{1,8}\d{0,2}\.)?<[a-z][A-Za-z]*>(?:\.<[a-z][A-Za-z]*>)*$/
+];
+
+/**
+ * Shapes where BOTH the name and the value must agree, each written for one
+ * kind of line in this repo: a DOM element id, a form field name, a CSS path,
+ * a lock name, a generated-block marker, a database role name, an error
+ * message, a dummy password hash, a key-derivation purpose prefix, and a token
+ * format version. They are deliberately tight. The residual trade is a real
+ * secret that has exactly the shape AND sits under a name that lies about it.
+ */
+const NAMED_VALUE_EXCLUSIONS: ReadonlyArray<{ name: RegExp; value: RegExp }> = [
+  { name: /^secretId$/, value: /^[a-z]+(?:-[a-z]+)*-secret$/ },
+  { name: /TokenField$/, value: /^[a-z]+(?:[A-Z][a-z]+)*Token$/ },
+  {
+    name: /^(?:tokensPath|TOKENS_FILE)$/,
+    value: /^\/?src(?:\/[a-z][a-z-]*)+\.css$/
+  },
+  // An advisory lock is named after its job.
+  { name: /_LOCK_NAME$/, value: /^[a-z]+(?:-[a-z]+)*:[a-z]+(?:-[a-z]+)*$/ },
+  // The comment that marks where a generated block begins or ends.
+  {
+    name: /_(?:BEGIN|END)$/,
+    value: /^# (?:BEGIN|END) GENERATED: [a-z ():-]+$/
+  },
+  { name: /_ROLE(?:_NAME)?$/, value: /^awcms(?:_[a-z]+)+$/ },
+  // A sentence for a person: four or more words of letters only.
+  { name: /_MESSAGE$/, value: /^[A-Za-z]+(?: [A-Za-z]+){3,}\.? ?$/ },
+  // A password hash of a fixed string, verified so that a missing account costs
+  // the same time as a wrong password.
+  { name: /^DUMMY_PASSWORD_HASH$/, value: /^\$argon2id\$/ },
+  { name: /_PREFIX$/, value: /^[a-z]+(?:_[a-z]+)*:v\d{1,2}:$/ },
+  { name: /_TOKEN_VERSION$/, value: /^[a-z]{1,4}\d{1,2}$/ }
+];
+
+/**
+ * Literals that were read one by one and are fixtures of a throwaway local or
+ * CI environment, or of a schema format. File, name and value must all be
+ * equal: a changed value, or the same line in another file, fires again.
+ */
+const REVIEWED_FIXTURE_LITERALS = [
+  ["scripts/api-contract-fixtures.ts", "password", "example-password"],
+  ["scripts/ci-local.ts", "E2E_PASSWORD", "e2e-password-123"],
+  ["scripts/restore-drill.ts", "APP_PASSWORD", "drill_app_role_password"],
+  ["scripts/restore-drill.ts", "WORKER_PASSWORD", "drill_worker_role_password"]
+] as const;
+
+const SECRET_WORD_AT_END = /(?:password|secret|key|token)s?_?\d*$/;
+
+/**
+ * A lookup table entry that maps a key to its own snake_case spelling, such as
+ * `passwordReset: "password_reset"`. Only the object form (`:`), and never a
+ * value that ends in a secret word: `adminPassword: "admin_password"` is a
+ * default credential. `api_token` and `bot_token` are the two credential FIELD
+ * names that are listed by themselves.
+ */
+function isSelfNamingEntry(
+  name: string,
+  separator: string,
+  value: string
+): boolean {
+  const snakeName = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+
+  return (
+    separator === ":" &&
+    value === snakeName &&
+    (/^(?:api|bot)_token$/.test(value) || !SECRET_WORD_AT_END.test(value))
+  );
+}
+
+/**
+ * `job: SocialTokenJob = "social-publishing:token-exchange"`: what matched as
+ * the name is the TYPE of a parameter, and the value is a job name. The
+ * identifier in front of the colon must not look like a secret itself.
+ */
+function isJobNameDefault(
+  before: string,
+  name: string,
+  value: string
+): boolean {
+  const declared = /([A-Za-z0-9_$]+)\??\s*:\s*$/.exec(before)?.[1];
+
+  return (
+    declared !== undefined &&
+    !/password|secret|api[_-]?key|token/i.test(declared) &&
+    /Job$/.test(name) &&
+    /^[a-z]+(?:-[a-z]+)*:[a-z]+(?:-[a-z]+)*$/.test(value)
+  );
+}
+
+export function scanLineForHardcodedSecret(
+  line: string,
+  file?: string
+): string | null {
   if (line.includes("process.env")) {
     return null;
   }
 
-  const match = HARDCODED_SECRET_PATTERN.exec(line);
+  // Every match: an excluded entry must not hide the next one, including one
+  // written inside its own value, so the search resumes at the opening quote.
+  const pattern = new RegExp(EVERY_HARDCODED_SECRET);
+  let match: RegExpExecArray | null;
 
-  if (!match) {
-    return null;
+  while ((match = pattern.exec(line)) !== null) {
+    const [whole, lead = ""] = match;
+    const { key, id, separator, quote, value } = match.groups!;
+    const name = key ?? id;
+
+    if (!name || !separator || !quote || !value) {
+      continue;
+    }
+
+    // What follows the closing quote — the only way to tell a string-literal
+    // UNION apart from an assignment, since both start identically.
+    const rest = line.slice(match.index + whole.length);
+    const before = line.slice(0, match.index + lead.length);
+
+    const excluded =
+      PLACEHOLDER_VALUE_PATTERN.test(value) ||
+      I18N_KEY_LIKE_VALUE_PATTERN.test(value) ||
+      STRING_LITERAL_UNION_CONTINUATION.test(rest) ||
+      (quote === "`" && value.includes(TEMPLATE_INTERPOLATION_MARKER)) ||
+      WHOLE_INTERPOLATION_VALUE.test(value) ||
+      // `shown ? "password" : "text"` is a ternary, not a key.
+      (key !== undefined && separator === ":" && /\?\s*$/.test(before)) ||
+      (ENV_VAR_NAME_HOLDER_NAME_PATTERN.test(name) &&
+        ENV_VAR_NAME_LIKE_VALUE_PATTERN.test(value)) ||
+      (WIRE_LABEL_HOLDER_NAME_PATTERN.test(name) &&
+        WIRE_LABEL_LIKE_VALUE_PATTERN.test(value)) ||
+      // The exclusions below judge the whole value, so they apply only when
+      // the literal ends with the quote it started with: the pattern also
+      // ends a value at another kind of quote (`"true'..."`).
+      (whole.endsWith(quote) &&
+        (NON_SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value)) ||
+          NAMED_VALUE_EXCLUSIONS.some(
+            (shape) => shape.name.test(name) && shape.value.test(value)
+          ) ||
+          REVIEWED_FIXTURE_LITERALS.some(
+            (entry) =>
+              entry[0] === file && entry[1] === name && entry[2] === value
+          ) ||
+          isSelfNamingEntry(name, separator, value) ||
+          isJobNameDefault(before, name, value)));
+
+    if (!excluded) {
+      return name;
+    }
+
+    // The quote itself stays in reach: it is the character in front of a name.
+    pattern.lastIndex = match.index + whole.length - value.length - 2;
   }
 
-  const name = match[2];
-  const quote = match[3];
-  const value = match[4];
-  // What follows the closing quote — the only way to tell a string-literal
-  // UNION apart from an assignment, since both start identically.
-  const rest = line.slice(match.index + match[0].length);
+  return null;
+}
 
-  if (
-    !name ||
-    !value ||
-    PLACEHOLDER_VALUE_PATTERN.test(value) ||
-    I18N_KEY_LIKE_VALUE_PATTERN.test(value) ||
-    STRING_LITERAL_UNION_CONTINUATION.test(rest) ||
-    (quote === "`" && value.includes(TEMPLATE_INTERPOLATION_MARKER)) ||
-    (ENV_VAR_NAME_HOLDER_NAME_PATTERN.test(name) &&
-      ENV_VAR_NAME_LIKE_VALUE_PATTERN.test(value)) ||
-    (WIRE_LABEL_HOLDER_NAME_PATTERN.test(name) &&
-      WIRE_LABEL_LIKE_VALUE_PATTERN.test(value))
-  ) {
-    return null;
-  }
+/**
+ * Every finding of one file, by line number. A line that stops at the `=` or
+ * `:` is also judged together with the literal the formatter moved below it,
+ * after the line alone, so that the next line cannot hide its own finding.
+ */
+export function scanSourceForHardcodedSecrets(
+  content: string,
+  file?: string
+): Array<{ line: number; name: string }> {
+  const lines = content.split("\n");
 
-  return name;
+  return lines.flatMap((line, index) => {
+    const next = lines[index + 1]?.trim() ?? "";
+    const wrapped =
+      /^["'`]/.test(next) && WRAPPED_ASSIGNMENT_PATTERN.test(line);
+    const name =
+      scanLineForHardcodedSecret(line, file) ??
+      (wrapped
+        ? scanLineForHardcodedSecret(`${line.trimEnd()} ${next}`, file)
+        : null);
+
+    return name ? [{ line: index + 1, name }] : [];
+  });
 }
 
 export async function checkNoHardcodedSecret(
@@ -488,15 +690,10 @@ export async function checkNoHardcodedSecret(
 
     for (const file of trackedFiles) {
       const content = await readFile(path.join(rootDir, file), "utf8");
-      const lines = content.split("\n");
 
-      lines.forEach((line, index) => {
-        const hit = scanLineForHardcodedSecret(line);
-
-        if (hit) {
-          findings.push(`${file}:${index + 1} (variable "${hit}")`);
-        }
-      });
+      for (const hit of scanSourceForHardcodedSecrets(content, file)) {
+        findings.push(`${file}:${hit.line} (variable "${hit.name}")`);
+      }
     }
 
     if (findings.length > 0) {
@@ -965,12 +1162,14 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // second layer (they bind every role): no DELETE, born active, UPDATE only
   // to release.
   awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
-  // Issue #957 / `sql/1153`. NOT retired -- payroll runs. Nothing writes them yet, so the
-  // runtime only reads them. Issue #960 brings the routes, grants what they need and moves
-  // these entries to the descriptor of `hr_payroll`.
-  awcms_hr_payroll_runs: ["SELECT"],
+  // Issue #957 / `sql/1153`. NOT retired -- the lines of a payroll run. Nothing writes them
+  // yet, so the runtime only reads them. The calculation, a later slice of Issue #960, grants
+  // what it needs and moves this entry to the descriptor of `hr_payroll`.
   awcms_hr_payroll_run_lines: ["SELECT"],
-  awcms_hr_payroll_run_events: ["SELECT"],
+  // Issue #960 / `sql/1400`. NOT retired -- the event log of a run, append-only. Only the
+  // trigger of a run writes it, with the rights of the runtime, so no code of the module
+  // does and the entry is here and not in its descriptor.
+  awcms_hr_payroll_run_events: ["SELECT", "INSERT"],
   // Issue #2352 / `sql/1340`. NOT retired -- channel credentials, still stored,
   // replaced and erased by the runtime. Its SELECT is COLUMN-level, every column
   // but `ciphertext`; the exact columns are pinned by
@@ -978,10 +1177,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
   // `sql/1154`: the approval of a netting. The same.
   awcms_hr_payroll_recovery_approvals: ["SELECT"],
-  // Issue #958 / `sql/1240`. Pay rules. The routes that write them are a later change
-  // of the same issue, which grants what they need.
-  awcms_hr_pay_rule_sets: ["SELECT"],
-  awcms_hr_pay_rule_versions: ["SELECT"],
+  // Issue #958 / `sql/1381`. NOT retired -- what was decided about each finalized run
+  // when a pay rule was published for its period. Only the trigger of a publication
+  // writes it, with the rights of the runtime, and it is append-only. It is here and
+  // not in the descriptor because no code of the module writes it.
+  awcms_hr_payroll_rule_run_decisions: ["SELECT", "INSERT"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to
@@ -2186,14 +2386,21 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // `bun run domain-events:deliveries:purge`.
   awcms_domain_event_deliveries: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   awcms_domain_event_consumer_state: ["SELECT"],
-  awcms_domain_event_consumer_effects: ["SELECT", "INSERT"],
+  // DELETE added by `sql/1430` (Issue #1397) for the generic age purge, here and
+  // on the other run histories and rollups it names.
+  awcms_domain_event_consumer_effects: ["SELECT", "INSERT", "DELETE"],
   // SELECT added by `sql/127` — `ON CONFLICT (…) DO UPDATE` reads the arbiter.
-  awcms_domain_event_activity_daily: ["INSERT", "UPDATE", "SELECT"],
+  awcms_domain_event_activity_daily: ["INSERT", "UPDATE", "SELECT", "DELETE"],
   awcms_reporting_projection_cursors: ["SELECT", "INSERT", "UPDATE"],
   awcms_reporting_projection_metrics: ["SELECT", "INSERT", "UPDATE"],
   // SELECT added by `sql/127` — `ON CONFLICT (…) DO UPDATE` reads the arbiter.
   awcms_reporting_projection_state: ["INSERT", "UPDATE", "SELECT"],
-  awcms_reporting_rebuild_runs: ["SELECT", "UPDATE"],
+  awcms_reporting_rebuild_runs: ["SELECT", "UPDATE", "DELETE"],
+  // sql/1430: no job writes these; the generic age purge deletes them.
+  awcms_reporting_reconciliation_runs: ["SELECT", "DELETE"],
+  awcms_sync_push_batches: ["SELECT", "DELETE"],
+  // sql/1430: SELECT is COLUMN-ONLY (WORKER_COLUMN_GRANTS), never `token_hash`.
+  awcms_theming_preview_sessions: ["DELETE"],
   awcms_reporting_scheduled_exports: ["SELECT"],
   // sql/191 (Issue #1969): DELETE for reporting:exports:purge, bounded per row by
   // a RESTRICTIVE floor (REPORTING_EXPORT_RETENTION_FLOOR_POLICIES). Still no
@@ -2423,7 +2630,7 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // action on awcms_app; the worker only purges it. Settings are read-only
   // (the reconcile never rewrites tenant config).
   awcms_site_search_documents: ["SELECT", "INSERT", "UPDATE", "DELETE"],
-  awcms_site_search_index_runs: ["SELECT", "INSERT", "UPDATE"],
+  awcms_site_search_index_runs: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   awcms_site_search_index_failures: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   awcms_site_search_query_log: ["SELECT", "DELETE"],
   awcms_site_search_settings: ["SELECT"],
@@ -2845,6 +3052,10 @@ export const WORKER_COLUMN_GRANTS: Record<
     UPDATE: ["status", "decided_by", "decided_at", "updated_at"]
   },
   awcms_hr_employments: { UPDATE: ["updated_at"] },
+  // sql/1430 (Issue #1397): the age purge of preview sessions reads these only.
+  awcms_theming_preview_sessions: {
+    SELECT: ["id", "tenant_id", "expires_at"]
+  },
   // sql/1320 (Issue #2463): the archive pass marks what it has written.
   awcms_subject_requests: { UPDATE: ["archived_at"] },
   // sql/414 (Issue ahliweb/awcms#1335): the omes_control workflow-verdict settler
@@ -3184,7 +3395,7 @@ export const WORKER_COLUMN_GRANTS: Record<
   // adds `contact_ref` and the response stamps; the worker guard trigger moves
   // the stamps only to what a stored reply event says. The worker may also
   // append events, so for a neutral source this is not proof of a real reply
-  // (residual risk, inbox README).
+  // (residual risk, inbox README). sql/1371 adds `source_module`, on INSERT only.
   awcms_inbox_conversations: {
     SELECT: [
       "id",
@@ -3222,7 +3433,8 @@ export const WORKER_COLUMN_GRANTS: Record<
       "business_scope_id",
       "first_inbound_at",
       "last_inbound_at",
-      "contact_ref"
+      "contact_ref",
+      "source_module"
     ],
     UPDATE: [
       "business_scope_type",
@@ -4513,6 +4725,31 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   command: "d" as const,
   expression
 }));
+
+/**
+ * sql/1430 (Issue #1397): the floors under the age purge of the two tables where
+ * a row gone too early does harm. A push batch is what makes a resent batch a
+ * duplicate; an effect marker is what stops a second delivery from applying an
+ * effect twice. Each uses the shortest period its descriptor allows.
+ */
+export const OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_sync_push_batches",
+      expression: "(created_at < (now() - '90 days'::interval))"
+    },
+    {
+      table: "awcms_domain_event_consumer_effects",
+      expression:
+        "((applied_at < (now() - '180 days'::interval)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_domain_event_deliveries d WHERE ((d.tenant_id = awcms_domain_event_consumer_effects.tenant_id) AND (d.consumer_name = awcms_domain_event_consumer_effects.consumer_name) AND (d.event_id = awcms_domain_event_consumer_effects.event_id))))))"
+    }
+  ].map(({ table, expression }) => ({
+    table,
+    policy: `${table}_worker_retention_floor`,
+    role: WORKER_ROLE,
+    command: "d" as const,
+    expression
+  }));
 
 /**
  * sql/880 (Issue #1834): the BEFORE INSERT OR UPDATE trigger that is the ONLY
@@ -11220,6 +11457,10 @@ export const SOCIAL_TOKEN_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "purpose"
     ]
   },
+  // sql/1410 (Issue #2358): which app secret a tenant's connector uses.
+  awcms_channel_provider_apps: {
+    SELECT: ["tenant_id", "provider", "app_id", "secret_id"]
+  },
   awcms_channel_oauth_states: {
     // `purpose`: sql/1110, compared by the insert trigger of the connections.
     SELECT: ["id", "tenant_id", "pkce_secret_id", "requested_scopes", "purpose"]
@@ -11270,6 +11511,12 @@ const SOCIAL_TOKEN_SECRET_VIEW = [
   // target the transition guard admits), so the guard can see it.
   "((purpose = ANY (ARRAY['provider_access_token'::text, 'provider_refresh_token'::text])) AND (created_by IS NULL) AND (created_at = now()))"
 ].join(" OR ");
+
+/**
+ * sql/1410: the role also READS the app secret of a tenant's own provider app,
+ * through the row that references it. The delete policy keeps the narrower view.
+ */
+const SOCIAL_TOKEN_SECRET_READ_VIEW = `${SOCIAL_TOKEN_SECRET_VIEW} OR ((purpose = 'provider_app_secret'::text) AND (EXISTS ( SELECT 1 FROM awcms_channel_provider_apps p WHERE ((p.tenant_id = awcms_channel_secrets.tenant_id) AND (p.secret_id = awcms_channel_secrets.id)))))`;
 
 /**
  * sql/479: every row and value bound of `awcms_social_token`, pinned with its
@@ -11347,7 +11594,7 @@ export const SOCIAL_TOKEN_PINNED_POLICIES: readonly PinnedPolicy[] = [
     policy: "awcms_channel_secrets_social_token_read",
     role: SOCIAL_TOKEN_ROLE,
     command: "r",
-    expression: `(${SOCIAL_TOKEN_SECRET_VIEW})`
+    expression: `(${SOCIAL_TOKEN_SECRET_READ_VIEW})`
   },
   {
     table: "awcms_channel_secrets",
@@ -12562,6 +12809,13 @@ export async function checkWorkerSetupRoleGrants(
 
       if (subjectRequestMark) findings.push(subjectRequestMark);
 
+      // sql/1430 (Issue #1397): push batches and effect markers never go early.
+      for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       // sql/1210 (Issue #2434): the age purge never deletes a row in force.
       for (const pin of AGE_PURGE_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
@@ -13569,6 +13823,11 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   "awcms_profile_identifiers.value_hash_keyed",
   "awcms_procurement_supplier_identifiers.value_encrypted",
   "awcms_procurement_supplier_identifiers.value_hash_keyed",
+  // hr_payroll (sql/1391, ADR-0137, Issue #959): the envelope ciphertext of the
+  // bank or wallet account number of an employee, and its keyed hash (an offline
+  // guessing oracle for a short number). Only awcms_app holds a privilege there.
+  "awcms_hr_payout_accounts.account_ciphertext",
+  "awcms_hr_payout_accounts.account_hash",
   // Channel accounts control plane (sql/318, ADR-0148): per-account webhook
   // callback token hashes and in-flight OAuth state hashes. The envelope-
   // encrypted provider secret (`awcms_channel_secrets.ciphertext`) is a
@@ -16670,6 +16929,50 @@ export function checkIdentifierProtectionRingsConfigured(
   };
 }
 
+/**
+ * The key rings of payout accounts (Issue #959, ADR-0137). Not a third entry of the
+ * list above: `hr_payroll` is `experimental` and refused for everybody until its DPIA
+ * addendum is recorded (Issue #1449), so missing rings are a failure only from then
+ * on. Rings that are set and unusable are a failure at once. Names and the kind of
+ * problem only, never key material.
+ */
+export function checkPayoutAccountRingsConfigured(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name = "Payout account key rings are usable where payroll is on";
+  const severity: CheckSeverity = "critical";
+  const isSet = [env.HR_PAYOUT_ENCRYPTION_KEYS, env.HR_PAYOUT_HASH_KEYS].some(
+    (value) => (value ?? "").trim() !== ""
+  );
+
+  if (!isSet && !readPayrollAddendumFromEnv(env).ok) {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence:
+        "Payroll is switched off in this deployment and no payout account key is set; none is needed."
+    };
+  }
+
+  const resolved = resolvePayoutAccountRings(env);
+
+  return resolved.ok
+    ? {
+        name,
+        severity,
+        status: "pass",
+        evidence:
+          "HR_PAYOUT_ENCRYPTION_KEYS and HR_PAYOUT_HASH_KEYS parse and share no key with each other or with the identifier rings."
+      }
+    : {
+        name,
+        severity,
+        status: "fail",
+        evidence: `${resolved.reason} Adding, revealing and re-keying payout accounts is refused with 503.`
+      };
+}
+
 // ---------------------------------------------------------------------------
 // Ciphertext rows per key id, per ring (warning) — Issue #1098
 // ---------------------------------------------------------------------------
@@ -16680,6 +16983,8 @@ type KeyIdCountInput = {
   rekeyCommand: string;
   /** Replaces the "Run `bun run <rekeyCommand>`" advice when a dataset has no re-key job. */
   remedy?: string;
+  /** Said with a pass: what the count of rows cannot see. */
+  passNote?: string;
   ring: { ok: true; keys: { id: string }[] } | { ok: false };
   count: typeof countPushAuthSecretsByKeyId;
 };
@@ -16758,7 +17063,7 @@ async function checkCiphertextKeyIdDistribution(
       name,
       severity,
       status: "pass",
-      evidence: `Every ciphertext row is under the active key "${activeKeyId}" (rows per key id: ${summary}); no old key in ${input.ringEnv} is still needed.`
+      evidence: `Every ciphertext row is under the active key "${activeKeyId}" (rows per key id: ${summary}); no old key in ${input.ringEnv} is still needed.${input.passNote ? ` ${input.passNote}` : ""}`
     };
   } catch (error) {
     return {
@@ -16781,6 +17086,63 @@ export function checkPushAuthSecretKeyIds(
     rekeyCommand: "push:auth-secret:rekey",
     ring: ring.ok ? ring : { ok: false },
     count: countPushAuthSecretsByKeyId
+  });
+}
+
+/** Payout accounts of one tenant per key id of the ciphertext or of the hash. Ids and counts only. */
+function countPayoutAccountsByKeyId(
+  half: "ciphertext" | "hash"
+): KeyIdCountInput["count"] {
+  return (sql, tenantId) =>
+    withTenantOrThrow(
+      sql,
+      tenantId,
+      async (tx) => {
+        const rows = (await tx`
+          SELECT CASE WHEN ${half === "ciphertext"}
+                      THEN split_part(account_ciphertext, ':', 2)
+                      ELSE hash_key_id END AS key_id,
+                 count(*)::int AS rows
+          FROM awcms_hr_payout_accounts
+          WHERE tenant_id = ${tenantId}
+          GROUP BY 1
+        `) as { key_id: string; rows: number }[];
+
+        return Object.fromEntries(rows.map((row) => [row.key_id, row.rows]));
+      },
+      { workClass: "maintenance" }
+    );
+}
+
+/**
+ * Issue #959. The rotation is a route each tenant calls, so this count over all
+ * tenants is what tells an operator that no row needs the old key any more.
+ */
+export function checkPayoutAccountKeyIds(
+  half: "ciphertext" | "hash",
+  env: NodeJS.ProcessEnv = process.env
+): Promise<SecurityCheckResult> {
+  const resolved = resolvePayoutAccountRings(env);
+  const ring =
+    resolved.ok &&
+    resolved.rings[half === "ciphertext" ? "encryption" : "hash"];
+
+  return checkCiphertextKeyIdDistribution({
+    name:
+      half === "ciphertext"
+        ? "Payout account ciphertexts are under the active key"
+        : "Payout account hashes are under the active key",
+    ringEnv:
+      half === "ciphertext"
+        ? "HR_PAYOUT_ENCRYPTION_KEYS"
+        : "HR_PAYOUT_HASH_KEYS",
+    rekeyCommand: "",
+    remedy:
+      "Call POST /api/v1/hr-payroll/payout-accounts/rekey in each tenant until nothing remains. It is refused in a suspended tenant and where hr_payroll is disabled, so the old key stays until those are active again and moved. A retained backup made under the old key still needs it;",
+    passNote:
+      "Rows only: a retained backup made under an old key still needs that key.",
+    ring: ring || { ok: false },
+    count: countPayoutAccountsByKeyId(half)
   });
 }
 
@@ -19208,6 +19570,24 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
       "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL) AND ((new.revoke_reason IS DISTINCT FROM 'expired'::text) OR (new.revoked_by_tenant_user_id IS NOT NULL)))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
   },
   {
+    table: "awcms_principals",
+    trigger: "awcms_principals_record_password_change",
+    definition:
+      "CREATE TRIGGER awcms_principals_record_password_change AFTER UPDATE OF password_hash ON public.awcms_principals FOR EACH ROW WHEN (((new.password_hash IS DISTINCT FROM old.password_hash) AND ((old.password_hash IS NOT NULL) OR (new.credential_epoch IS DISTINCT FROM old.credential_epoch)))) EXECUTE FUNCTION awcms_record_credential_change('password_changed')"
+  },
+  {
+    table: "awcms_principal_mfa_factors",
+    trigger: "awcms_principal_mfa_factors_record_change",
+    definition:
+      "CREATE TRIGGER awcms_principal_mfa_factors_record_change AFTER UPDATE OF status ON public.awcms_principal_mfa_factors FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) AND ((old.status = 'active'::text) OR (new.status = 'active'::text)))) EXECUTE FUNCTION awcms_record_credential_change('mfa_changed')"
+  },
+  {
+    table: "awcms_principal_mfa_recovery_codes",
+    trigger: "awcms_principal_mfa_recovery_codes_record_change",
+    definition:
+      "CREATE TRIGGER awcms_principal_mfa_recovery_codes_record_change AFTER INSERT ON public.awcms_principal_mfa_recovery_codes FOR EACH ROW EXECUTE FUNCTION awcms_record_credential_change('mfa_changed')"
+  },
+  {
     table: "awcms_crm_lead_notes",
     trigger: "awcms_crm_lead_notes_record_erasure",
     definition:
@@ -19240,6 +19620,8 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
 ];
 
 const ERASURE_RECORDER_FUNCTIONS: Record<string, string> = {
+  awcms_record_credential_change:
+    "DECLARE v_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid; v_principal uuid; BEGIN IF v_tenant IS NULL THEN RAISE EXCEPTION 'a password or second factor is changed only in a transaction with app.current_tenant_id set, so that the change is recorded' USING ERRCODE = '42501'; END IF; IF TG_ARGV[0] = 'password_changed' THEN v_principal := NEW.id; ELSE v_principal := NEW.principal_id; END IF; INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id) VALUES (v_tenant, TG_ARGV[0], v_principal) ON CONFLICT DO NOTHING; RETURN NULL; END;",
   awcms_record_erased_whatsapp_recipient:
     "BEGIN IF p_tenant_id IS DISTINCT FROM nullif(current_setting('app.current_tenant_id', true), '')::uuid OR p_recipient_hashes IS NULL THEN RAISE EXCEPTION 'an erased recipient is recorded only for the transaction tenant, with its hashes' USING ERRCODE = '42501'; END IF; INSERT INTO awcms_executed_erasures (tenant_id, kind, recipient_hashes) VALUES (p_tenant_id, 'whatsapp_recipient', p_recipient_hashes); END;",
   awcms_record_executed_erasure:
@@ -19310,6 +19692,20 @@ export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
       findings.push(
         "awcms_record_erased_whatsapp_recipient must be executable by awcms_app only"
       );
+    }
+
+    // The trigger functions are run by their triggers only.
+    const direct = (await sql`
+      SELECT DISTINCT p.proname AS name
+      FROM pg_proc p
+      CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+      WHERE p.oid IN (to_regproc('awcms_record_executed_erasure'),
+                      to_regproc('awcms_record_credential_change'))
+        AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner
+    `) as { name: string }[];
+
+    for (const { name: fn } of direct) {
+      findings.push(`${fn} must be executable by no other role`);
     }
 
     const grants = (await sql`
@@ -20327,7 +20723,10 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkPushAuthSecretsEncryptedAtRest(),
     checkPushAuthSecretRingConfigured(),
     checkIdentifierProtectionRingsConfigured(),
+    checkPayoutAccountRingsConfigured(),
     await checkPushAuthSecretKeyIds(),
+    await checkPayoutAccountKeyIds("ciphertext"),
+    await checkPayoutAccountKeyIds("hash"),
     await checkTelegramChatKeyIds(),
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),

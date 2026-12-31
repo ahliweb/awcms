@@ -102,7 +102,9 @@ describe("the descriptor", () => {
 
   test("the table left the legacy ledger", () => {
     expect(TABLES_PREDATING_THE_RULE).not.toContain("awcms_comments_reports");
-    expect(TABLES_PREDATING_THE_RULE).toContain("awcms_comments_settings");
+    expect(TABLES_PREDATING_THE_RULE).toContain(
+      "awcms_comments_moderation_events"
+    );
   });
 });
 

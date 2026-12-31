@@ -265,6 +265,7 @@ describe("the decisions", () => {
     expect(keys("only")).toEqual([
       "data_lifecycle.erasure_notices",
       "data_lifecycle.subject_requests",
+      "domain_event_runtime.consumer_effects",
       "hr_workforce.attendance_location_evidence",
       "identity_access.delegated_access_grants",
       "identity_access.invitations",
@@ -277,9 +278,12 @@ describe("the decisions", () => {
       "omes_control.enrollments",
       "omes_control.jobs",
       "omes_control.operation_requests",
-      "omes_control.servers"
+      "omes_control.servers",
+      "reporting.rebuild_runs",
+      "site_search.index_runs",
+      "tax.snapshots"
     ]);
-    expect(keys("all").length).toBe(generic.length - 16);
+    expect(keys("all").length).toBe(generic.length - 20);
   });
 });
 

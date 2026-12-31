@@ -182,7 +182,7 @@ export const idnAdminRegionsModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "ADR-0046 — one row per vendored Kepmendagri dataset, naming the platform operator who imported and activated it. The table is global, so no single tenant may hand over or destroy it; the provenance of reference data every tenant depends on is not one controller's to erase."
+        "ADR-0046 — at most one row per imported file and one per rejected file, naming the platform operator who imported and activated it. The table is global, so no single tenant may hand over or destroy it; the provenance of reference data every tenant depends on is not one controller's to erase."
     },
     {
       key: "idn_admin_regions.idn_admin_regions",
@@ -257,5 +257,20 @@ export const idnAdminRegionsModule = defineModule({
       description:
         "PLATFORM: return every tenant to the previously active dataset version (rollback)"
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_idn_region_datasets",
+        reason:
+          "sql/080: dataset_code is unique and derived from the upstream commit and file checksum (application/dataset-import.ts), so re-running the same bytes adds no row. Rows are inserted only by the operator import job; activate and rollback update them. Grows by one row for each new vendored dataset file that is imported, and no version is deleted."
+      },
+      {
+        table: "awcms_idn_admin_regions",
+        reason:
+          "sql/080: unique on (dataset_id, code), written only by the operator import job, once per dataset version. No request or visitor adds a row. It is not fixed in size: each new vendored dataset version adds a full copy (about 91,600 rows) and older versions are kept for rollback, with no job that removes them."
+      }
+    ]
+  }
 });

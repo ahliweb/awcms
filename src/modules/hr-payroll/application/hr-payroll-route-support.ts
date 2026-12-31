@@ -21,6 +21,12 @@ import {
 } from "../domain/hr-payroll-validation";
 import type { CompensationRefusal } from "./hr-payroll-compensation-store";
 import type { DecideDeductionTypeResult } from "./hr-payroll-deduction-type-store";
+import type {
+  CreatePayRuleSetResult,
+  DraftPayRuleVersionResult,
+  EditPayRuleVersionResult,
+  PublishPayRuleVersionResult
+} from "./hr-payroll-pay-rule-store";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -265,4 +271,91 @@ export function deductionTypeAnswer(
         `This deduction type is already ${result.status}.`
       );
   }
+}
+
+type PayRuleRefusal = Exclude<
+  | CreatePayRuleSetResult
+  | DraftPayRuleVersionResult
+  | EditPayRuleVersionResult
+  | PublishPayRuleVersionResult,
+  { outcome: "ok" }
+>;
+
+/** One spelling per refusal, for the routes that write pay rules (Issue #958). */
+export function payRuleRefusal(refusal: PayRuleRefusal): Response {
+  switch (refusal.outcome) {
+    case "not_found":
+      return fail(
+        404,
+        "RESOURCE_NOT_FOUND",
+        "Pay rule set or version not found."
+      );
+    case "code_taken":
+      return fail(
+        409,
+        "PAY_RULE_SET_CODE_TAKEN",
+        "A pay rule set with this code already exists."
+      );
+    case "limit_reached":
+      return fail(
+        409,
+        "PAY_RULE_LIMIT_REACHED",
+        "The highest number of pay rule sets, or of versions of this set, is reached."
+      );
+    case "not_author":
+      return fail(
+        403,
+        "EDIT_FOREIGN_DRAFT_FORBIDDEN",
+        "Only the person who drafted a version edits it."
+      );
+    case "own_draft":
+      return fail(
+        403,
+        "PUBLISH_OWN_DRAFT_FORBIDDEN",
+        "The person who drafted or last edited a version cannot publish it."
+      );
+    case "already_published":
+      return fail(
+        409,
+        "PAY_RULE_VERSION_PUBLISHED",
+        "This version is published and never changes. Draft a new version."
+      );
+    case "stale_revision":
+      return fail(
+        409,
+        "PAY_RULE_REVISION_STALE",
+        "The draft was edited after it was read. Read it again.",
+        {},
+        { revision: refusal.revision }
+      );
+    case "terms_invalid":
+      return fail(
+        409,
+        "PAY_RULE_TERMS_INVALID",
+        "The stored terms cannot be read by the calculation. Edit the draft."
+      );
+    case "decisions_mismatch":
+      return fail(
+        409,
+        "PAY_RULE_RUN_DECISIONS_MISMATCH",
+        "Name one decision for each finalized run this version affects, and for no other run.",
+        {},
+        {
+          affectedRuns: refusal.affected.runs,
+          affectedRunCount: refusal.affected.total
+        }
+      );
+  }
+}
+
+/** The two ids of a version route, or the 400 that names the wrong one. */
+export function readVersionPath(
+  params: Record<string, string | undefined>
+): { setId: string; versionId: string } | Response {
+  const setId = asUuid(params.id);
+  const versionId = asUuid(params.versionId);
+
+  if (!setId) return badId();
+
+  return versionId ? { setId, versionId } : badId("versionId");
 }

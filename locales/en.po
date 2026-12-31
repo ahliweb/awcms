@@ -5573,8 +5573,6 @@ msgstr ""
 
 
 
-
-
 msgid "Issue a token"
 msgstr ""
 
@@ -9591,9 +9589,6 @@ msgstr ""
 msgid "Disconnected"
 msgstr ""
 
-msgid "Awaiting authorisation"
-msgstr ""
-
 msgid "OAuth authorisation"
 msgstr ""
 
@@ -9893,9 +9888,6 @@ msgid "Waiting for the connector to finish"
 msgstr ""
 
 msgid "What can be connected"
-msgstr ""
-
-msgid "Provider matrix v{version}. A provider without a connector on this deployment cannot be connected from here; connecting it needs the provider's approval and a connector, so there is no Connect button."
 msgstr ""
 
 msgid "Providers and how they connect"
@@ -10980,7 +10972,7 @@ msgid "Verification could not be completed. Sign in again."
 msgstr ""
 
 msgctxt "login"
-msgid "Your organization requires two-factor authentication. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
+msgid "This account has to set up two-factor authentication before you can sign in. Scan the QR code with an authenticator app, or type the key into it, then enter the 6-digit code it shows."
 msgstr ""
 
 msgctxt "login"
@@ -16502,3 +16494,102 @@ msgstr ""
 
 msgid "Could not suppress that number. Please try again."
 msgstr ""
+
+msgid "Connect {provider}"
+msgstr ""
+
+msgid "Not ready yet"
+msgstr ""
+
+msgid "Provider matrix v{version}. A provider without a connector on this deployment cannot be connected from here; connecting it needs the provider's approval and a connector, so it has no Connect button."
+msgstr ""
+
+msgid "Register the account"
+msgstr ""
+
+msgid "The connector refused the permissions this screen asked for."
+msgstr ""
+
+msgid "This provider cannot be connected on this deployment right now. Ask an administrator."
+msgstr ""
+
+msgid "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
+msgstr "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
+
+msgid "The connection could not be completed. Nothing was connected. Try again, or ask an administrator."
+msgstr "The connection could not be completed. Nothing was connected. Try again, or ask an administrator."
+
+msgid "This normally takes a minute or two. Reload the page; if it stays \"Not ready yet\", ask an administrator."
+msgstr "This normally takes a minute or two. Reload the page; if it stays \"Not ready yet\", ask an administrator."
+
+msgid "It cannot be used. Ask an administrator."
+msgstr "It cannot be used. Ask an administrator."
+
+msgid "Use for {name}"
+msgstr "Use for {name}"
+
+msgid "The account changed meanwhile. Reload the page and try again."
+msgstr "The account changed meanwhile. Reload the page and try again."
+
+msgid "That code is not valid. Try again."
+msgstr "That code is not valid. Try again."
+
+msgid "Too many wrong codes. Wait before trying again."
+msgstr "Too many wrong codes. Wait before trying again."
+
+msgid "Business scope for {provider}"
+msgstr "Business scope for {provider}"
+
+msgid "Could not start the authorisation. Please try again."
+msgstr "Could not start the authorisation. Please try again."
+
+msgid "It cannot be used. Authorise again."
+msgstr "It cannot be used. Authorise again."
+
+msgid "The authorisation was cancelled or refused at the provider. Nothing was connected."
+msgstr "The authorisation was cancelled or refused at the provider. Nothing was connected."
+
+msgid "You have too many unfinished authorisations. Wait ten minutes and try again."
+msgstr "You have too many unfinished authorisations. Wait ten minutes and try again."
+
+msgid "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+msgstr "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+msgstr "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+
+msgid "The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
+msgstr "The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
+
+msgid "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities."
+msgstr "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities."
+
+msgid "An authorisation that no account uses is revoked after {hours} hours."
+msgstr "An authorisation that no account uses is revoked after {hours} hours."
+
+msgid "The account cannot use this authorisation. Reload the page."
+msgstr "The account cannot use this authorisation. Reload the page."
+
+msgid "Could not move the account to this authorisation. Please try again."
+msgstr "Could not move the account to this authorisation. Please try again."
+
+msgid "The account now uses the new authorisation."
+msgstr "The account now uses the new authorisation."
+
+msgid "Use for {name} (authorisation {id})"
+msgstr "Use for {name} (authorisation {id})"
+
+msgid "Enter the current six-digit code, then press \"Use for {name}\" again."
+msgstr "Enter the current six-digit code, then press \"Use for {name}\" again."
+
+msgid "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."
+msgstr "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."
+
+msgid "Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed."
+msgstr "Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed."
+
+msgid "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API."
+msgstr "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API."
+
+msgid "The account is disabled and cannot be moved. An administrator can enable it through the API."
+msgstr "The account is disabled and cannot be moved. An administrator can enable it through the API."

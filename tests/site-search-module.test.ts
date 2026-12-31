@@ -230,17 +230,28 @@ describe("site_search — schema invariants (sql/064)", () => {
 
 describe("site_search — least-privilege worker grants", () => {
   test("every table the migration GRANTs to awcms_worker is declared in the readiness matrix", async () => {
-    const sql = await readRepoFile(SCHEMA_PATH);
+    // Plus sql/1430 (Issue #1397), which adds DELETE on the run history.
+    const sql =
+      (await readRepoFile(SCHEMA_PATH)) +
+      (await readRepoFile("sql/1430_awcms_operational_history_retention.sql"));
     const grants = [
       ...sql.matchAll(
         /GRANT ([A-Z, ]+) ON (awcms_site_search_\w+) TO awcms_worker;/g
       )
     ];
     expect(grants.length).toBeGreaterThan(0);
-    for (const match of grants) {
-      const privileges = match[1]!.split(",").map((p) => p.trim());
-      const table = match[2]!;
-      expect(WORKER_ROLE_GRANTS[table]).toEqual(privileges);
+    const granted = new Map<string, Set<string>>();
+    for (const [, privileges, table] of grants) {
+      const set = granted.get(table!) ?? new Set<string>();
+      for (const privilege of privileges!.split(",")) set.add(privilege.trim());
+      granted.set(table!, set);
+    }
+
+    for (const [table, privileges] of granted) {
+      expect({
+        table,
+        privileges: [...(WORKER_ROLE_GRANTS[table] ?? [])].sort()
+      }).toEqual({ table, privileges: [...privileges].sort() });
     }
   });
 
@@ -261,12 +272,13 @@ describe("site_search — least-privilege worker grants", () => {
 });
 
 describe("site_search — data_lifecycle descriptor agreement", () => {
-  test("both purgeable telemetry tables are registered with generic execution", () => {
+  test("the telemetry tables and the run history are registered with generic execution", () => {
     const descriptors = siteSearchModule.dataLifecycle ?? [];
     expect(descriptors.map((d) => d.key).sort()).toEqual(
       [
         SITE_SEARCH_INDEX_FAILURES_LIFECYCLE_KEY,
-        SITE_SEARCH_QUERY_LOG_LIFECYCLE_KEY
+        SITE_SEARCH_QUERY_LOG_LIFECYCLE_KEY,
+        "site_search.index_runs"
       ].sort()
     );
     for (const descriptor of descriptors) {
@@ -277,8 +289,11 @@ describe("site_search — data_lifecycle descriptor agreement", () => {
     }
   });
 
-  test("each descriptor's table + cursor column + required index actually exist in sql/064", async () => {
-    const sql = await readRepoFile(SCHEMA_PATH);
+  test("each descriptor's table + cursor column + required index actually exist in sql/", async () => {
+    // sql/064, and sql/1430 for the index of the run history (Issue #1397).
+    const sql =
+      (await readRepoFile(SCHEMA_PATH)) +
+      (await readRepoFile("sql/1430_awcms_operational_history_retention.sql"));
     for (const descriptor of siteSearchModule.dataLifecycle ?? []) {
       expect(sql).toContain(
         `CREATE TABLE IF NOT EXISTS ${descriptor.tableName}`

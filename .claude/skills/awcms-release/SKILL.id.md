@@ -5,7 +5,7 @@ description: Jalankan proses rilis AWCMS dengan Changesets. Gunakan saat diminta
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:b01c6c8c71a480bf7f82734601ab7bf19a18d0bbf588bc871fc75c9d3358923e -->
+<!-- i18n-source-hash: sha256:5a33c5832581a9c0c592bd855d7034d55ec8f916b15c9518317d4c4e5f6ee44f -->
 
 # AWCMS — Release (Changesets)
 
@@ -46,6 +46,7 @@ flowchart LR
 
 ## Aturan
 
+- **Agent mem-push tag rilis hanya setelah izin langsung pemilik di sesi itu** (`AGENTS.md`, EKS-11): tag itu menjalankan `release.yml`. Izin yang diteruskan tidak cukup.
 - Jangan rilis dari branch selain `main` (atau `release/vX.Y.Z` sesuai doc 09) — `release.yml` menolak tag yang bukan ancestor `origin/main`.
 - Jangan edit CHANGELOG entri lama; koreksi lewat entri baru.
 - Pra-1.0.0: minor boleh memuat penyesuaian belum stabil; tetap catat breaking di ringkasan changeset.

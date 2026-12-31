@@ -330,6 +330,92 @@ export const reportingModule = defineModule({
         description:
           "Deletes each due run's artifact file (path confined to <REPORTING_EXPORT_ROOT_PATH>/<tenantId>/, never recursive, a missing file counts as removed) and then its row, in bounded batches, for every tenant whatever its status. Skips a tenant when a legal hold covers reporting.export_runs or the whole tenant (LegalHoldGuardPort), asked once, in the same transaction that selects the rows, removes the files and deletes the rows (Issue #1938), so no hold can commit between the check and the irreversible file removal. awcms_worker is additionally bound by sql/191 (a RESTRICTIVE DELETE floor on expires_at), pinned by security:readiness."
       }
+    },
+    {
+      key: "reporting.rebuild_runs",
+      tableName: "awcms_reporting_rebuild_runs",
+      ownerModuleKey: "reporting",
+      scope: "tenant",
+      cursorColumn: "completed_at",
+      retentionClass: "system_event",
+      retentionMinDays: 30,
+      retentionMaxDays: 1825,
+      defaultRetentionDays: 180,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per projection rebuild, started by an administrator. Low volume; the bounded purge on the (tenant, cursor) index is enough."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Run history. The projections are rebuilt from their sources, not from these rows."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): report run history is kept 180 days after the run ends."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "completed_at"],
+          purpose:
+            "awcms_reporting_rebuild_runs_tenant_completed_idx (sql/1430), the age purge."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore; no archive artifact exists.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [{ column: "status", in: ["completed", "failed", "cancelled"] }]
+        ],
+        reason: "A running rebuild holds the one-at-a-time slot and stays."
+      }
+    },
+    {
+      key: "reporting.reconciliation_runs",
+      tableName: "awcms_reporting_reconciliation_runs",
+      ownerModuleKey: "reporting",
+      scope: "tenant",
+      cursorColumn: "executed_at",
+      retentionClass: "system_event",
+      retentionMinDays: 30,
+      retentionMaxDays: 1825,
+      defaultRetentionDays: 180,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per reconciliation check. Low volume; the bounded purge on the (tenant, cursor) index is enough."
+      },
+      archive: {
+        archivable: false,
+        rationale: "Snapshots of a check; a new check can be run at any time."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): report run history is kept 180 days."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "executed_at"],
+          purpose:
+            "awcms_reporting_reconciliation_runs_tenant_executed_idx (sql/1430), the age purge."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore; no archive artifact exists.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason: "A row is a finished check; it has no state."
+      }
     }
   ],
   // Issue #753 — module-contributed read-model projection descriptors
@@ -569,5 +655,25 @@ export const reportingModule = defineModule({
         "Not separately registered with data_lifecycle in this issue — see access_audit_summary's own retentionClass note above.",
       batchLimit: 2000
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_reporting_projection_state",
+        reason:
+          "sql/015: the primary key is (tenant_id, projection_key), and the key comes from a projection descriptor in code. Each run upserts the same row. Grows only with tenants times projections; rows of a removed projection stay."
+      },
+      {
+        table: "awcms_reporting_projection_cursors",
+        reason:
+          "sql/015: the primary key is (tenant_id, projection_key, stream_key), and both keys come from a projection descriptor in code. Each run upserts the same row. Grows only with tenants times declared streams; rows of a removed stream stay."
+      },
+      {
+        table: "awcms_reporting_projection_metrics",
+        reason:
+          "sql/015: the primary key is (tenant_id, projection_key, metric_key), and both keys come from a projection descriptor in code. Counters are updated in place. Grows only with tenants times declared metrics; rows of a removed metric stay."
+      }
+    ]
+  }
 });

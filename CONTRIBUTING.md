@@ -80,7 +80,7 @@ Prasyarat: **Bun** (versi terkunci di `package.json` `packageManager`/`engines`)
 
 ## Validasi sebelum PR
 
-Jalankan yang relevan dengan perubahan Anda:
+Jalankan yang relevan dengan perubahan Anda. Agent di server tempat ia bekerja hanya menjalankan pemeriksaan ringan dan menyerahkan sisanya ke CI ([`AGENTS.md`](AGENTS.md) langkah 7 dan EKS-22).
 
 ```bash
 bun run check         # gate CI utama — rantai lengkap & urutannya ada di package.json's "check" script, jangan diduplikasi di sini

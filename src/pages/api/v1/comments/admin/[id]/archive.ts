@@ -1,8 +1,4 @@
-import type { APIRoute } from "astro";
-
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { recordCounter } from "../../../../../../lib/observability/metrics-port";
 import {
   bodyTooLargeResponse,
@@ -25,10 +21,6 @@ import {
   COMMENTS_MODERATION_ACTIVITY_CODE,
   COMMENTS_MODULE_KEY
 } from "../../../../../../modules/comments/domain/comments-permissions";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 
 /**
@@ -46,41 +38,33 @@ const GUARD = {
   action: "archive" as const
 };
 
-export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
-  const commentId = params.id;
-  if (!commentId)
-    return fail(400, "VALIDATION_ERROR", "Comment id is required.");
+type Prepared = { commentId: string; body: unknown };
 
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const POST = defineTenantRoute<Prepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: GUARD,
+  // Read before the transaction opens, so a slow client holds no connection.
+  // The factory holds a refusal until after the permission answer.
+  prepare: async ({ request, params }) => {
+    const commentId = params.id;
+    if (!commentId)
+      return fail(400, "VALIDATION_ERROR", "Comment id is required.");
 
-  const idempotencyKey = request.headers.get("idempotency-key");
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-  const body = bodyRead.value;
-  const note =
-    isRecord(body) && typeof body.note === "string"
-      ? body.note.slice(0, 2000)
-      : null;
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-  const requestHash = computeRequestHash({ commentId, action: "archive" });
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { commentId, body: bodyRead.value };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, request, locals }) => {
+    const { commentId, body } = prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const note =
+      isRecord(body) && typeof body.note === "string"
+        ? body.note.slice(0, 2000)
+        : null;
+    const correlationId = locals.correlationId;
+    const requestHash = computeRequestHash({ commentId, action: "archive" });
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -173,5 +157,5 @@ export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
       successBody
     );
     return successResponse;
-  });
-};
+  }
+});

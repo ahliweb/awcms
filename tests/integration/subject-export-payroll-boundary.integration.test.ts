@@ -69,13 +69,18 @@ const CONFINED_REASON =
   "payroll_boundary: the caller is confined to a business scope";
 const LINES_READ = "hr_payroll.run_lines.read";
 const LINES_KIND = "sensitive_read.run_lines";
+/** Issue #959: withheld from every caller, whatever they hold, and named. */
+const PAYOUT_WITHHELD = {
+  key: "hr_payroll.payout_accounts",
+  reason: "payroll_boundary: no read permission is registered for this table"
+};
+const SWITCHED_OFF =
+  "payroll_boundary: payroll is switched off in this deployment";
 const PAY_SWITCHED_OFF = [
-  "hr_payroll.compensation",
-  "hr_payroll.run_lines"
-].map((key) => ({
-  key,
-  reason: "payroll_boundary: payroll is switched off in this deployment"
-}));
+  { key: "hr_payroll.compensation", reason: SWITCHED_OFF },
+  PAYOUT_WITHHELD,
+  { key: "hr_payroll.run_lines", reason: SWITCHED_OFF }
+];
 
 type Envelope<T = unknown> = {
   success: boolean;
@@ -827,6 +832,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
           key: "hr_payroll.compensation",
           reason: `payroll_boundary: the caller does not hold ${PAY_READ}`
         },
+        PAYOUT_WITHHELD,
         {
           key: "hr_payroll.run_lines",
           reason: `payroll_boundary: the caller does not hold ${LINES_READ}`
@@ -1109,6 +1115,21 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       }
     });
 
+    test("payout accounts are withheld from a caller who holds every permission for them (Issue #959)", async () => {
+      if (!handlerReady) return;
+      const caller = await seedCaller("payout", [
+        EXPORT,
+        "hr_payroll.payout_accounts.read",
+        "hr_payroll.payout_accounts.reveal"
+      ]);
+      const { data } = (await exportAs(caller.token)).body;
+
+      expect(data!.withheld).toContainEqual(PAYOUT_WITHHELD);
+      expect(data!.tables.map((table) => table.tableName)).not.toContain(
+        "awcms_hr_payout_accounts"
+      );
+    });
+
     test("no other table of a run is part of an export", async () => {
       if (!handlerReady) return;
       const caller = await seedCaller("runs", [
@@ -1126,7 +1147,9 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         "runs",
         "run_events",
         "recovery_approvals",
-        "deduction_types"
+        "deduction_types",
+        "rule_publications",
+        "rule_run_decisions"
       ]) {
         expect(names).not.toContain(`awcms_hr_payroll_${table}`);
       }

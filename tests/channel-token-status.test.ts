@@ -128,6 +128,26 @@ describe("tokenExpiryStatus", () => {
     expect(status(after(40 * DAY))).toEqual({ kind: "ok", days: 40 });
   });
 
+  test("never says to authorize again to a person who cannot", () => {
+    const tn = (one: string, many: string, count: number) =>
+      count === 1 ? one : many;
+
+    for (const status of [
+      { kind: "warning", days: 2 },
+      { kind: "expired" }
+    ] as const) {
+      const hint = channelTokenStatusLabel(
+        (message: string) => message,
+        tn,
+        status,
+        false
+      )!.hint!;
+
+      expect(hint).toContain("cannot authorise");
+      expect(hint).not.toMatch(/Authorise the provider again/);
+    }
+  });
+
   test("expired, no expiry and not-live", () => {
     expect(status(after(-5))).toEqual({ kind: "expired" });
     expect(status(null, "expired")).toEqual({ kind: "expired" });

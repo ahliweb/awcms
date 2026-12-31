@@ -3,7 +3,7 @@
  * real PostgreSQL, as the least-privilege runtime role with FORCE RLS
  * (Issue #957, ADR-0132, ADR-0136; docs/awcms/hr-payroll.md section 7.5).
  *
- * No route moves a run yet (Issue #960), so these tests write the SQL a handler
+ * No route calculates a run yet (Issue #960), so these tests write the SQL a handler
  * would. What they prove must hold whatever that handler does:
  *
  *   * who may calculate, approve, finalize and pay, in both modes (the database
@@ -76,9 +76,9 @@ const TABLES = [DEDUCTION_TYPES, RUNS, LINES, EVENTS] as const;
 
 const APP_MAY: Record<(typeof TABLES)[number], string> = {
   [DEDUCTION_TYPES]: "INSERT,SELECT,UPDATE",
-  [RUNS]: "SELECT",
+  [RUNS]: "INSERT,SELECT,UPDATE",
   [LINES]: "SELECT",
-  [EVENTS]: "SELECT"
+  [EVENTS]: "INSERT,SELECT"
 };
 
 async function readRun(id: string): Promise<Record<string, unknown>> {
@@ -115,7 +115,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
   let period: string;
   let employee: string;
 
-  /** What the migrations grant, read before the tests add the rights of Issue #960. */
+  /** What the migrations grant, read before the tests add the rights of later slices. */
   let shipped: { table: string; grantee: string; may: string }[] = [];
 
   beforeAll(async () => {
@@ -212,7 +212,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       }
     });
 
-    test("the runtime role only reads runs, lines and events as shipped; the worker has nothing", async () => {
+    test("as shipped the runtime role writes no line and deletes nothing; the worker has nothing", async () => {
       for (const table of TABLES) {
         expect({
           table,
