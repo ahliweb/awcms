@@ -193,7 +193,8 @@ tests/unit/module-composition-fixture.test.ts` before the PR.
 tests/unit/module-composition-fixture.test.ts
 tests/unit/extension-check-fixtures.test.ts`
 - `bun run repo:inventory:check` (when the test/file count changes)
-- a full `bun run check` before the PR (docs-only + TypeScript contracts +
+- a full `bun run check` before the PR, except for an agent on the server it
+  works on (`AGENTS.md` step 7) (docs-only + TypeScript contracts +
   fixture, with no new migration/endpoint — do not assume
   `db:migrate`/`api:spec:check` need to change unless you really are
   adding a new table/route to the base).
