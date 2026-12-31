@@ -318,7 +318,7 @@
       "dependencies": ["tenant_admin", "identity_access", "hr_workforce"],
       "capabilitiesProvided": [],
       "capabilitiesConsumed": [],
-      "permissionCount": 26,
+      "permissionCount": 27,
       "navigationCount": 0,
       "jobCount": 0,
       "hasHealthCheck": false,

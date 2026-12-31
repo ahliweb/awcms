@@ -280,7 +280,10 @@ export type AccessAction =
   // for good: there is no unlock, and no pay with an earlier date can be entered after
   // it. HIGH-RISK below. (`create`/`cancel`/`approve`/`finalise`/`pay`/`reverse` for
   // runs reuse existing members.)
-  | "lock";
+  | "lock"
+  // `calculate` (`sql/1460`) writes the lines of a run, for a reversal the claims on what
+  // people were paid. HIGH-RISK below.
+  | "calculate";
 
 export type AccessRequest = {
   moduleKey: string;
@@ -465,7 +468,9 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   // Email (Issue #1521): a real provider send as the tenant's brand.
   "test",
   // HR payroll (Issue #960): a locked period cannot be opened again.
-  "lock"
+  "lock",
+  // Writes the lines of a run, for a reversal the claims on what people were paid.
+  "calculate"
 ]);
 
 export function isHighRiskAction(action: AccessAction): boolean {

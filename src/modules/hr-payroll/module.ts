@@ -4,9 +4,10 @@
  * The segregation-of-duties mode of a tenant, compensation versions, the payroll
  * calendar, deduction types, pay rule sets and versions, payout accounts (Issue #959),
  * and runs with their lines. A run is created, cancelled, approved, finalized, paid and
- * reversed here (Issue #960, first slice). Nothing calculates one yet, so outside a test
- * no run gets past `draft`: that is a later slice of #960, with the engine of #958 and
- * the payout accounts of #959. `README.md` is the map of the code.
+ * reversed here (Issue #960). Only a reversal is calculated, from the lines it negates.
+ * Nothing calculates a regular or off-cycle run, so outside a test there is no run to
+ * reverse: that is a later slice of #960, with the engine of #958 and the payout accounts
+ * of #959. `README.md` is the map of the code.
  *
  * ## It is switched off
  *
@@ -63,6 +64,9 @@ const RULE_PUBLICATION_PRIVILEGE_REASON =
 
 const RUN_PRIVILEGE_REASON =
   "sql/1153, sql/1400: a run is born a draft and moves forward by its triggers, which also hold the columns; it is never deleted, and awcms_worker holds nothing.";
+
+const RUN_LINE_PRIVILEGE_REASON =
+  "sql/1153, sql/1460: a line is written by the calculation of its run and held by its trigger; nothing is deleted, awcms_app holds no UPDATE yet and awcms_worker holds nothing.";
 
 const SCREEN_REASON =
   "API only (Issue #957): payroll is switched off until the DPIA addendum is approved, and its screens come with a later slice of Issue #960";
@@ -165,7 +169,7 @@ export const hrPayrollModule = defineModule({
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. A run is created as an empty draft, cancelled, approved, finalized and recorded as paid, a reversal is requested and finalized, and a period is locked (Issue #960, first slice); each step names the calculation it read where one exists, and paying records a fact and moves no money. Nothing calculates a run or writes its lines yet, so a run does not get past draft. The database holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid. A caller confined to a business scope reads no pay. Payout accounts hold the bank or wallet account of an employment: the number is stored encrypted, with a keyed hash and a mask, one person adds it and another approves it, never the person who is paid, and one number is shown in clear only through its own permission, with a step-up, a limit and an audit row (Issue #959, ADR-0137). Nothing is paid to them yet. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every affected run that is finalized by then; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal, and a run finalized later is not covered yet (Issue #960). A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a run, its lines, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. A run is created as an empty draft, cancelled, approved, finalized and recorded as paid, a reversal is requested, calculated from the run it undoes and finalized, and a period is locked (Issue #960); each step names the calculation it read where one exists, and paying records a fact and moves no money. Nothing calculates a regular or off-cycle run or writes its lines yet, so only a reversal gets past draft. The database holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid. A caller confined to a business scope reads no pay. Payout accounts hold the bank or wallet account of an employment: the number is stored encrypted, with a keyed hash and a mask, one person adds it and another approves it, never the person who is paid, and one number is shown in clear only through its own permission, with a step-up, a limit and an audit row (Issue #959, ADR-0137). Nothing is paid to them yet. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every affected run that is finalized by then; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal, and a run finalized later is not covered yet (Issue #960). A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a regular run, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   type: "domain",
   api: {
@@ -250,6 +254,12 @@ export const hrPayrollModule = defineModule({
       action: "cancel",
       description:
         "Cancel a payroll run that is not finalized, with a reason code — audited, high-risk"
+    },
+    {
+      activityCode: "runs",
+      action: "calculate",
+      description:
+        "Calculate the draft reversal of a payroll run that somebody else requested — audited, high-risk"
     },
     {
       activityCode: "runs",
@@ -347,6 +357,7 @@ export const hrPayrollModule = defineModule({
     { permission: "hr_payroll.runs.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.runs.create", reason: SCREEN_REASON },
     { permission: "hr_payroll.runs.cancel", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.calculate", reason: SCREEN_REASON },
     { permission: "hr_payroll.runs.approve", reason: SCREEN_REASON },
     { permission: "hr_payroll.runs.finalise", reason: SCREEN_REASON },
     { permission: "hr_payroll.runs.pay", reason: SCREEN_REASON },
@@ -368,8 +379,8 @@ export const hrPayrollModule = defineModule({
         "sql/1151, sql/1153, sql/1154, sql/1240, sql/1381, sql/1391: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
     }
   ],
-  // Lines and netting approvals are in RETIRED_TENANT_TABLE_PRIVILEGES until a later slice
-  // of Issue #960 writes them, and the events of a run too, because only its trigger writes
+  // Netting approvals are in RETIRED_TENANT_TABLE_PRIVILEGES until a later slice of Issue
+  // #960 writes them, and the events of a run too, because only its trigger writes
   // them: a descriptor may only name a table that code of its module writes. The
   // decisions of a publication stay there, because only a trigger writes them.
   expectedPrivileges: [
@@ -417,11 +428,14 @@ export const hrPayrollModule = defineModule({
       table: RUNS,
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason: RUN_PRIVILEGE_REASON
+    },
+    {
+      table: RUN_LINES,
+      appMay: ["SELECT", "INSERT"],
+      reason: RUN_LINE_PRIVILEGE_REASON
     }
   ],
-  // docs/awcms/hr-payroll.md section 7.5. `runs.calculate` does not exist yet (Issue
-  // #960); its rules are declared first, so that nobody can be given a conflicting pair
-  // on the day it does.
+  // docs/awcms/hr-payroll.md section 7.5.
   sodRules: [
     conflict(
       "calculate_approve",

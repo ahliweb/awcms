@@ -56,6 +56,7 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `GET /runs/{id}/lines`                                           | `run_lines.read` (the pay of each employee)               |
 | `GET /runs/{id}/events`                                          | `runs.read` (who took which step)                         |
 | `POST /runs`, `/runs/{id}/cancel`                                | `runs.create`, `runs.cancel`                              |
+| `POST /runs/{id}/calculate` (a reversal only)                    | `runs.calculate`                                          |
 | `POST /runs/{id}/approve`, `/finalize`, `/pay`                   | `runs.approve`, `runs.finalise`, `runs.pay`               |
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                            |
 
@@ -80,9 +81,12 @@ approve, finalize, record a payment, ask for a reversal and lock a period.
 `application/hr-payroll-run-lifecycle-store.ts` asks the functions of the triggers first, so
 that a refusal has its own status and code; the trigger decides.
 
-**Not here yet:** a route that calculates a run or writes a line. So today a run made by a
-route can only be cancelled. The calculation, the lines, the netting of claims and the
-replacement of a reversed run are later slices of #960, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
+**The calculation of a reversal (#960, second slice, `sql/1460`).**
+`POST /runs/{id}/calculate` writes the negation of every line of the original and the claims,
+inside the database. **Not here yet:** the calculation of a regular or off-cycle run, so such a
+run made by a route can only be cancelled. That, the netting of claims and the replacement of a
+reversed run are later slices of #960, payslips #961. There is no admin screen. The module
+contains no tax rate and no rule of any country.
 
 ## The rules that make it safe
 

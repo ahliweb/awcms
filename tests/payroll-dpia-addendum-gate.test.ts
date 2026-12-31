@@ -492,7 +492,7 @@ describe("artifact (deploy-time half)", () => {
   // Any edit of the document lands here, so that somebody decides what it was.
   test("the DPIA text is the one the current version number stands for", () => {
     const pinned =
-      "0d93ef0679e550da5b890d49362ab772e74377d2c53a5917e1d14a4bc7b4ea65";
+      "bfb5ed77eba9ec5215d7f93c325d411075bae91d0025aed0d8cc1a11d02270e9";
 
     expect(
       sha256Hex(new TextEncoder().encode(DPIA)),
