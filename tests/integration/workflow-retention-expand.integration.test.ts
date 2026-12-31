@@ -229,7 +229,7 @@ async function settle(
     if (extra.updatedAtSql === "back_dated") {
       await tx`
         UPDATE awcms_workflow_instances
-        SET status = ${status}, updated_at = now() - interval '30 months'
+        SET status = ${status}, updated_at = now() - interval '66 months'
         WHERE id = ${started.instanceId} AND status = 'pending'
       `;
     } else {
@@ -434,7 +434,7 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
       await settle(T1, started, "approved", { updatedAtSql: "back_dated" });
 
       const rows = (await getAdminSql()`
-        SELECT updated_at < now() - interval '29 months' AS back_dated
+        SELECT updated_at < now() - interval '65 months' AS back_dated
         FROM awcms_workflow_instances WHERE id = ${started.instanceId}
       `) as { back_dated: boolean }[];
 
@@ -701,15 +701,15 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
       expect(await eligible(T1, started.instanceId)).toBe(false);
     });
 
-    test("a finished instance is eligible after 24 months and not before (completed_at), for each terminal status", async () => {
+    test("a finished instance is eligible after 1,825 days and not before (completed_at), for each terminal status", async () => {
       for (const status of ["approved", "rejected", "cancelled"] as const) {
         const young = await start(T1, def1);
         const old = await start(T1, def1);
 
         await settle(T1, young, status);
         await settle(T1, old, status);
-        await age(young.instanceId, 23);
-        await age(old.instanceId, 25);
+        await age(young.instanceId, 59);
+        await age(old.instanceId, 61);
 
         expect(await eligible(T1, young.instanceId)).toBe(false);
         expect(await eligible(T1, old.instanceId)).toBe(true);
@@ -722,8 +722,8 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
 
       await settle(T1, young, "cancelled");
       await settle(T1, old, "cancelled");
-      await age(young.instanceId, 23, true);
-      await age(old.instanceId, 25, true);
+      await age(young.instanceId, 59, true);
+      await age(old.instanceId, 61, true);
 
       expect(await completedAt(old.instanceId)).toBeNull();
       expect(await eligible(T1, young.instanceId)).toBe(false);
@@ -734,7 +734,7 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
       const started = await start(T1, def1);
 
       await settle(T1, started, "cancelled");
-      await age(started.instanceId, 30);
+      await age(started.instanceId, 66);
 
       expect(await eligible(T1, started.instanceId)).toBe(true);
       expect(await eligible(T2, started.instanceId)).toBe(false);
@@ -751,14 +751,14 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
       expect(nulls[0]).toEqual({ a: false, b: false });
     });
 
-    test("the floor of a resource type lengthens retention, and an unregistered type gets 24 months", async () => {
+    test("the floor of a resource type lengthens retention, and an unregistered type gets 1,825 days", async () => {
       const hr = await start(T1, def1, "hr_attendance_correction");
       const other = await start(T1, def1, "something_unregistered");
 
       await settle(T1, hr, "cancelled");
       await settle(T1, other, "cancelled");
-      await age(hr.instanceId, 30);
-      await age(other.instanceId, 30);
+      await age(hr.instanceId, 66);
+      await age(other.instanceId, 66);
 
       expect(await eligible(T1, hr.instanceId)).toBe(false);
       expect(await eligible(T1, other.instanceId)).toBe(true);
@@ -771,16 +771,16 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
     });
 
     test("a floor registered by a migration shorter than the default cannot exist: the default is the lower bound", async () => {
-      // The CHECK refuses < 24 and the function takes GREATEST(24, floor): the
-      // two layers a later edit of either cannot silently undo.
+      // The function takes the longer of 1,825 days and the floor, so a 24-month
+      // floor row never shortens the default.
       const started = await start(T1, def1, "omes_operation_request");
 
       await settle(T1, started, "cancelled");
-      await age(started.instanceId, 23);
+      await age(started.instanceId, 59);
 
       expect(await eligible(T1, started.instanceId)).toBe(false);
 
-      await age(started.instanceId, 25);
+      await age(started.instanceId, 61);
 
       expect(await eligible(T1, started.instanceId)).toBe(true);
     });
@@ -890,7 +890,7 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
       const started = await start(T1, def1, "unregistered_type");
 
       await settle(T1, started, "cancelled");
-      await age(started.instanceId, 30);
+      await age(started.instanceId, 66);
 
       return started.instanceId;
     }

@@ -15,6 +15,19 @@
  * tenant by this flag (ADR-0185 owner decision 7).
  */
 /**
+ * How long workflow history is kept by default: a finished instance after its
+ * completion, a delegation after it was revoked or ended (owner decision of
+ * 1 January 2027 on Issue #1397, amending the 24 months of ADR-0185). A resource
+ * floor can only lengthen it.
+ *
+ * The rule itself lives in SQL, as the `interval '1825 days'` literal of
+ * `sql/1480`: the database decides, not the job. This constant is the named twin
+ * of that literal; a test compares the two, and `security:readiness` pins the
+ * function bodies. Changing the period is a new migration and an owner decision.
+ */
+export const WORKFLOW_PURGE_RETENTION_DAYS = 1825;
+
+/**
  * How long a legal hold that was RELEASED keeps holding the purge (owner decision
  * of 17 December 2026, Issue #1818: the audit of PR #1920 asked for a period in
  * which the trace of a release can be read before the data it freed is

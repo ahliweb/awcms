@@ -11,7 +11,7 @@ import {
 } from "../src/modules/workflow-approval/application/workflow-purge-breakdown";
 
 const row = {
-  instances_finished_past_24m: "10",
+  instances_finished_past_period: "10",
   instances_held_by_floor: "1",
   instances_held_by_referrer: "2",
   instances_held_by_other_referrer: "0",
@@ -22,7 +22,7 @@ const row = {
   instances_held_by_legal_hold: "3",
   instances_not_tombstonable: "0",
   instances_eligible: "4",
-  delegations_ended_past_24m: "5",
+  delegations_ended_past_period: "5",
   delegations_cited_by_decision: "2",
   delegations_held_by_legal_hold: "1",
   delegations_eligible: "2"
@@ -54,10 +54,10 @@ describe("workflow purge breakdown report", () => {
     );
 
     expect(line).toBe(
-      "workflow:purge BREAKDOWN TOTAL — instances finishedPast24m=10 heldByFloor=1 " +
+      "workflow:purge BREAKDOWN TOTAL — instances finishedPastPeriod=10 heldByFloor=1 " +
         "heldByReferrer=2 (otherReferrer=0) known referrers (hrAttendanceCorrection=1 procurementDocument=1 " +
         "omesOperationRequest=0 omesAiEgressApproval=0) heldByLegalHold=3 " +
-        "notTombstonable=0 eligible=4; delegations endedPast24m=5 citedByDecision=2 " +
+        "notTombstonable=0 eligible=4; delegations endedPastPeriod=5 citedByDecision=2 " +
         "heldByLegalHold=1 eligible=2"
     );
   });
@@ -117,7 +117,7 @@ describe("workflow purge breakdown report", () => {
       .map((m) => m[1])
       .sort();
     const breakdown = await Bun.file(
-      sqlDir + "957_awcms_workflow_purge_dry_run_breakdown.sql"
+      sqlDir + "1480_awcms_workflow_history_retention_1825_days.sql"
     ).text();
     const known = [
       "awcms_hr_attendance_corrections",

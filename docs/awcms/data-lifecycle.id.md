@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:6a9e86147da9b82758523a65ebb77913d819eadd6e99f6913aca1c98fe0c320c -->
+<!-- i18n-source-hash: sha256:656be2127611bace52e95eab22a05b99a6b29e7667b7896bc452434626a905a6 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -228,9 +228,10 @@ sudah dipurge tidak dapat dipulihkan.
   penempatan. Semua revisi page disimpan.
 - **Belum dibangun di sini:** purge penyedia SSO dan domain tenant yang dihapus
   (keduanya diputuskan 180 hari; pemeriksaan yang dibutuhkan akan memperluas apa
-  yang dapat dibaca `awcms_worker`), health check modul (diputuskan 90 hari;
-  worker tidak diberi akses ke katalog global itu), dan riwayat workflow
-  (diputuskan 1.825 hari pada 1 Januari 2027).
+  yang dapat dibaca `awcms_worker`) dan health check modul (diputuskan 90 hari;
+  worker tidak diberi akses ke katalog global itu). Riwayat workflow tidak
+  dipurge mesin ini: ia punya job sendiri, dan `sql/1480` menetapkan periodenya
+  1.825 hari (lihat "Catatan persetujuan workflow").
 
 **Langkah deploy untuk `sql/1450`: tahan purge sampai Anda melihat hasilnya,**
 dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run pertama
@@ -428,8 +429,9 @@ menggagalkan suite.
 
 ### Catatan persetujuan workflow (Issue #1818, ADR-0185)
 
-Baris `awcms_workflow_*` disimpan 24 bulan setelah instance selesai (lebih lama
-untuk tipe resource yang diatur) lalu dihapus UTUH, tidak tabel per tabel, oleh
+Baris `awcms_workflow_*` disimpan 1.825 hari setelah instance selesai (lebih lama
+untuk tipe resource yang diatur; keputusan pemilik 1 Januari 2027 pada Issue
+#1397, `sql/1480`, mengamandemen 24 bulan ADR-0185) lalu dihapus UTUH, tidak tabel per tabel, oleh
 `awcms_workflow_purge_instance`, fungsi definer yang terikat ke role pemilik
 NOLOGIN; mesin generik tidak bisa menyatakan "seluruh pohon ini atau tidak
 sama sekali" maupun perujuk yang masih dimiliki sebuah instance. Pemanggil
@@ -437,7 +439,7 @@ terjadwalnya `workflow:purge` (`scripts/workflow-purge.ts`): ia tersambung
 sebagai role sendiri, menelusuri setiap tenant, mengambil kunci retensi
 bersama tenant sebelum tiap purge sehingga legal hold yang dibuat sementara itu
 dihormati, memurge satu instance per transaksi lewat kursor keyset dan menulis
-satu baris audit per batch; lalu ia memurge delegasi 24 bulan setelah berakhir,
+satu baris audit per batch; lalu ia memurge delegasi 1.825 hari setelah berakhir,
 begitu tidak ada keputusan yang masih ada dan merujuknya (S4). Legal hold yang
 dilepas kurang dari 30 hari lalu masih menahan keduanya (keputusan pemilik 17
 Desember 2026). **Ia dikirim mati**: dry run kecuali `--commit`

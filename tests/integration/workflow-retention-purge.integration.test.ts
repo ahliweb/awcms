@@ -12,7 +12,7 @@
  * attacked ALONE in a rolled-back transaction as the owner role, with the other
  * layer removed, so a mutation of either is a RED test of its own.
  *
- * What a purge is allowed to be: ONE finished instance, whole, 24 months after
+ * What a purge is allowed to be: ONE finished instance, whole, 1,825 days after
  * the database stamped its completion (more under a resource floor), never while
  * a referencer or an active legal hold holds it; the decision log and the
  * terminal instance stay append-only and final for everybody else, and no role,
@@ -24,15 +24,15 @@
  * privileges are ALSO pinned by `workflow-retention-readiness`).
  *
  * - The decisions trigger's role test replaced by `true` -> "awcms_app is refused
- *   DELETE on a 30-month-old ... by the trigger" and "a setting is not a key".
+ *   DELETE on a 66-month-old ... by the trigger" and "a setting is not a key".
  * - The decisions trigger's eligibility call replaced by `true` -> "the TRIGGER
- *   alone ... the owner's DELETE of a 23-month instance's row raises".
+ *   alone ... the owner's DELETE of a 59-month instance's row raises".
  * - The instances guard's eligibility call replaced by `true`, and the shared
  *   delete guard's (tasks, seats, join arrivals) likewise -> the same test.
  * - The instances floor opened (`USING (true)`) -> "the FLOOR alone ... invisible
  *   to the owner's DELETE".
  * - The tombstone floor opened (`true OR ...`) -> "the tombstone floor".
- * - The purge function without its eligibility test -> "pending, 23 months,
+ * - The purge function without its eligibility test -> "pending, 59 months,
  *   another tenant's ...", and the two "what holds an instance" tests that call it.
  * - The purge function without its tenant guard -> "a tenant argument that is not
  *   the transaction tenant RAISES".
@@ -432,7 +432,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
         "awcms_tenants"
       ]);
 
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       for (const statement of [
         (tx: Bun.TransactionSQL) => tx`SELECT * FROM awcms_workflow_instances`,
@@ -452,7 +452,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("the owner role can neither INSERT nor UPDATE any workflow table, nor TRUNCATE, nor read a definition", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       for (const statement of [
         (tx: Bun.TransactionSQL) =>
@@ -501,7 +501,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
         });
       }
 
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       if (appRoleActivated) {
         await assertRejected(
@@ -531,10 +531,10 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
   });
 
   describe("the decision log and the terminal instance stay closed to everybody else", () => {
-    test("awcms_app is refused DELETE on a 30-month-old decision, task, seat and instance, by privilege AND, with the privilege re-granted, by the trigger", async () => {
+    test("awcms_app is refused DELETE on a 66-month-old decision, task, seat and instance, by privilege AND, with the privilege re-granted, by the trigger", async () => {
       if (!appRoleActivated) return;
 
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
       const app = getAppRoleSql();
       const statements = [
         (tx: Bun.TransactionSQL) =>
@@ -582,7 +582,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     test("a setting is not a key: awcms_app cannot open the delete by setting anything first", async () => {
       if (!appRoleActivated) return;
 
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       await assertRejected(
         getAdminSql().begin(async (tx) => {
@@ -599,7 +599,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("nobody can UPDATE a decision or a terminal instance, the table owner and the purge owner included", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       await assertRejected(
         getAdminSql().begin(async (tx) => {
@@ -698,9 +698,9 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       }
     }
 
-    test("the FLOOR alone (the triggers off): a row of a 23-month instance is invisible to the owner's DELETE; of a 25-month one it is not", async () => {
-      const young = await seedTree({ months: 23 });
-      const old = await seedTree({ months: 25 });
+    test("the FLOOR alone (the triggers off): a row of a 59-month instance is invisible to the owner's DELETE; of a 61-month one it is not", async () => {
+      const young = await seedTree({ months: 59 });
+      const old = await seedTree({ months: 61 });
 
       for (const [table] of FLOORED) {
         const noTriggers = (tree: Tree) => [
@@ -727,9 +727,9 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       }
     });
 
-    test("the TRIGGER alone (the floors dropped): the owner's DELETE of a 23-month instance's row raises; of a 25-month one it passes", async () => {
-      const young = await seedTree({ months: 23 });
-      const old = await seedTree({ months: 25 });
+    test("the TRIGGER alone (the floors dropped): the owner's DELETE of a 59-month instance's row raises; of a 61-month one it passes", async () => {
+      const young = await seedTree({ months: 59 });
+      const old = await seedTree({ months: 61 });
 
       for (const [table, policy] of FLOORED) {
         const noFloor = (tree: Tree) => [
@@ -758,10 +758,10 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
     test("a direct DELETE by the owner of a task whose instance is held (floor of 120 months, a legal hold) removes nothing", async () => {
       const regulated = await seedTree({
-        months: 30,
+        months: 66,
         resourceType: "hr_attendance_correction"
       });
-      const held = await seedTree({ months: 30 });
+      const held = await seedTree({ months: 66 });
 
       await getAdminSql()`
         INSERT INTO awcms_data_lifecycle_legal_holds
@@ -786,7 +786,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("the owner cannot reach another tenant's rows either", async () => {
-      const foreign = await seedTree({ tenant: T2, months: 30 });
+      const foreign = await seedTree({ tenant: T2, months: 66 });
       const rows = await inTenant(
         ownerSql!,
         T1,
@@ -799,7 +799,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("the tombstone floor: the owner can write a tombstone only for an instance that no longer exists", async () => {
-      const alive = await seedTree({ months: 30 });
+      const alive = await seedTree({ months: 66 });
       const insert = (instanceId: string) =>
         inTenant(
           ownerSql!,
@@ -843,8 +843,8 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
   describe("awcms_workflow_purge_instance", () => {
     test("purges one finished tree whole, in the tenant, and says how many rows went", async () => {
-      const tree = await seedTree({ months: 30, onBehalf: true });
-      const other = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66, onBehalf: true });
+      const other = await seedTree({ months: 66 });
 
       const result = await purge(T1, tree.instanceId);
 
@@ -868,12 +868,12 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
     test("every terminal status, and an instance whose clock is the legacy updated_at", async () => {
       for (const status of ["approved", "rejected", "cancelled"] as const) {
-        const tree = await seedTree({ months: 25, status });
+        const tree = await seedTree({ months: 61, status });
 
         expect((await purge(T1, tree.instanceId)).purged).toBe(true);
       }
 
-      const legacy = await seedTree({ months: 25, legacy: true });
+      const legacy = await seedTree({ months: 61, legacy: true });
 
       expect((await purge(T1, legacy.instanceId)).purged).toBe(true);
 
@@ -886,7 +886,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("writes the tombstone: binding, status, clock, counts and the SHA-256 digest of the decision rows, and nothing a person typed", async () => {
-      const tree = await seedTree({ months: 30, onBehalf: true, tasks: 3 });
+      const tree = await seedTree({ months: 66, onBehalf: true, tasks: 3 });
 
       await purge(T1, tree.instanceId);
 
@@ -912,10 +912,10 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       expect(JSON.stringify(row)).not.toContain(DELEGATE);
     });
 
-    test("pending, 23 months, another tenant's, unknown and NULL all answer the same way and delete nothing", async () => {
+    test("pending, 59 months, another tenant's, unknown and NULL all answer the same way and delete nothing", async () => {
       const pending = await seedTree({ months: 99, status: "pending" });
-      const young = await seedTree({ months: 23 });
-      const foreign = await seedTree({ tenant: T2, months: 30 });
+      const young = await seedTree({ months: 59 });
+      const foreign = await seedTree({ tenant: T2, months: 66 });
 
       for (const id of [
         pending.instanceId,
@@ -949,7 +949,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("a tenant argument that is not the transaction tenant RAISES, and nothing is deleted", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       await assertRejected(
         inTenant(
@@ -971,7 +971,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("a failure after the first delete rolls the whole tree back", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       // A trigger that only the test installs: the delete of the TASKS fails,
       // after the decisions and the seats have already been deleted.
@@ -1002,7 +1002,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("a floor that hides a row makes the purge raise and roll back, never leaves a half tree", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       // Widen nothing: drop the assignments' tenant-isolation reach for the owner
       // by making its floor `false`, as a drifted migration would.
@@ -1034,7 +1034,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("a second call for the same instance answers purged = false (idempotent), and the tombstone stays single", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
 
       expect((await purge(T1, tree.instanceId)).purged).toBe(true);
       expect(await purge(T1, tree.instanceId)).toEqual(NOT_PURGED);
@@ -1048,7 +1048,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("two concurrent purges of one instance: one purges, the other answers purged = false", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
       const [a, b] = await Promise.all([
         purge(T1, tree.instanceId),
         purge(T1, tree.instanceId)
@@ -1059,7 +1059,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
     });
 
     test("a purge writes no audit row and no domain event (the tombstone is the record)", async () => {
-      const tree = await seedTree({ months: 30 });
+      const tree = await seedTree({ months: 66 });
       const before = (await getAdminSql()`
         SELECT (SELECT count(*) FROM awcms_audit_events)::int AS audit,
                (SELECT count(*) FROM awcms_domain_events)::int AS events
@@ -1243,7 +1243,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       }
 
       const tree = await seedTree({
-        months: 30,
+        months: 66,
         resourceType: "unregistered_type"
       });
       let result = { failed: false, message: "" };
@@ -1375,10 +1375,10 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
     test("an instance whose resource binding is too long for its tombstone is never proposed, and a direct purge of it raises and deletes nothing", async () => {
       const poison = await seedTree({
-        months: 40,
+        months: 76,
         resourceId: "x".repeat(201)
       });
-      const normal = await seedTree({ months: 30 });
+      const normal = await seedTree({ months: 66 });
       const batch = (await inTenant(
         jobSql!,
         T1,
@@ -1419,10 +1419,10 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
     test("the floor of a registered type and a legal hold keep a 30-month tree; releasing the hold frees it", async () => {
       const regulated = await seedTree({
-        months: 30,
+        months: 66,
         resourceType: "procurement_document"
       });
-      const plain = await seedTree({ months: 30 });
+      const plain = await seedTree({ months: 66 });
 
       expect(await purge(T1, regulated.instanceId)).toEqual(NOT_PURGED);
 
@@ -1454,11 +1454,11 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
   describe("awcms_workflow_purge_candidates", () => {
     test("returns ids and their completion instant only, oldest completion first, never a held or young or pending instance, bounded by the limit", async () => {
-      const a = await seedTree({ months: 40 });
-      const b = await seedTree({ months: 30 });
-      const c = await seedTree({ months: 26 });
+      const a = await seedTree({ months: 76 });
+      const b = await seedTree({ months: 66 });
+      const c = await seedTree({ months: 62 });
 
-      await seedTree({ months: 23 });
+      await seedTree({ months: 59 });
       await seedTree({ months: 99, status: "pending" });
       await seedTree({
         months: 200,
@@ -1612,7 +1612,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
           SELECT i.id FROM awcms_workflow_instances i
           WHERE i.tenant_id = $1
             AND i.status IN ('approved', 'rejected', 'cancelled')
-            AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months'
+            AND COALESCE(i.completed_at, i.updated_at) < now() - interval '1825 days'
             AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id)
           ORDER BY COALESCE(i.completed_at, i.updated_at), i.id
           LIMIT $2
@@ -1632,7 +1632,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
   describe("the delete exemptions of the shared guards", () => {
     test("the owner's DELETE of the seats of an eligible instance is allowed only through a task of that instance", async () => {
-      const old = await seedTree({ months: 30 });
+      const old = await seedTree({ months: 66 });
       const young = await seedTree({ months: 20 });
 
       const oldRows = await inTenant(

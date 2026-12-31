@@ -1,9 +1,9 @@
 /**
  * workflow-purge.ts — `bun run workflow:purge`.
  *
- * Issue #1818, ADR-0185 slice S3 (owner decision of 7 December 2026: workflow
- * records are kept 24 months after the instance completes, longer for a governed
- * resource type). Scheduled worker entrypoint for the workflow retention purge
+ * Issue #1818, ADR-0185 slice S3. Workflow records are kept 1,825 days after the
+ * instance completes, longer for a governed resource type (owner decision of
+ * 1 January 2027 on Issue #1397, amending ADR-0185; `sql/1480`). Scheduled worker entrypoint for the workflow retention purge
  * (`src/modules/workflow-approval/application/workflow-retention-purge.ts`).
  *
  * THIS JOB IS A DRY RUN UNLESS IT IS TOLD TWICE. It deletes only with `--commit`
@@ -22,7 +22,7 @@
  * `awcms_tenants` and the INSERT of its own audit rows, and no privilege on any
  * workflow table: the only way it removes anything is `awcms_workflow_purge_instance`,
  * a definer function owned by a NOLOGIN role that re-decides eligibility in the
- * database (24-month clock the database stamped, resource floor, referencers, legal
+ * database (1,825-day clock the database stamped, resource floor, referencers, legal
  * holds). The runner withholds every shared database login from this job
  * (`dedicatedRoleTargets`) and the job refuses to start next to one.
  *
@@ -113,7 +113,7 @@ async function main() {
       {
         name: "workflow:purge",
         description:
-          "Removes finished workflow approvals (approved, rejected, cancelled) whole, 24 months after the database stamped their completion (longer for a governed resource type), and then delegations 24 months after they ended, through the reviewed definer functions; a held (a legal hold in force, or released less than 30 days ago), referenced, cited or too-young row is left alone. Dry run unless --commit and WORKFLOW_PURGE_ENABLED=true.",
+          "Removes finished workflow approvals (approved, rejected, cancelled) whole, 1,825 days after the database stamped their completion (longer for a governed resource type), and then delegations 1,825 days after they ended, through the reviewed definer functions; a held (a legal hold in force, or released less than 30 days ago), referenced, cited or too-young row is left alone. Dry run unless --commit and WORKFLOW_PURGE_ENABLED=true.",
         handler: async (ctx): Promise<JobHandlerResult> => {
           const onlyTenantId = mode.onlyTenantId;
 

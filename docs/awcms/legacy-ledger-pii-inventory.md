@@ -153,7 +153,7 @@ Built in the next slice (`sql/1450`, see [`data-lifecycle.md`](data-lifecycle.md
 | `awcms_sync_aggregate_versions`    | One row per aggregate id a sync node pushes (`sql/011`): machines decide how many ids exist, and nothing deletes a row.                                                                         |
 | `awcms_sync_nodes`                 | A signed request with an unknown node code registers an inactive node (`resolveOrRegisterSyncNode`), so rows are not only administrator-registered nodes. Nothing deletes a row.                |
 
-The `awcms_workflow_*` tables also stay (Issue #1818).
+The `awcms_workflow_*` tables also stay (Issue #1818). Their purge is `workflow:purge` (ADR-0185), which ships off; since `sql/1480` its period is 1,825 days (owner decision of 1 January 2027).
 
 ## 6. Proposal per module group (approval unit)
 

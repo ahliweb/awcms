@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legacy-ledger-pii-inventory.md)
 
-<!-- i18n-source-hash: sha256:14d6b664818189c262b666509a0c82259694e49cee700d711c3cd7fcd3e69cf4 -->
+<!-- i18n-source-hash: sha256:1c78d7e3c0c70b3548712e22f52d93d84521325fe53966cbf425f5aac3fe69de -->
 
 # Inventaris PII dan usulan retensi untuk tabel ledger warisan
 
@@ -155,7 +155,7 @@ Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-life
 | `awcms_sync_aggregate_versions`    | Satu baris per id agregat yang didorong node sync (`sql/011`): mesin yang menentukan jumlah id, dan tidak ada yang menghapus baris.                                                                                            |
 | `awcms_sync_nodes`                 | Request bertanda tangan dengan kode node yang belum dikenal mendaftarkan node `inactive` (`resolveOrRegisterSyncNode`), jadi barisnya bukan hanya node yang didaftarkan administrator. Tidak ada yang menghapus baris.         |
 
-Tabel `awcms_workflow_*` juga tetap (Isu #1818).
+Tabel `awcms_workflow_*` juga tetap (Isu #1818). Purge-nya adalah `workflow:purge` (ADR-0185), yang dikirim mati; sejak `sql/1480` periodenya 1.825 hari (keputusan pemilik 1 Januari 2027).
 
 ## 6. Usulan per grup modul (unit persetujuan)
 
