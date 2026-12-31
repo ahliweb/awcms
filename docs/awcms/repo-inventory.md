@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 509   |
-| `awcms_*` tables                    | 320   |
-| Tables with `FORCE` RLS             | 298   |
+| Migrations                          | 511   |
+| `awcms_*` tables                    | 321   |
+| Tables with `FORCE` RLS             | 299   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1554  |
-| Route files                         | 784   |
+| Test files                          | 1556  |
+| Route files                         | 789   |
 | ADR                                 | 420   |
 
 ### Modules
@@ -574,7 +574,9 @@
 | 506 | `sql/1372_awcms_identities_link_remaining_principals.sql`                 |
 | 507 | `sql/1380_awcms_hr_pay_rule_permissions.sql`                              |
 | 508 | `sql/1381_awcms_hr_payroll_rule_publication.sql`                          |
-| 509 | `sql/1430_awcms_operational_history_retention.sql`                        |
+| 509 | `sql/1390_awcms_hr_payout_account_permissions.sql`                        |
+| 510 | `sql/1391_awcms_hr_payout_accounts_schema.sql`                            |
+| 511 | `sql/1430_awcms_operational_history_retention.sql`                        |
 
 ### Tables & Row-Level Security
 
@@ -715,6 +717,7 @@
 | `awcms_hr_geolocation_settings`                | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
 | `awcms_hr_pay_rule_sets`                       | `sql/1240_awcms_hr_pay_rules_schema.sql`                   | yes | yes   |
 | `awcms_hr_pay_rule_versions`                   | `sql/1240_awcms_hr_pay_rules_schema.sql`                   | yes | yes   |
+| `awcms_hr_payout_accounts`                     | `sql/1391_awcms_hr_payout_accounts_schema.sql`             | yes | yes   |
 | `awcms_hr_payroll_deduction_types`             | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_periods`                     | `sql/1151_awcms_hr_payroll_foundation_schema.sql`          | yes | yes   |
 | `awcms_hr_payroll_recovery_approvals`          | `sql/1154_awcms_hr_payroll_reversal_schema.sql`            | yes | yes   |
@@ -905,16 +908,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1023       |
+| `(root)`      | 1024       |
 | `e2e`         | 65         |
-| `integration` | 464        |
+| `integration` | 465        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 640   |
+| `/api/v1/**`    | 645   |
 | `/admin/**`     | 112   |
 | publik / anonim | 32    |
 

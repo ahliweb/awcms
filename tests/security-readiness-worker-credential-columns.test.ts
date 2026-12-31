@@ -27,6 +27,7 @@ import {
   checkDefinerOwnerRolesNoLogin,
   checkWorkerCredentialColumnsUnreadable
 } from "../scripts/security-readiness";
+import { PAYROLL_REQUIRED_TABLE_FINGERPRINTS } from "../src/modules/_shared/payroll-data-boundary";
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const migration = readFileSync(
@@ -59,6 +60,24 @@ describe("credential column list (static)", () => {
     ]) {
       expect(CREDENTIAL_COLUMNS).toContain(column);
     }
+  });
+
+  // The scan over all tables needs a migrated database. The columns of the payroll
+  // tables are pinned in code, so a new one is asked for here already.
+  test("every credential-looking column of a payroll table is a declared credential", () => {
+    const looking = Object.entries(PAYROLL_REQUIRED_TABLE_FINGERPRINTS).flatMap(
+      ([table, { columns }]) =>
+        columns
+          .map((column) => column.split(":")[0]!)
+          .filter((column) => CREDENTIAL_LOOKING_COLUMN_PATTERN.test(column))
+          .map((column) => `${table}.${column}`)
+    );
+
+    expect(looking).toContain("awcms_hr_payout_accounts.account_ciphertext");
+    expect(looking).toContain("awcms_hr_payout_accounts.account_hash");
+    expect(
+      looking.filter((column) => !CREDENTIAL_COLUMNS.includes(column))
+    ).toEqual([]);
   });
 
   test("no exception or lookalike is also declared a credential", () => {

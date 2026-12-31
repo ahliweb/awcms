@@ -6,7 +6,8 @@
 # Every operation is refused with 403 PAYROLL_DPIA_ADDENDUM_REQUIRED while the
 # deployment has no approved DPIA addendum (Issue #1449). An amount is a decimal
 # STRING; a JSON number is refused (400) because it has already been through a
-# float. Status, actors and stamps are never accepted from a client.
+# float. Status, actors and stamps are never accepted from a client. One operation
+# returns an account number: the reveal of a payout account (Issue #959, ADR-0137).
 #
 # NOT independently valid OpenAPI: $ref targets pointing at shared components
 # only resolve after `bun run openapi:bundle` merges this file with the root
@@ -1883,6 +1884,459 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payout-accounts:
+    get:
+      operationId: hrPayrollPayoutAccountList
+      tags:
+        - HR Payroll
+      summary: List payout accounts, masked
+      description: "Gated by `hr_payroll.payout_accounts.read`. Newest first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The account number is masked: at most its last four characters. Sent with `Cache-Control: private, no-store`. It needs no key, so it also answers while the payout account keys are missing. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: employmentId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - proposed
+              - approved
+              - retired
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of accounts, masked.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  payoutAccounts:
+                    - id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                      employmentId: "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35"
+                      payoutScheme: "bank"
+                      bankCode: "014"
+                      holderName: "Example Holder"
+                      accountMask: "****6789"
+                      status: "approved"
+                      proposedAt: "2027-01-10T02:00:00.000Z"
+                      proposedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                      approvedAt: "2027-01-11T03:00:00.000Z"
+                      approvedBy: "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57"
+                      retiredAt: null
+                      retiredBy: null
+                      retiredReasonCode: null
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - payoutAccounts
+                      - nextCursor
+                    properties:
+                      payoutAccounts:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollPayoutAccount"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+    post:
+      operationId: hrPayrollPayoutAccountAdd
+      tags:
+        - HR Payroll
+      summary: Add a payout account as a proposal
+      description: "Gated by `hr_payroll.payout_accounts.update`. Nobody is paid to the account until somebody else approves it. The answer is `202` and always the same: it does not say whether the account was new, already on the employment, or used by another employment. The audit trail does. Only status and body are the same: the time to answer is not made equal, and whoever may read the list sees whether a row appeared. An open proposal of the employment is retired when it is for another account or has another bank or holder, also when the account sent is the one in force. An account that is in force is not added again, also not with another bank or holder: retire it first to correct one. Refused for your own employment. Requires an Idempotency-Key. Audited without the number. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountInput"
+      responses:
+        "400":
+          description: VALIDATION_ERROR or IDEMPOTENCY_REQUIRED. No message repeats a value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAYOUT_ACCOUNT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "202":
+          description: The request was taken. Never an id.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  received: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountAcknowledgement"
+                  meta:
+                    type: object
+        "404":
+          description: EMPLOYMENT_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or EMPLOYMENT_NOT_ELIGIBLE (the employment is deleted).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/payout-accounts/rekey:
+    post:
+      operationId: hrPayrollPayoutAccountRekey
+      tags:
+        - HR Payroll
+      summary: Move stored payout accounts to the active keys
+      description: "Gated by `hr_payroll.payout_accounts.update`. Moves the next batch of at most 200 accounts of this tenant, retired ones included, to the first key of `HR_PAYOUT_ENCRYPTION_KEYS` and `HR_PAYOUT_HASH_KEYS`. Send `next` as `after` until it is `null`. An old key may be removed only when `remaining` is 0 in every tenant and no retained backup needs it. A suspended tenant and one with the module disabled are refused, so their rows need the old key until they are active again and moved. Never reuse a key id for another key. `duplicate` counts rows left as they are because another live row of the employment has the same account: retire one of the two and call again. The answer and the audit row carry counts only. No Idempotency-Key: a second call finds the rows already moved. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountRekeyInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: What this call did.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  rekeyed: 12
+                  unreadable: 0
+                  duplicate: 0
+                  remaining: 0
+                  next: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountRekeyResult"
+                  meta:
+                    type: object
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/payout-accounts/{id}/approve:
+    post:
+      operationId: hrPayrollPayoutAccountApprove
+      tags:
+        - HR Payroll
+      summary: Approve a payout account
+      description: "Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, so an approval does not prove that the number is the one on the paper form. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_PAYOUT_ACCOUNT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  status: "approved"
+                  proposedAt: "2027-01-10T02:00:00.000Z"
+                  approvedAt: "2027-01-11T03:00:00.000Z"
+                  retiredAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountReceipt"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAYOUT_ACCOUNT_INVALID_STATE or EMPLOYMENT_NOT_ELIGIBLE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payout-accounts/{id}/retire:
+    post:
+      operationId: hrPayrollPayoutAccountRetire
+      tags:
+        - HR Payroll
+      summary: Retire a payout account
+      description: "Gated by `hr_payroll.payout_accounts.update`. Retires the account in force, or withdraws a proposal, for good. The row stays. One person can do it: it sends no money anywhere, but the employment may then have no account in force. Refused for the person it pays. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountReasonInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_PAYOUT_ACCOUNT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  status: "retired"
+                  proposedAt: "2027-01-10T02:00:00.000Z"
+                  approvedAt: "2027-01-11T03:00:00.000Z"
+                  retiredAt: "2027-06-01T03:00:00.000Z"
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountReceipt"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PAYOUT_ACCOUNT_INVALID_STATE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payout-accounts/{id}/reveal:
+    post:
+      operationId: hrPayrollPayoutAccountReveal
+      tags:
+        - HR Payroll
+      summary: Reveal one account number
+      description: "Gated by `hr_payroll.payout_accounts.reveal` (high-risk, implied by no other permission, needs an enrolled second factor). The only operation that returns an account number. It needs a recent step-up (403 `STEP_UP_REQUIRED`), checked before anything is looked up or decrypted. One login can reveal 10 numbers in 60 minutes; after that the answer is 429 with `Retry-After`. Each reveal writes one audit row at warning severity with who, which account and the reason, never the number; if it cannot be written, nothing is returned. A stored number that cannot be opened answers 500 `DECRYPTION_FAILED` and is audited. Sent with `Cache-Control: no-store`. An Idempotency-Key is ignored: nothing of the answer is stored. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayoutAccountReasonInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The account number in clear. Do not store it.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  payoutScheme: "bank"
+                  bankCode: "014"
+                  accountNumber: "0000006789"
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayoutAccountRevealed"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          description: DECRYPTION_FAILED. The same answer for every reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-payroll/sod-policy:
     get:
       operationId: hrPayrollSodPolicyGet
@@ -3137,6 +3591,243 @@ components:
             - string
             - "null"
           format: date-time
+    HrPayrollPayoutAccountInput:
+      type: object
+      additionalProperties: false
+      required:
+        - employmentId
+        - payoutScheme
+        - bankCode
+        - holderName
+        - accountNumber
+      properties:
+        employmentId:
+          type: string
+          format: uuid
+        payoutScheme:
+          type: string
+          enum:
+            - bank
+            - wallet
+        bankCode:
+          type: string
+          pattern: ^([0-9]{3,4}|[A-Z][A-Z0-9]{1,14})$
+          description: The code of the bank, or of the wallet, never an account number. More than four digits are refused, except in a BIC of eight or eleven characters.
+        holderName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The name on the account, on one line, starting with a letter and without digits.
+        accountNumber:
+          type: string
+          minLength: 5
+          maxLength: 64
+          description: 5 to 34 letters and digits; spaces and hyphens are ignored. A JSON number is refused. Stored encrypted and never returned by this operation.
+    HrPayrollPayoutAccountReasonInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+      properties:
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, never free text.
+    HrPayrollPayoutAccountRekeyInput:
+      type: object
+      additionalProperties: false
+      properties:
+        after:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The `next` of the previous answer; absent for the first batch.
+    HrPayrollPayoutAccountRekeyResult:
+      type: object
+      additionalProperties: false
+      required:
+        - rekeyed
+        - unreadable
+        - duplicate
+        - remaining
+        - next
+      properties:
+        rekeyed:
+          type: integer
+          minimum: 0
+        unreadable:
+          type: integer
+          minimum: 0
+          description: Left as they are, because the row does not decrypt or its hash is of another number.
+        duplicate:
+          type: integer
+          minimum: 0
+          description: Left as they are, because the employment already has the account under the new key.
+        remaining:
+          type: integer
+          minimum: 0
+          description: Rows of the tenant that still need an old key.
+        next:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollPayoutAccount:
+      type: object
+      additionalProperties: false
+      description: "A payout account with its number masked."
+      required:
+        - id
+        - employmentId
+        - payoutScheme
+        - bankCode
+        - holderName
+        - accountMask
+        - status
+        - proposedAt
+        - proposedBy
+        - approvedAt
+        - approvedBy
+        - retiredAt
+        - retiredBy
+        - retiredReasonCode
+      properties:
+        id:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        payoutScheme:
+          type: string
+          enum:
+            - bank
+            - wallet
+        bankCode:
+          type: string
+          pattern: ^([0-9]{3,4}|[A-Z][A-Z0-9]{1,14})$
+          description: The code of the bank, or of the wallet.
+        holderName:
+          type: string
+        accountMask:
+          type: string
+          description: Four stars and at most the last four characters. A number shorter than eight is masked whole.
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - retired
+        proposedAt:
+          type: string
+          format: date-time
+        proposedBy:
+          type: string
+          format: uuid
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        approvedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        retiredAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        retiredBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        retiredReasonCode:
+          type:
+            - string
+            - "null"
+          description: "`replaced` when another account took its place."
+    HrPayrollPayoutAccountReceipt:
+      type: object
+      additionalProperties: false
+      description: "What a decision answers. No mask, holder or employee."
+      required:
+        - masked
+        - id
+        - status
+        - proposedAt
+        - approvedAt
+        - retiredAt
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - retired
+        proposedAt:
+          type: string
+          format: date-time
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        retiredAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    HrPayrollPayoutAccountAcknowledgement:
+      type: object
+      additionalProperties: false
+      description: "The one answer of adding an account."
+      required:
+        - masked
+        - received
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        received:
+          type: boolean
+          enum:
+            - true
+    HrPayrollPayoutAccountRevealed:
+      type: object
+      additionalProperties: false
+      description: "The only schema with an account number."
+      required:
+        - id
+        - payoutScheme
+        - bankCode
+        - accountNumber
+      properties:
+        id:
+          type: string
+          format: uuid
+        payoutScheme:
+          type: string
+          enum:
+            - bank
+            - wallet
+        bankCode:
+          type: string
+          pattern: ^([0-9]{3,4}|[A-Z][A-Z0-9]{1,14})$
+          description: The code of the bank, or of the wallet.
+        accountNumber:
+          type: string
     HrPayrollPeriodInput:
       type: object
       additionalProperties: false

@@ -786,6 +786,25 @@ export const RULES: readonly Rule[] = [
     secret: true
   },
 
+  // hr_payroll payout accounts (ADR-0137, Issue #959). Here and not in the module's
+  // descriptor, because the code that reads them is src/lib/security/
+  // payout-account-rings.ts: this file and security:readiness need it, and only the
+  // module's own routes may import the module. Unset = adding and revealing an
+  // account answers 503; the shape and the shared keys are checked with the
+  // identifier rings in `validate-env`.
+  {
+    name: "HR_PAYOUT_ENCRYPTION_KEYS",
+    required: false,
+    type: "string",
+    secret: true
+  },
+  {
+    name: "HR_PAYOUT_HASH_KEYS",
+    required: false,
+    type: "string",
+    secret: true
+  },
+
   // website_engagement (ADR-0155, Issue #1153). No deployment switch: the module
   // is inert until a tenant creates a source. TWO secret rings (ADR-0137 section
   // 3, Issue #1262): one encrypts every submission's contact details, the other

@@ -4,8 +4,8 @@
 
 > **Status:** the automated, synthetic half is built (Issue #968, owner decision
 > K13 of 22 Nov 2026). The **payroll half is not**: `hr_payroll`
-> has its first tables (#957), but nothing writes a run yet and there is no payslip or
-> payout account to check, so its checks are listed as `deferred` in every report (section 6). A rehearsal that
+> has its first tables (#957), but nothing writes a run yet, there is no payslip, and the checks
+> of the payout accounts (#959) are not written, so its checks are listed as `deferred` in every report (section 6). A rehearsal that
 > includes payroll is a condition for enabling the module, not for building it. The drill
 > **against a production deployment is the operator's** (section 5), not
 > automated here.

@@ -1832,6 +1832,16 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "a secret: the HMAC ring that keys the supplier identifier hash (ADR-0182, ADR-0137 section 3); read only by the supplier identifier add route in release N. No job holds it; awcms_worker holds no grant on the table"
   },
   {
+    name: "HR_PAYOUT_ENCRYPTION_KEYS",
+    reason:
+      "a secret: the ring that encrypts the account number of a payout account (ADR-0137, Issue #959); read only by the /api/v1/hr-payroll/payout-accounts routes, the key rotation included. No job may hold it: awcms_worker has no privilege on a payroll table"
+  },
+  {
+    name: "HR_PAYOUT_HASH_KEYS",
+    reason:
+      "a secret: the HMAC ring of the payout account hash (ADR-0137 section 3, Issue #959); read only by the /api/v1/hr-payroll/payout-accounts routes. No job holds it"
+  },
+  {
     name: "SETUP_DATABASE_URL",
     reason:
       "the awcms_setup bootstrap connection, used by POST /api/v1/setup/initialize only; handing it to cron jobs would defeat the role split"

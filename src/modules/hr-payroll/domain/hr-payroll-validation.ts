@@ -34,6 +34,19 @@ export const REASON_CODE_PATTERN = /^[a-z][a-z0-9_.-]{0,39}$/;
 const PERIOD_KEY_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 /** Mirrors the CHECKs of `sql/1153`: a reference without a space, never a name. */
 const EVIDENCE_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$/;
+/**
+ * These three mirror `sql/1391`. A bank code is stored in clear, so an account number
+ * or an IBAN typed into this field is refused: a code has at most four digits, and
+ * only a BIC (eight or eleven characters) may have five. What still passes is a value
+ * with so few digits, or one that has the form of a BIC.
+ */
+const BANK_CODE_PATTERN = /^(?:\d{3,4}|[A-Z][A-Z0-9]{1,14})$/;
+const FIVE_DIGITS_PATTERN = /([0-9][A-Z]*){5}/;
+const BIC_PATTERN = /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+/** After spaces and hyphens are removed. `sql/1391` bounds the ciphertext to the same lengths. */
+const ACCOUNT_NUMBER_PATTERN = /^[0-9A-Z]{5,34}$/;
+/** Letters of any script and what stands between them; no digit, for the same reason. */
+const HOLDER_NAME_PATTERN = /^\p{L}[\p{L}\p{M} .,'’/()-]{0,119}$/u;
 /** Control characters, line and paragraph separators, lone surrogates. */
 export const NOT_ONE_LINE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
 const DAY_MS = 86_400_000;
@@ -340,6 +353,101 @@ export function validateDeductionType(
             errors
           )
         : null
+  });
+}
+
+export const PAYOUT_SCHEMES = ["bank", "wallet"] as const;
+export type PayoutScheme = (typeof PAYOUT_SCHEMES)[number];
+
+export type PayoutAccountInput = {
+  employmentId: string;
+  payoutScheme: PayoutScheme;
+  bankCode: string;
+  holderName: string;
+  /** Without spaces and hyphens, upper case. The only place it is in clear. */
+  accountNumber: string;
+};
+
+/** Grouping people type; the length is checked first, so a long body costs nothing. */
+function normalizeAccountNumber(value: string): string {
+  return value.length > 64 ? "" : value.replace(/[ -]/g, "").toUpperCase();
+}
+
+/** No message repeats a value: the errors go back to the caller and may be logged there. */
+export function validatePayoutAccount(
+  raw: unknown
+): Validated<PayoutAccountInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(
+    raw,
+    ["employmentId", "payoutScheme", "bankCode", "holderName", "accountNumber"],
+    errors
+  );
+
+  return finish(errors, {
+    employmentId: text(
+      body,
+      "employmentId",
+      (value) => UUID_PATTERN.test(value),
+      "must be a UUID.",
+      errors
+    ).toLowerCase(),
+    payoutScheme: text(
+      body,
+      "payoutScheme",
+      (value) => (PAYOUT_SCHEMES as readonly string[]).includes(value),
+      `must be one of ${PAYOUT_SCHEMES.join(", ")}.`,
+      errors
+    ) as PayoutScheme,
+    bankCode: text(
+      body,
+      "bankCode",
+      (value) =>
+        BANK_CODE_PATTERN.test(value) &&
+        (!FIVE_DIGITS_PATTERN.test(value) || BIC_PATTERN.test(value)),
+      "must be the code of the bank or the wallet, not an account number: three or four digits, a BIC, or 2 to 15 upper-case letters and digits starting with a letter, with at most four digits.",
+      errors
+    ),
+    holderName: text(
+      body,
+      "holderName",
+      (value) => value === value.trim() && HOLDER_NAME_PATTERN.test(value),
+      "must be the name on the account: 1 to 120 letters, spaces and . , ' / ( ) - on one line, starting with a letter and without digits.",
+      errors
+    ),
+    accountNumber: normalizeAccountNumber(
+      text(
+        body,
+        "accountNumber",
+        (value) => ACCOUNT_NUMBER_PATTERN.test(normalizeAccountNumber(value)),
+        "must be a string of 5 to 34 letters and digits; spaces and hyphens are ignored. A JSON number is not accepted.",
+        errors
+      )
+    )
+  });
+}
+
+/** Why an account is retired or shown in clear: the same body as a void. */
+export const validateReason = validatePeriodVoid;
+
+/** Where the previous batch of a key rotation stopped; no body starts a pass. */
+export function validateRekey(
+  raw: unknown
+): Validated<{ after: string | null }> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw ?? {}, ["after"], errors);
+
+  return finish(errors, {
+    after:
+      body.after === undefined || body.after === null
+        ? null
+        : text(
+            body,
+            "after",
+            (value) => UUID_PATTERN.test(value),
+            "must be the next value of the previous answer.",
+            errors
+          ).toLowerCase()
   });
 }
 
