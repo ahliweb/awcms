@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 512   |
+| Migrations                          | 513   |
 | `awcms_*` tables                    | 322   |
 | Tables with `FORCE` RLS             | 300   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1556  |
+| Test files                          | 1557  |
 | Route files                         | 797   |
 | ADR                                 | 420   |
 
@@ -578,6 +578,7 @@
 | 510 | `sql/1391_awcms_hr_payout_accounts_schema.sql`                            |
 | 511 | `sql/1400_awcms_hr_payroll_run_lifecycle.sql`                             |
 | 512 | `sql/1410_awcms_channel_provider_apps.sql`                                |
+| 513 | `sql/1420_awcms_principals_mfa_reenrollment.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -910,7 +911,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1024       |
+| `(root)`      | 1025       |
 | `e2e`         | 65         |
 | `integration` | 465        |
 | `unit`        | 2          |

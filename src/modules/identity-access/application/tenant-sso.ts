@@ -65,8 +65,16 @@ import {
   type IdpNameClaims
 } from "../domain/sso-display-name";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
-import { resolveChallengeTtlSec } from "../../../lib/auth/mfa-config";
-import { createMfaChallenge, findActiveMfaFactor } from "./mfa";
+import {
+  isMfaFeatureEnabled,
+  resolveChallengeTtlSec
+} from "../../../lib/auth/mfa-config";
+import {
+  createEnrollmentGrant,
+  createMfaChallenge,
+  findActiveMfaFactor
+} from "./mfa";
+import { isMfaReenrollmentRequiredForIdentity } from "./principal-store";
 import {
   fetchAuthProviderRowByKey,
   type AuthProviderRow
@@ -649,7 +657,8 @@ export type SsoOAuthErrorCode =
   | "SSO_ALREADY_LINKED"
   | "SSO_PROVIDER_DISABLED"
   | "SSO_PROVIDER_UNAVAILABLE"
-  | "ACCESS_DENIED";
+  | "ACCESS_DENIED"
+  | "MFA_DISABLED";
 
 export type CompleteSsoOAuthResult =
   | {
@@ -665,6 +674,14 @@ export type CompleteSsoOAuthResult =
       identityId: string;
       challengeToken: string;
       challengeExpiresAt: Date;
+    }
+  | {
+      /** ADR-0209: a restore asks this person for a new second factor. */
+      outcome: "mfa_enrollment_required";
+      tenantId: string;
+      identityId: string;
+      enrollmentToken: string;
+      enrollmentExpiresAt: Date;
     }
   | { outcome: "linked"; tenantId: string; identityId: string }
   | { outcome: "error"; code: SsoOAuthErrorCode };
@@ -858,6 +875,32 @@ export async function completeTenantSsoCallback(
       tenantUserRows[0]?.status !== "active"
     ) {
       return { outcome: "error" as const, code: "ACCESS_DENIED" as const };
+    }
+
+    // ADR-0209 — after a restore, a person whose second factor changed after
+    // the backup enrolls a new one first, through single sign-on too. Before
+    // the factor read, so no factor stands in for the new one.
+    if (await isMfaReenrollmentRequiredForIdentity(tx, identityId)) {
+      if (!isMfaFeatureEnabled(env)) {
+        return { outcome: "error" as const, code: "MFA_DISABLED" as const };
+      }
+
+      const grant = await createEnrollmentGrant(
+        tx,
+        tenantId,
+        identityId,
+        resolveChallengeTtlSec(env),
+        now,
+        "sso"
+      );
+
+      return {
+        outcome: "mfa_enrollment_required" as const,
+        tenantId,
+        identityId,
+        enrollmentToken: grant.token,
+        enrollmentExpiresAt: grant.expiresAt
+      };
     }
 
     // MFA gate — fail-closed, DB-state driven (mirrors login.ts #184): if an

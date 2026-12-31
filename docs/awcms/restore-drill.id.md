@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:0285a4e4c4076af8842b89cef0d4e34810cae91bd7c80e5fb960a14d4b822efa -->
+<!-- i18n-source-hash: sha256:d6eb12942bc53d49b82dcfd39080e15a4a1a6f8df6f6ae3a309cffbf04ba415d -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -322,7 +322,9 @@ WHERE relrowsecurity` untuk FORCE.
    - kata sandi atau faktor kedua yang berubah sesudah backup juga ada di daftar
      (`password_changed`, `mfa_changed`, ADR-0209). Replay mengambil kata sandi lama di
      semua tenant, dan setelah perubahan MFA juga faktornya dan kode pemulihannya. Orangnya
-     memakai "lupa kata sandi", lalu mendaftarkan MFA lagi. Pesannya baru terkirim bila
+     memakai "lupa kata sandi". Setelah perubahan MFA, login berikutnya juga meminta faktor
+     baru sebelum menerbitkan sesi, apa pun kebijakan MFA tenantnya (lihat "Masuk kembali"
+     di bawah). Pesannya baru terkirim bila
      `email:dispatch` berjalan, jadi terapkan supresi di langkah 8 lebih dulu. Untuk akun
      tanpa kotak surat yang berfungsi, cetak tautan sekali pakai di server dan serahkan
      langsung atau lewat saluran lain yang Anda percaya. Jangan simpan keluarannya:
@@ -334,6 +336,34 @@ WHERE relrowsecurity` untuk FORCE.
      Jalankan dengan environment aplikasi. Log audit mencatatnya
      (`password_reset_link_issued`). Tidak bisa untuk akun yang tidak aktif atau yang oleh
      tenant hanya boleh masuk lewat single sign-on;
+
+     **Masuk kembali setelah perubahan MFA.** Aplikasi harus berjalan dengan
+     `AUTH_MFA_ENABLED=true` dengan kunci MFA-nya terpasang; bila MFA dimatikan,
+     login ditolak (403 `MFA_DISABLED`; halaman login menampilkan penolakan umumnya).
+     - **Login dengan kata sandi:** masuk di `/login` dengan kata sandi baru. Halaman itu
+       menampilkan kode QR, lalu kode pemulihan. Entri autentikator lama dan kode pemulihan
+       lama tidak berlaku.
+     - **Single sign-on:** callback menjawab 401 `MFA_ENROLLMENT_REQUIRED` dengan
+       `mfaEnrollmentToken`. Klien API menyelesaikannya dengan
+       `POST /api/v1/auth/mfa/totp/enroll/start` dan `.../enroll/verify`, header
+       `X-AWCMS-MFA-Enrollment-Token`. Hari ini belum ada halaman browser untuk langkah
+       ini: browser menampilkan JSON-nya.
+     - **Single sign-on, dan juga ada di tenant lain:** penyedia identitas satu tenant
+       tidak cukup. Tanpa `currentPassword`, `enroll/start` menjawab `PASSWORD_REQUIRED`,
+       jadi orang itu lebih dulu mengatur ulang kata sandinya ("lupa kata sandi" atau
+       `identity:reset-link`) lalu mengirim yang baru. Bila tenant ini mematikan login
+       kata sandi (403 `REAUTHENTICATION_REQUIRED`), ia masuk dengan kata sandi di tenant
+       yang mengizinkannya dan mendaftar di sana, atau administrator memasukkan
+       identitasnya ke daftar break-glass.
+     - **Hanya single sign-on, lewat browser:** minta administrator tenant menambahkan
+       identitas itu ke daftar break-glass (`PATCH /api/v1/auth/sso-policy`,
+       `breakGlassIdentityIds`; kirim daftar lengkapnya), lalu "lupa kata sandi" dan login
+       kata sandi di atas, lalu keluarkan lagi identitas itu dari daftar. Bila administrator
+       itu juga terkunci, tenant tanpa login kata sandi punya paling sedikit satu pemilik
+       break-glass: pemilik itu lebih dulu masuk dengan kata sandi.
+     - Kewajiban ini berasal dari replay. Tanpa langkah 7 tidak ada yang meminta faktor baru
+       dan faktor hasil pemulihan masih berlaku, jadi selesaikan langkah 7 sebelum basis data
+       melayani siapa pun;
 
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
      `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil
@@ -464,7 +494,21 @@ WHERE relrowsecurity` untuk FORCE.
      `inactive` sampai orangnya hadir untuk memasang yang baru. Sesudah diaktifkan, baca audit masuk akun itu (`awcms_audit_events`, action
      `login_succeeded` dan `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` menghapus faktornya (permission
-     `identity_access.mfa_admin.reset`, tidak untuk akun sendiri); orangnya mendaftar lagi.
+     `identity_access.mfa_admin.reset`, tidak untuk akun sendiri). Reset saja tidak membuat
+     siapa pun mendaftar lagi bila kebijakan MFA tenant tidak memintanya. Untuk
+     mewajibkannya, sebagai pemilik basis data, sesudah reset:
+
+     ```sql
+     UPDATE awcms_principals
+        SET mfa_reenrollment_required_at = now(),
+            credential_epoch = credential_epoch + 1,
+            selection_token_hash = NULL,
+            selection_token_expires_at = NULL
+      WHERE id = '<principal id>';
+     ```
+
+     `credential_epoch` yang baru mengakhiri sesi orang itu di semua tenant.
+
    - **Kode pemulihan MFA.** Kode yang dipakai sesudah backup berlaku lagi. Kueri di atas
      menyebut akunnya bila basis data yang akan ditimpa masih bisa dibaca. Reset MFA tiap
      akun itu (di atas), supaya orangnya mendaftar lagi dan mendapat kode baru.
