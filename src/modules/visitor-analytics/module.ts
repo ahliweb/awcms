@@ -23,6 +23,13 @@ export const VISITOR_ANALYTICS_VISITOR_SESSIONS_LIFECYCLE_KEY =
   "visitor_analytics.visitor_sessions";
 
 /**
+ * The third descriptor (Issue #1397): the daily totals. A hold on this key stops
+ * the purge like a hold on the two above.
+ */
+export const VISITOR_ANALYTICS_DAILY_ROLLUPS_LIFECYCLE_KEY =
+  "visitor_analytics.visitor_daily_rollups";
+
+/**
  * `visitor_analytics` — privacy-first human visitor statistics, ported from
  * awcms-micro (epic #617-#624) as a standalone, additive module. Ships: the
  * tenant-scoped session/event/rollup schema (migrations 049 permissions, 050
@@ -269,7 +276,7 @@ export const visitorAnalyticsModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Daily counts per tenant and area — unique visitors, pageviews, top paths and browsers. Aggregated past the point where any row is about a person, and deliberately kept: the totals are what survive when the events behind them are anonymised, and recomputing them from erased events is impossible."
+        "Daily counts per tenant and area — unique visitors, pageviews, top paths and browsers. Aggregated past the point where any row is about a person, and deliberately kept: the totals are what survive when the events behind them are anonymised, and recomputing them from erased events is impossible. Kept 730 days (Issue #1397)."
     }
   ],
   dataLifecycle: [
@@ -376,6 +383,51 @@ export const visitorAnalyticsModule = defineModule({
           "src/modules/visitor-analytics/application/retention-purge.ts#purgeVisitorAnalyticsData",
         description:
           "The same function and job as visitor_analytics.visit_events: step 3 deletes sessions idle for 395 days (those with no remaining event) and step 4 then anonymises sessions idle for 90 days (windows resolved and clamped by domain/session-retention-windows.ts). An active legal hold covering this descriptor, or visitor_analytics.visit_events, or the whole tenant, skips the entire purge (LegalHoldGuardPort, ADR-0037). On the scheduled path awcms_worker is additionally bound by sql/610 (column-level UPDATE, a value guard trigger, a RESTRICTIVE DELETE floor), pinned by security:readiness."
+      }
+    },
+    {
+      // Issue #1397, owner decision of 31 December 2026: daily rollups are kept
+      // 730 days. `analytics:purge` already deletes them; this records it.
+      key: VISITOR_ANALYTICS_DAILY_ROLLUPS_LIFECYCLE_KEY,
+      tableName: "awcms_visitor_daily_rollups",
+      ownerModuleKey: "visitor_analytics",
+      scope: "tenant",
+      cursorColumn: "date",
+      cursorColumnType: "date",
+      retentionClass: "analytics_telemetry",
+      retentionMinDays: 7,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 730,
+      partition: {
+        eligible: false,
+        rationale: "One row per tenant, day and area."
+      },
+      archive: {
+        archivable: false,
+        rationale: "Daily totals derived from visit events."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "The rollup step of purgeVisitorAnalyticsData. VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS sets the window of a deployment; the default is 730."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "date", "area"],
+          purpose: "The primary key (migration 050) leads with tenant and day."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore. A rollup cannot be recomputed once its events are purged.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run analytics:purge",
+        purgeFunctionRef:
+          "src/modules/visitor-analytics/application/retention-purge.ts#purgeVisitorAnalyticsData",
+        description:
+          "Deletes rollups older than the rollup window. A legal hold on any descriptor of this module, or on the tenant, skips the whole purge (LegalHoldGuardPort, ADR-0037)."
       }
     }
   ]

@@ -253,7 +253,9 @@ describe("the ledger", () => {
     expect(TABLES_PREDATING_THE_RULE).not.toContain("awcms_visitor_sessions");
   });
 
-  test("still lists the rollup table: it is not personal data and was not asked for", () => {
-    expect(TABLES_PREDATING_THE_RULE).toContain("awcms_visitor_daily_rollups");
+  test("no longer lists the rollup table either: it has its own period (#1397)", () => {
+    expect(TABLES_PREDATING_THE_RULE).not.toContain(
+      "awcms_visitor_daily_rollups"
+    );
   });
 });

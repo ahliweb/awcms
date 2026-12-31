@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:23836724e42efff094ad2302d23cd13403d37bd02ddb8f620f42bc35f8f1d195 -->
+<!-- i18n-source-hash: sha256:7087e7d3c1cd0d277ceb44ebc9e8cef22e4a72110806fe6c85ae3f18d6ced9ae -->
 
 # Sync Storage
 
@@ -253,6 +253,13 @@ punya deskriptor `dataLifecycle` `delegated` (`sync_storage.sync_inbox`,
 | ---------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `awcms_sync_inbox`     | 90 hari setelah `received_at`, apa pun statusnya (sudah diproses atau belum)                        | `payload_json`                    |
 | `awcms_sync_conflicts` | 90 hari setelah `resolved_at`, dan hanya bila `status = 'resolved'`; yang open tidak pernah dihapus | `payload_json`, `resolution_note` |
+
+`awcms_sync_push_batches` (hitungan per batch, tanpa payload) dihapus 90 hari
+setelah `created_at` oleh job generik `data-lifecycle:archive-purge`
+(`sync_storage.sync_push_batches`, Isu #1397). Untuk menyimpan apa yang dikirim
+sebuah node, legal hold harus menyebutnya bersama `sync_storage.sync_inbox` dan
+`sync_storage.sync_conflicts`; hold atas dua yang terakhir tidak menyimpan batch push.
+Database menolak penghapusan oleh worker atas batch yang lebih muda dari 90 hari.
 
 - **Delegated, bukan generic.** Penghapusan berdasarkan umur saja akan
   menghapus konflik OPEN. Fungsi purge menyebut `status = 'resolved'`.

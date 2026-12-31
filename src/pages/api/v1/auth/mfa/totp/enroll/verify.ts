@@ -58,7 +58,8 @@ type VerifyEnrollmentBody = { code?: unknown };
  * EITHER a live session OR the enrollment grant. When authorized via the
  * enrollment grant (an identity that had NO session because a tenant policy
  * required MFA at login), the grant is consumed and a fresh `aal2` session is
- * minted — completing the two-step "must enroll" login self-recoverably.
+ * minted — completing the two-step "must enroll" login self-recoverably. A grant
+ * of a single sign-on (ADR-0209) gets an `sso` session.
  */
 export const POST: APIRoute = async ({
   request,
@@ -269,7 +270,9 @@ export const POST: APIRoute = async ({
         ttlMin: policy.sessionTtlMin,
         now,
         issue: {
-          originAuth: "password",
+          // A single sign-on stays an `sso` session, which cannot switch
+          // tenants (ADR-0209).
+          originAuth: auth.grantOrigin === "sso" ? "sso" : "password",
           clientIpHash: persistableClientIpHash(
             resolveClientIp(request, clientAddress)
           ),

@@ -50,7 +50,8 @@ needs than `reporting`/`logging` are exactly why it is its own module.
   past `eventRetentionDays`, clears session raw detail past
   `rawDetailRetentionDays`, **deletes sessions idle for 13 months, anonymises
   sessions idle for 90 days** (below), and deletes rollups past
-  `rollupRetentionDays`.
+  `rollupRetentionDays` (730 by default, descriptor
+  `visitor_analytics.visitor_daily_rollups`, Issue #1397).
 - **A restricted person is skipped** (ADR-0203, Issue #2463). While a restriction is
   `requested` or `applied`, the events and sessions that name the account are not deleted,
   cleared or anonymized. Rows without an account are purged by age, and the public beacon
@@ -207,7 +208,8 @@ i18n framework or `components/ui/` library. No client script, no CSP surface.
   (descriptor-scoped or tenant-wide) skips the **entire** purge — events AND
   steps 2-5 (session raw-detail clearing, session deletion, session
   anonymisation, rollup deletion) — preserving all analytics data. Since Issue
-  #1686 a hold on `visitor_analytics.visitor_sessions` has the same effect. This is deliberately broader than awcms-micro
+  #1686 a hold on `visitor_analytics.visitor_sessions` has the same effect, and since
+  Issue #1397 a hold on `visitor_analytics.visitor_daily_rollups` too. This is deliberately broader than awcms-micro
   (which gated only the events DELETE): steps 2-4 also destroy litigation-relevant
   data (IP/login snapshot, aggregates), so over-preserving under a hold is the
   safe default. The concrete adapter is injected at the two composition roots

@@ -411,6 +411,12 @@ async function main(): Promise<number> {
 
   for (const note of report.notes) console.log(note);
 
+  if (list.entries.some((entry) => entry.kind === "mfa_changed")) {
+    console.log(
+      "NOTE: a person whose second factor changed gets no session until a new one is set up at the next sign-in. The app needs AUTH_MFA_ENABLED=true for that (restore drill, section 5, step 7)."
+    );
+  }
+
   const total: Record<string, number> = {};
 
   for (const kind of ERASURE_KINDS) {

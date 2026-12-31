@@ -87,6 +87,7 @@
  */
 import type { VisitorAnalyticsSettings } from "../domain/visitor-analytics-settings";
 import {
+  VISITOR_ANALYTICS_DAILY_ROLLUPS_LIFECYCLE_KEY,
   VISITOR_ANALYTICS_VISIT_EVENTS_LIFECYCLE_KEY,
   VISITOR_ANALYTICS_VISITOR_SESSIONS_LIFECYCLE_KEY
 } from "../module";
@@ -164,9 +165,10 @@ export async function purgeVisitorAnalyticsData(
     .toISOString()
     .slice(0, 10);
 
-  // A hold on EITHER descriptor of this module preserves ALL of it: the events
-  // (a hold on `visitor_analytics.visit_events`, the original coupling, ADR-0037)
-  // and the sessions (`visitor_analytics.visitor_sessions`, Issue #1686). A
+  // A hold on ANY descriptor of this module preserves ALL of it: the events
+  // (a hold on `visitor_analytics.visit_events`, the original coupling, ADR-0037),
+  // the sessions (`visitor_analytics.visitor_sessions`, Issue #1686) and the
+  // daily totals (`visitor_analytics.visitor_daily_rollups`, Issue #1397). A
   // tenant-wide hold (`descriptorKey: null`) is surfaced by both lookups.
   const visitEventsHeld = await legalHoldGuard.isDescriptorHeld(
     tx,
@@ -178,11 +180,16 @@ export async function purgeVisitorAnalyticsData(
     tenantId,
     VISITOR_ANALYTICS_VISITOR_SESSIONS_LIFECYCLE_KEY
   );
+  const dailyRollupsHeld = await legalHoldGuard.isDescriptorHeld(
+    tx,
+    tenantId,
+    VISITOR_ANALYTICS_DAILY_ROLLUPS_LIFECYCLE_KEY
+  );
 
   // A hold covering this module's data preserves ALL of it (see header): skip
   // every step, not just the events DELETE, so session PII and rollups survive
   // the hold too.
-  if (visitEventsHeld || visitorSessionsHeld) {
+  if (visitEventsHeld || visitorSessionsHeld || dailyRollupsHeld) {
     return {
       eventsDeleted: 0,
       sessionsRawDetailCleared: 0,

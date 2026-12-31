@@ -323,6 +323,49 @@ export const siteSearchModule = defineModule({
         reason:
           "The cursor is the last time the failure happened, so one that still happens stays."
       }
+    },
+    {
+      key: "site_search.index_runs",
+      tableName: "awcms_site_search_index_runs",
+      ownerModuleKey: "site_search",
+      scope: "tenant",
+      cursorColumn: "finished_at",
+      retentionClass: "system_event",
+      retentionMinDays: 30,
+      retentionMaxDays: 730,
+      defaultRetentionDays: 90,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per index run, scheduled or manual. Low volume; the bounded purge on the (tenant, cursor) index is enough."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Run history with counts and a sanitized error. The index itself is rebuilt from its sources."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): search index runs are kept 90 days after they finish."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "finished_at"],
+          purpose:
+            "awcms_site_search_index_runs_tenant_finished_idx (sql/1430), the age purge."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore; no archive artifact exists.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [[{ column: "status", in: ["succeeded", "failed"] }]],
+        reason: "A run still marked running has not finished and stays."
+      }
     }
   ]
 });
