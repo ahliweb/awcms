@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:206f9750d9e4c6f84d1c78ef35caf7f44ff4491d7bba8ddaa6758f4e2b0d7cb7 -->
+<!-- i18n-source-hash: sha256:3ae7669df1d6e01f4b31bee5668375aceb355bac33d0f468249d3e4e337ce40e -->
 
 # Data Lifecycle
 
@@ -361,7 +361,7 @@ Cocok kata-per-kata dengan `DATA_LIFECYCLE_PERMISSIONS` di
 Eksekusi archive/purge sungguhan sengaja **tidak** dipaparkan lewat HTTP — ia
 operasi pemeliharaan tanpa penjaga, bukan aksi pengguna.
 
-## Permintaan membatasi pemrosesan (Issue #2403, ADR-0203 usulan)
+## Permintaan membatasi pemrosesan (Issue #2403, ADR-0203)
 
 Satu baris per permintaan di `awcms_processing_restrictions` (`sql/1233`), paling banyak
 satu baris terbuka per orang. Langkah untuk operator ada di

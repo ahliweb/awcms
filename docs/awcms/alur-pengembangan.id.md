@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:e93db418baf875435d2b70acb8ae79022d0bd314cc6f352cddb444224982e3af -->
+<!-- i18n-source-hash: sha256:ee0021f3843b98a8718e5cdc6e10e853584fe3ddf68dc3c313154097f6964dc8 -->
 
 # Alur pengembangan AWCMS
 
@@ -559,7 +559,10 @@ sendiri dalam urutannya, lalu mencetak satu tabel. Job yang tidak bisa dijalanka
 di sini dilaporkan `SKIPPED (alasan)` dan exit code-nya bukan nol — tidak pernah
 lulus diam-diam. `tests/ci-local-parity.test.ts` menjaga daftar job-nya tetap
 sejalan dengan `ci.yml` dan `changesets.yml`, sehingga job workflow baru tidak
-bisa hilang tanpa diketahui. **Ini tidak menggantikan gerbang di atas:** required
+bisa hilang tanpa diketahui. **Agent di server tempat ia bekerja tidak menjalankannya**, juga
+tidak `bun run check` penuh: ia menjalankan pemeriksaan ringan, menyerahkan sisanya ke
+CI, dan PR menyebut apa yang tidak dijalankan ([`AGENTS.md`](../../AGENTS.md), langkah 7
+dan EKS-22). **Ini tidak menggantikan gerbang di atas:** required
 checks GitHub (ruleset `11653326`, [`branch-protection.md`](branch-protection.md))
 tetap yang menentukan apakah PR boleh merge; run lokal adalah verifikasi sebelum
 push, bukan penggantinya.
