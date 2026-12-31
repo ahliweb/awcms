@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:7172df3a3a0d558248d1992de6191f2276f4c182ea2d617921856f504c699343 -->
+<!-- i18n-source-hash: sha256:1cfcf4751c506011d3a16e3f24e5f00f28c7e594e9548abfe278b2c206ac199e -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -761,8 +761,7 @@ meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
   setiap pembacaannya dicatat.
 - Pembayaran adalah fakta yang dicatat. Route-nya tidak memanggil bank.
 - **Irisan #960 berikutnya:** perhitungan run reguler atau off-cycle beserta barisnya, slip gaji, netting klaim dan
-  persetujuannya, run pengganti, rekonsiliasi, port kehadiran dan komisi, pemeriksaan
-  rekening pembayaran yang berubah (butuh #959), keterlambatan bayar, dan pertanyaan apakah
+  persetujuannya, run pengganti, rekonsiliasi, port kehadiran dan komisi, keterlambatan bayar, dan pertanyaan apakah
   data seseorang sedang dibatasi (ADR-0203).
 
 **Sudah dibangun (#960, irisan kedua, `sql/1460`): perhitungan pembalikan**
@@ -781,6 +780,40 @@ meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
 - **Belum tercakup:** batas laju atau batas jumlah baris satu perhitungan (temuan PS-16).
   Ukurannya sebesar run asli, dan perhitungan yang melewati batas waktu statement tidak
   menulis apa pun.
+
+**Sudah dibangun (#960, irisan ketiga, `sql/1470`): rekening pembayaran yang berubah
+sesudah persetujuan (PS-12; keputusan pemilik, 1 Januari 2027).** `finalize` dan `pay`
+menjawab `409 RUN_PAYOUT_ACCOUNT_CHANGED`.
+
+- **Berubah** artinya: untuk kepegawaian yang dibayar run itu (baris hidupnya berjumlah
+  bersih lebih dari nol), sebuah rekening mulai berlaku setelah `approved_at` run, atau
+  rekening yang sedang berlaku dipensiunkan setelahnya. Rekening pertama dan nomor yang sama
+  yang ditambahkan lagi ikut dihitung. Usulan yang tidak disetujui dan rotasi kunci tidak.
+  Perubahan antara perhitungan dan persetujuan tidak.
+- Pembalikan tidak memindahkan uang dan tidak pernah ditolak karena ini.
+- **Jalan keluarnya run baru, hanya bila belum ada uang yang dikirim.** Tidak ada langkah
+  dari `approved` atau `finalized` kembali ke `calculated`. Run yang disetujui dibatalkan;
+  run yang difinalkan dibalik. Run baru dihitung dan disetujui. Perhitungan run reguler atau
+  off-cycle belum punya route (di bawah).
+- **Uang sudah dikirim tetapi belum dicatat.** `pay` mencatat transfer yang dilakukan di luar
+  sistem, jadi catat bersamaan dengan transfernya. Bila uang sudah keluar lebih dulu, jangan
+  membatalkan atau membalik: sistem melihat run belum dibayar, pembalikannya tanpa klaim, dan
+  run baru membayar semua orang lagi. **Pertanyaan terbuka, diputuskan sebelum payroll
+  dinyalakan:** cara mencatat pembayaran yang sudah terjadi ketika aturan ini menolaknya.
+- Jawaban dan baris audit (`hr_payroll.run.payout_account_changed`, `critical`, berisi run,
+  periode, dan langkahnya) tidak menyebut rekening maupun pegawai. Siapa mengubah rekening
+  mana ada di baris audit rekening.
+- **Konkurensi.** Approve, finalize, dan pay mengambil share lock atas kepegawaian di run,
+  yang lebih dulu dikunci oleh setiap penulis rekening pembayaran. Sebuah langkah menunggu
+  perubahan yang sedang ditulis; perubahan yang datang kemudian diberi stempel kemudian.
+  Perubahan sesudah pembayaran tidak dicakup apa pun di sini.
+- **Batas: rotasi kunci.** Rotasi menulis ulang nomor tersimpan tanpa stempel apa pun, jadi
+  aturan ini tidak melihatnya. SQL yang berjalan sebagai peran aplikasi dapat menimpa
+  ciphertext seolah-olah rotasi (`sql/1391`); itu tidak terlihat di sini.
+- **Batas: jam dinding.** Aturan ini membandingkan stempel waktu server database
+  (`clock_timestamp()`). Bila jam dimundurkan, atau failover jatuh ke server yang jamnya
+  tertinggal, perubahan sesudah persetujuan bisa berstempel lebih awal dan luput.
+- **Belum dibangun:** rekening yang dipakai saat baris atau slip gaji dihitung (#961).
 
 **Perhitungan membaca kehadiran dan komisi sebagai snapshot**: ringkasan kehadiran
 (menit kerja dan lembur) dan akrual komisi payable dibaca **lewat dua port internal
@@ -2303,7 +2336,7 @@ _Kolom:_ Id — Keparahan — Temuan — Kontrol yang diwajibkan — Diimplement
   - Keparahan: Wajib
   - Temuan: **Penghapusan dan penukaran rekening.** Tabel hak istimewa memberi `awcms_app` DELETE pada rekening pembayaran: orang dalam menambah rekening, dibayar, menghapusnya, dan hanya baris audit yang tersisa. Mengganti rekening sesaat sebelum pembayaran adalah penipuan payroll standar dan tidak punya kontrol selain baris `warning`.
   - Kontrol yang diwajibkan: Penghapusan adalah stempel `retired_at` (retire lunak), penghapusan fisik hanya lewat `data_lifecycle`; slip/baris menyimpan `payout_account_id` yang dipakai saat dihitung; `pay` dan finalize menolak (atau menandai untuk tinjauan) run yang kepegawaiannya mengganti rekening setelah penghitungan yang disetujui; mengubah rekening orang lain diusulkan/dikonfirmasi dua aktor atau memberi tahu karyawan di luar jalur (tanpa detail rekening di pemberitahuan).
-  - Diimplementasikan oleh: #959, **sudah dibangun**: tanpa DELETE, `retired_at`, dua aktor. **#960 dan #961, terbuka**: `payout_account_id` pada baris atau slip, dan run yang kepegawaiannya mengganti rekening
+  - Diimplementasikan oleh: #959, **sudah dibangun**: tanpa DELETE, `retired_at`, dua aktor. #960, **sudah dibangun** (`sql/1470`): finalize dan pay menolak run yang kepegawaiannya mengganti rekening setelah persetujuan (§7.2). **#961, terbuka**: `payout_account_id` pada baris atau slip
 - **PS-13**
   - Keparahan: Wajib
   - Temuan: **Step-up bersyarat tidak bergigi tanpa pendaftaran.** Pemegang tanpa faktor MFA melakukan reveal, relax-SoD, approve, finalize, pay, reverse tanpa faktor kedua; "dapat ditegakkan lewat kebijakan MFA tenant" belum dibangun.

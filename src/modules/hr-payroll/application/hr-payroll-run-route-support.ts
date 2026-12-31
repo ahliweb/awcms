@@ -88,6 +88,11 @@ const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
     "RUN_CHANGED_AFTER_CALCULATION",
     "The lines are no longer the ones that were calculated. Calculate the run again."
   ],
+  payout_account_changed: [
+    409,
+    "RUN_PAYOUT_ACCOUNT_CHANGED",
+    "A payout account of an employee this run pays changed after the approval. Only if no money was sent: cancel an approved run or reverse a finalized one, then calculate and approve a new run. If money was already sent, do neither, or it is paid twice."
+  ],
   deduction_type_withdrawn: [
     409,
     "DEDUCTION_TYPE_WITHDRAWN",
