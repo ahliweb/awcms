@@ -59,8 +59,10 @@ import {
   canSeeAllAccounts,
   scopeCoveredFor
 } from "../../src/modules/channel-accounts/application/channel-accounts-route-support";
+import { listConnections } from "../../src/modules/channel-accounts/application/connection-directory";
 import {
   listParentCandidates,
+  loadConnectionSubjects,
   loadRegistrationScopeOptions
 } from "../../src/modules/channel-accounts/application/registration-screen";
 import { PROVIDER_MATRIX_VERSION } from "../../src/modules/channel-accounts/domain/provider-matrix";
@@ -1106,6 +1108,226 @@ suite(
 
         expect(options.confined).toBe(true);
         expect(options.options).toEqual([]);
+      });
+    });
+
+    describe("loadConnectionSubjects", () => {
+      const WRITE = [
+        READ,
+        CONNECT,
+        "channel_accounts.accounts.revoke"
+      ] as const;
+
+      /** An active publishing authorization naming `subject`. */
+      async function seedGrant(
+        subject: string | null,
+        options: {
+          state?: string;
+          connectedBy?: string;
+          officeId?: string;
+          tenantId?: string;
+        } = {}
+      ): Promise<string> {
+        const rows = (await admin()`
+          INSERT INTO awcms_channel_provider_connections
+            (tenant_id, provider, auth_mode, grant_state, connected_by,
+             external_subject_id, business_scope_type, business_scope_id)
+          VALUES (${options.tenantId ?? env.tenantId}, 'instagram', 'oauth2',
+                  ${options.state ?? "active"}, ${options.connectedBy ?? null},
+                  ${subject}, ${options.officeId ? "office" : null},
+                  ${options.officeId ?? null})
+          RETURNING id
+        `) as { id: string }[];
+
+        return rows[0]!.id;
+      }
+
+      /** An account left on an expired authorization, and its identity. */
+      async function seedHolder(seed: Partial<AccountSeed> = {}) {
+        const previous = await seedGrant(null, { state: "expired" });
+        const id = await seedAccount({
+          provider: "instagram",
+          kind: "professional_account",
+          auth: "oauth2",
+          status: "degraded",
+          connectionId: previous,
+          ...seed
+        });
+        const rows = (await admin()`
+          SELECT external_id FROM awcms_channel_accounts WHERE id = ${id}
+        `) as { external_id: string }[];
+
+        return { id, subject: rows[0]!.external_id };
+      }
+
+      async function load(sessionHash: string, ids: readonly string[]) {
+        let asked = 0;
+        const subjects = await screenFor(sessionHash, async (input) => {
+          const listed = await listConnections(input.tx, env.tenantId, {
+            provider: null,
+            limit: 100,
+            cursor: null
+          });
+
+          if (!listed.ok) throw new Error("fixture: connections");
+
+          const found = listed.items.filter((item) => ids.includes(item.id));
+
+          return loadConnectionSubjects(input.context, found, {
+            mayConnect: true,
+            mayDisconnect: async () => {
+              asked += 1;
+
+              return true;
+            }
+          });
+        });
+
+        if (typeof subjects === "string") throw new Error(subjects);
+
+        return { subjects, asked };
+      }
+
+      test("eligible for the starter, visible for another, nothing for a person who cannot see the account", async () => {
+        if (!handlerReady) return;
+
+        const owner = await seedUser(env.tenantId, "cs-owner", WRITE);
+        const other = await seedUser(env.tenantId, "cs-other", WRITE);
+        const outsider = await seedUser(env.tenantId, "cs-out", WRITE);
+        const holder = await seedHolder({ accessMode: "assigned" });
+
+        await assign(holder.id, owner.tenantUserId, "owner");
+        await assign(holder.id, other.tenantUserId, "owner");
+
+        const grant = await seedGrant(holder.subject, {
+          connectedBy: owner.tenantUserId
+        });
+
+        const eligible = await load(owner.sessionHash, [grant]);
+
+        expect(eligible.subjects[grant]).toMatchObject({
+          hasSubject: true,
+          account: { access: "eligible", id: holder.id, current: false }
+        });
+        // An expired previous authorization has to be ended: asked once.
+        expect(eligible.asked).toBe(1);
+        // Not the starter of the new authorization: the route refuses them.
+        expect(
+          (await load(other.sessionHash, [grant])).subjects[grant]!.account
+        ).toMatchObject({ access: "visible" });
+        expect(
+          (await load(outsider.sessionHash, [grant])).subjects[grant]!.account
+        ).toEqual({ access: "hidden" });
+      });
+
+      test("an authorization for a scope that does not cover the account can be used by nobody", async () => {
+        if (!handlerReady) return;
+
+        const office = await seedOffice("cs-office");
+        const holder = await seedHolder();
+        const grant = await seedGrant(holder.subject, { officeId: office });
+
+        expect(
+          (await load(env.ownerSessionHash, [grant])).subjects[grant]!.account
+        ).toMatchObject({ access: "wrong_scope" });
+      });
+
+      test("an account outside the office a person is confined to is not named", async () => {
+        if (!handlerReady) return;
+
+        const inside = await seedOffice("cs-inside");
+        const outside = await seedOffice("cs-outside");
+        const confined = await seedUser(env.tenantId, "cs-confined", WRITE);
+
+        await holdScope(confined.tenantUserId, inside);
+
+        const near = await seedHolder({ officeId: inside });
+        const far = await seedHolder({ officeId: outside });
+        const grants = [
+          await seedGrant(near.subject),
+          await seedGrant(far.subject)
+        ];
+        const { subjects } = await load(confined.sessionHash, grants);
+
+        // The covered account shows that the scope decides, not the fixture.
+        expect(subjects[grants[0]!]!.account).toMatchObject({
+          access: "visible"
+        });
+        expect(subjects[grants[1]!]!.account).toEqual({ access: "hidden" });
+      });
+
+      test("another tenant's connection is not read", async () => {
+        if (!handlerReady) return;
+
+        const tenant = (await admin()`
+          INSERT INTO awcms_tenants (tenant_code, tenant_name)
+          VALUES ('cs-other', 'Other')
+          RETURNING id
+        `) as { id: string }[];
+        const foreign = await seedGrant("ID-FOREIGN", {
+          tenantId: tenant[0]!.id
+        });
+        const subjects = await screenFor(
+          env.ownerSessionHash,
+          async ({ tx, context }) => {
+            const rows = (await admin()`
+              SELECT id FROM awcms_channel_provider_connections
+              WHERE id = ${foreign}
+            `) as { id: string }[];
+            const listed = await listConnections(tx, env.tenantId, {
+              provider: null,
+              limit: 100,
+              cursor: null
+            });
+
+            expect(rows.length).toBe(1);
+            expect(listed.ok && listed.items.length).toBe(0);
+
+            // Even named directly, the tenant predicate and RLS keep it out.
+            return loadConnectionSubjects(
+              context,
+              [{ id: foreign, grantState: "active" } as never],
+              { mayConnect: true, mayDisconnect: async () => true }
+            );
+          }
+        );
+
+        expect(subjects).toEqual({});
+      });
+
+      test("adds no deny row per connection", async () => {
+        if (!handlerReady) return;
+
+        const reader = await seedUser(env.tenantId, "cs-read", [READ]);
+        const grants: string[] = [];
+        const addGrant = async () => {
+          const holder = await seedHolder();
+
+          grants.push(await seedGrant(holder.subject));
+        };
+        const denies = async () =>
+          (
+            (await admin()`
+              SELECT count(*)::int AS n FROM awcms_abac_decision_logs
+              WHERE tenant_id = ${env.tenantId} AND decision = 'deny'
+            `) as { n: number }[]
+          )[0]!.n;
+        const deniesOfOneLoad = async () => {
+          const before = await denies();
+
+          await load(reader.sessionHash, grants);
+
+          return (await denies()) - before;
+        };
+
+        await addGrant();
+        const few = await deniesOfOneLoad();
+
+        await addGrant();
+        await addGrant();
+        await addGrant();
+
+        expect(await deniesOfOneLoad()).toBe(few);
       });
     });
   }

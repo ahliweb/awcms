@@ -47,7 +47,9 @@ describe("media registry: the row follows its object, except once soft-deleted f
     expect(descriptor!.deletion.rationale).toContain("follows its object");
     expect(descriptor!.deletion.rationale).toContain("never deleted");
     // The reasoned refusal of #1691 is replaced, not kept beside it.
-    expect(media.exemptions?.boundedByDesign ?? []).toEqual([]);
+    expect(
+      (media.exemptions?.boundedByDesign ?? []).map((entry) => entry.table)
+    ).not.toContain(TABLE);
     expect(collectBoundedByDesign(collectTables()).problems).toEqual([]);
     expect(collectDescribedTables()).toContain(TABLE);
   });

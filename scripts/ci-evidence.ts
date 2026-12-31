@@ -221,6 +221,7 @@ export type SharedVerdict = RunVerdict | "STALE" | "INVALID";
 /**
  * What a consumer may conclude about `expectedSha`: the document's own verdict
  * only when it is valid AND names that exact commit; otherwise STALE / INVALID.
+ * A document whose verdicts do not follow from its job results is INVALID.
  */
 export function verifyEvidenceForSha(
   doc: unknown,
@@ -228,6 +229,12 @@ export function verifyEvidenceForSha(
 ): SharedVerdict {
   if (validateEvidence(doc).length > 0) return "INVALID";
   const evidence = doc as CiEvidence;
+  if (
+    evidence.jobs.some((job) => job.verdict !== jobVerdict(job.result)) ||
+    evidence.verdict !== runVerdict(evidence.jobs)
+  ) {
+    return "INVALID";
+  }
   if (evidence.commit.sha !== expectedSha) return "STALE";
   return evidence.verdict;
 }

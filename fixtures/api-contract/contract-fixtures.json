@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "8572068de8f9787b37eb750dc46c2509c3030f74068e1067eb83ff184d515827",
-  "contentSha256": "fc03a3127d94bd02bc812881bb66a18455f12057efa9bc9579df6029c2697466",
+  "contractSha256": "00fc34d3d9403d5e6b4eabe44b510d75875c61cd985216c5d0b538ef9ad8765e",
+  "contentSha256": "5d2b292cd57902cf01543e8a31a21e0f9633793b65986b00b1a5d653361e8c9b",
   "summary": {
     "operations": 832,
     "fixtures": 2133,
@@ -13932,6 +13932,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bulkModerateComments",
@@ -14075,6 +14078,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateCommentSettings",
@@ -14138,6 +14144,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "archiveComment",
@@ -14241,6 +14250,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "moderateComment",
@@ -14293,6 +14305,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "restoreComment",
@@ -34482,6 +34497,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createOffice",
@@ -34557,6 +34575,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateOffice",
@@ -34594,6 +34615,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteOffice",
@@ -34647,6 +34671,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "restoreOffice"
@@ -39407,6 +39434,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createProfile",
@@ -39530,6 +39560,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateProfile",
@@ -39569,6 +39602,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteProfile",
@@ -39623,6 +39659,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",

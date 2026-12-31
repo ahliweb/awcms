@@ -523,5 +523,15 @@ export const commentsModule = defineModule({
         description: `Deletes reports resolved more than ${REPORT_DELETE_AFTER_DAYS} days ago (purgeResolvedReports), then anonymises (replaces the reporter address hash with anonymized:<uuid> and empties the free text of) reports created more than ${REPORT_ANONYMIZE_AFTER_DAYS} days ago in any status, an open report included, in bounded batches per tenant, skipping a tenant under an active legal hold on this descriptor. The database clock decides; sql/985 binds awcms_worker to the same windows (UPDATE guard trigger and RESTRICTIVE DELETE floor, pinned and probed by security:readiness). data_lifecycle reads this table only for the dry-run backlog count.`
       }
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_comments_settings",
+        reason:
+          "sql/066: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the settings upsert in application/comment-settings-directory.ts. Grows only with the number of tenants."
+      }
+    ]
+  }
 });

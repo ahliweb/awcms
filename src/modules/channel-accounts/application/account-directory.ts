@@ -298,6 +298,7 @@ export type CreateAccountOutcome =
         | "PARENT_INVALID"
         | "PARENT_NOT_PUBLISH_AUTHORIZED"
         | "EXTERNAL_ID_INVALID"
+        | "EXTERNAL_ID_REQUIRED"
         | "ACCOUNT_ALREADY_REGISTERED";
     };
 
@@ -329,7 +330,11 @@ export function checkRegistrationShape(
   // ADR-0170 (audit H1): the id must have the shape of its kind, so the id
   // namespaces of two kinds cannot be made to overlap. Input-only, so the same
   // answer for every caller and no oracle on other tenants' data.
-  if (!externalIdShapeOk(input.provider, input.accountKind, input.externalId)) {
+  // An id left out is checked once the connection named it (`createAccount`).
+  if (
+    input.externalId !== null &&
+    !externalIdShapeOk(input.provider, input.accountKind, input.externalId)
+  ) {
     return { ok: false, code: "EXTERNAL_ID_INVALID" };
   }
 
@@ -359,12 +364,16 @@ export async function createAccount(
 
   if (!shape.ok) return { outcome: "refused", code: shape.code };
 
-  // One spelling before the claim index sees the id (audit L-d).
-  const externalId = normalizeExternalId(
-    input.provider,
-    input.accountKind,
-    input.externalId
-  );
+  // One spelling before the claim index sees the id (audit L-d). Left out, it
+  // is the subject of the connection, read below under its lock.
+  let externalId =
+    input.externalId === null
+      ? null
+      : normalizeExternalId(
+          input.provider,
+          input.accountKind,
+          input.externalId
+        );
 
   let subjectVerified = false;
 
@@ -400,6 +409,26 @@ export async function createAccount(
     // resurrect a connection somebody revoked (ADR-0148 review M4).
     if (connection[0]!.grant_state !== "active") {
       return { outcome: "refused", code: "CONNECTION_NOT_ACTIVE" };
+    }
+
+    // No id was sent: the provider's own answer is the id. A connection that
+    // names no subject cannot supply one.
+    if (externalId === null) {
+      const subject = connection[0]!.external_subject_id;
+
+      if (subject === null) {
+        return { outcome: "refused", code: "EXTERNAL_ID_REQUIRED" };
+      }
+
+      if (!externalIdShapeOk(input.provider, input.accountKind, subject)) {
+        return { outcome: "refused", code: "EXTERNAL_ID_INVALID" };
+      }
+
+      externalId = normalizeExternalId(
+        input.provider,
+        input.accountKind,
+        subject
+      );
     }
 
     // Issue #2010 (audit M1 of PR #1952): an account is registered ONLY

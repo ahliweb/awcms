@@ -234,13 +234,14 @@ Tenant, office, tenant settings, and the one-time setup wizard.
 
 **Responses**
 
-| Status | Description                                                                               | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | Office created.                                                                           | object                                 |
-| 400    | Validation error.                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | officeCode is already taken by a live office in this tenant (OFFICE_CODE_ALREADY_EXISTS). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | Office created.                                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | officeCode is already taken by a live office in this tenant (OFFICE_CODE_ALREADY_EXISTS).                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/offices/{id}` — Fetch one office.
 
@@ -277,13 +278,14 @@ Tenant, office, tenant settings, and the one-time setup wizard.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Office updated.             | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Office updated.                                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/offices/{id}` — Soft-delete an office (audited, restorable).
 
@@ -303,13 +305,14 @@ Sets deleted_at/deleted_by/delete_reason; the office code is freed for reuse and
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Office soft-deleted.        | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Office soft-deleted.                                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/offices/{id}/restore` — Restore a soft-deleted office (audited).
 
@@ -327,13 +330,14 @@ Clears the delete stamps and records restored_at/restored_by. 404 when the id is
 
 **Responses**
 
-| Status | Description                                                               | Schema                                 |
-| ------ | ------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Office restored.                                                          | object                                 |
-| 401    | Missing or invalid session.                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | A live office already uses this office code (OFFICE_CODE_ALREADY_EXISTS). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Office restored.                                                                                               | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | A live office already uses this office code (OFFICE_CODE_ALREADY_EXISTS).                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/settings` — Current tenant's settings.
 
@@ -3197,12 +3201,13 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Profile created.            | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Profile created.                                                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/profiles/{id}` — Fetch one profile.
 
@@ -3239,13 +3244,14 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Profile updated.            | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Profile updated.                                                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/profiles/{id}` — Soft delete a profile.
 
@@ -3262,13 +3268,14 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Profile soft-deleted.       | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Profile soft-deleted.                                                                                          | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/profiles/{id}/identifiers` — Attach a typed identifier (email/phone/national_id/tax_id/...) to a profile.
 
@@ -3295,6 +3302,7 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 | 403    | Access denied by RBAC/ABAC.                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 409    | An identifier of this type with the same value already exists for this tenant.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                          | [`ApiError`](#standard-error-envelope) |
 | 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose profile identifier key rings are missing, malformed or overlapping. Nothing is stored. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/profiles/{id}/links` — List cross-module entity links for a profile (e.g. employee, vendor, customer).
@@ -10587,14 +10595,15 @@ Requires `comments.moderation.archive`. Only an APPROVED comment can be archived
 
 **Responses**
 
-| Status | Description                                                                                | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | The comment was archived.                                                                  | object                                 |
-| 400    | Validation error.                                                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key conflict, or the comment is not approved and therefore cannot be archived. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The comment was archived.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key conflict, or the comment is not approved and therefore cannot be archived.                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments/admin/{id}/delete` — Soft delete a comment as a moderator.
 
@@ -10652,6 +10661,7 @@ This is the only moderator transition with no way back through the API: `deleted
 | 403    | Access denied by RBAC/ABAC.                                                                                                   | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                           | [`ApiError`](#standard-error-envelope) |
 | 409    | Either the Idempotency-Key was reused with a different request, or the action is not legal from the comment's current status. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments/admin/{id}/restore` — Return a rejected, spam, or archived comment to review.
 
@@ -10671,14 +10681,15 @@ Requires `comments.moderation.restore`. Moves the comment back to `pending` for 
 
 **Responses**
 
-| Status | Description                                                                                  | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The comment was returned to pending.                                                         | object                                 |
-| 400    | Validation error.                                                                            | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                          | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key conflict, or the comment's current status cannot transition back to pending. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The comment was returned to pending.                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key conflict, or the comment's current status cannot transition back to pending.                   | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments/admin/bulk-moderate` — Apply one moderation action to many comments.
 
@@ -10697,13 +10708,14 @@ Guarded by the same permission the single-comment action requires. Each comment 
 
 **Responses**
 
-| Status | Description                                              | Schema                                 |
-| ------ | -------------------------------------------------------- | -------------------------------------- |
-| 200    | Per-comment outcomes.                                    | object                                 |
-| 400    | Validation error.                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Per-comment outcomes.                                                                                          | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request.                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/comments/admin/queue` — Read the moderation queue.
 
@@ -10762,13 +10774,14 @@ Requires `comments.settings.update`. A partial body is merged over the current s
 
 **Responses**
 
-| Status | Description                                              | Schema                                 |
-| ------ | -------------------------------------------------------- | -------------------------------------- |
-| 200    | The saved configuration.                                 | object                                 |
-| 400    | Validation error.                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The saved configuration.                                                                                       | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request.                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ## Push Delivery
 
@@ -17946,6 +17959,8 @@ A top-level browser navigation that carries the signed-in session; it is authori
 
 It does NOT exchange the code: that is provider I/O and must not run inside this transaction. It leaves a durable hand-off (a `pending` connection holding the authorisation code as ciphertext) for the connector's job. Neither the code nor the state is echoed in the response, the audit row or any log. A provider-side denial answers `403 AUTHORIZATION_DENIED`.
 
+A browser page load (`Sec-Fetch-Mode: navigate` with `Sec-Fetch-Dest: document`) gets `303` to `/admin/channel-accounts?connect=` with `pending`, `denied`, `invalid` or `unavailable` instead of any of the JSON answers. Nothing else is in the address. Every other caller gets JSON.
+
 **Parameters**
 
 | Name    | In    | Required | Type   | Description |
@@ -17956,13 +17971,14 @@ It does NOT exchange the code: that is provider I/O and must not run inside this
 
 **Responses**
 
-| Status | Description                                                | Schema                                 |
-| ------ | ---------------------------------------------------------- | -------------------------------------- |
-| 200    | The hand-off was recorded.                                 | object                                 |
-| 400    | `STATE_INVALID`.                                           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The hand-off was recorded.                                                                                                                                 | object                                 |
+| 303    | A browser page load: redirect to the channel accounts screen with one result code. Sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |                                        |
+| 400    | `STATE_INVALID`.                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/channel-accounts/connections/oauth/start` — Begin an OAuth 2.0 authorisation for a provider.
 
@@ -22581,16 +22597,16 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CreateChannelAccountRequest
 
-| Field             | Type                                                   | Required | Nullable | Description                                                                |
-| ----------------- | ------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------------------- |
-| `provider`        | string                                                 | yes      | no       |                                                                            |
-| `accountKind`     | string                                                 | yes      | no       |                                                                            |
-| `authMode`        | [`ChannelAuthMode`](#schema-channelauthmode)           | yes      | no       |                                                                            |
-| `externalId`      | string                                                 | yes      | no       |                                                                            |
-| `displayName`     | string                                                 | yes      | no       |                                                                            |
-| `businessScope`   | [`ChannelBusinessScope`](#schema-channelbusinessscope) | no       | no       |                                                                            |
-| `connectionId`    | string (uuid)                                          | no       | no       | Required for `oauth2` accounts, refused for the other modes.               |
-| `parentAccountId` | string (uuid)                                          | no       | no       | Required for a child kind (a phone number's WABA, a sender's ESP account). |
+| Field             | Type                                                   | Required | Nullable | Description                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provider`        | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `accountKind`     | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `authMode`        | [`ChannelAuthMode`](#schema-channelauthmode)           | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `externalId`      | string                                                 | no       | no       | Required, except for an `oauth2` registration whose `connectionId` holds a grant that names a subject: left out, the subject is used. Sent, it must match. Leave it out entirely; `null` is refused. Left out on a connection without a subject: `400 VALIDATION_ERROR`. |
+| `displayName`     | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `businessScope`   | [`ChannelBusinessScope`](#schema-channelbusinessscope) | no       | no       |                                                                                                                                                                                                                                                                          |
+| `connectionId`    | string (uuid)                                          | no       | no       | Required for `oauth2` accounts, refused for the other modes.                                                                                                                                                                                                             |
+| `parentAccountId` | string (uuid)                                          | no       | no       | Required for a child kind (a phone number's WABA, a sender's ESP account).                                                                                                                                                                                               |
 
 **Example**
 

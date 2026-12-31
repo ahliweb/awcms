@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:99143518a8958893895f364433a9b04f98fa70cf710721c4ef35929a2340bf58 -->
+<!-- i18n-source-hash: sha256:76391084a2cc84599e87c04792479e99627a8871e45cb9068d2b9212aafcdb64 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -344,7 +344,7 @@ yang disimpan sebelum perubahan ini dan sejak itu menolak baris di scope ini.
 
 Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Aturannya di
 [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
-(usulan). Layarnya adalah bagian "Pembatasan pemrosesan" di `/admin/subject-requests`
+(diterima). Layarnya adalah bagian "Pembatasan pemrosesan" di `/admin/subject-requests`
 (membukanya juga memerlukan `data_lifecycle.subject_request.read`); API-nya di
 `/api/v1/data-lifecycle/processing-restrictions`.
 

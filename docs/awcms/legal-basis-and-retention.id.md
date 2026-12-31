@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:ec6cfc53eccd075fd1010eedfb6cd7d409f3d602a58d44e288e1b99b07b31e05 -->
+<!-- i18n-source-hash: sha256:b0f7cba3b62d7563d5a02ef58aa6630e3c1ff081f7b95e8b5bb7f66fc74677f1 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -595,7 +595,7 @@ pemusnahan.
   diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, purge baris Telegram, push, WhatsApp, dan surel, purge kunjungan dan komentar lama yang menyebut akun, serta purge draf formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui milik akun, serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat, serta purge pelanggan buletin, catatan pemberitahuan penghapusan, permintaan komisi yang sudah selesai, dan prospek serta tugas tindak lanjut yang tertaut ke profil, serta catatan permintaan subjek data, berhenti sendiri. Selain itu semuanya masih harus
   dihentikan manual, dan API menyebutkannya:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
-  (usulan, #2403). Penolakan yang sah juga harus menyebut konsekuensinya: tulis di
+  (diterima, #2403). Penolakan yang sah juga harus menyebut konsekuensinya: tulis di
   alasannya.
 
 #### ADR142-a. Komisi milik sendiri dalam ekspor
