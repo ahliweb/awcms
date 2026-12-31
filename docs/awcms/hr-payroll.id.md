@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:8f5d60f4bdf8a87a3c56bb8d9ab8d43eaffd0fbbf52441c8de698d50743f5926 -->
+<!-- i18n-source-hash: sha256:778e7f9113528a12b23db9abc2b649d0804e24b335acac0c1e87fd2cb66b9f7d -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -719,7 +719,7 @@ menyebut versi aturan yang dipakainya (§7.3). Pembalikannya (`sql/1154`) ada di
   seorang pegawai ada di satu run reguler per periode.
 - **Potongan menyebut jenis potongan yang sudah terbit** (`awcms_hr_payroll_deduction_types`,
   L-C4). Tenant menulis dasar hukumnya dan menyatakan apakah satu dokumen mencakup setiap
-  pemakaian atau tiap baris menyebut dokumennya sendiri. Orang kedua yang menerbitkannya.
+  pemakaian atau tiap baris menyebut dokumennya sendiri. Orang kedua yang menerbitkannya. Menerbitkan dan mencabut perlu verifikasi ulang (step-up) yang masih baru, seperti menyetujui gaji (ADR-0141 bagian 6 hanya menyebut yang terakhir); menolak usulan gaji tidak.
   Produk tidak membawa jenis apa pun.
 - Setiap langkah run menulis satu baris di `awcms_hr_payroll_run_events` dari trigger, tanpa
   jumlah. Database menolak event yang tidak mengulang isi run-nya, dari mana pun asalnya.

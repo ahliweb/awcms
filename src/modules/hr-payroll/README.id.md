@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8eb141db91cad839acd07c0b41211277c80cc48086896572f7e7ce1b42248295 -->
+<!-- i18n-source-hash: sha256:992c8faf5d757e14e64875519aadc378d0578cd9dcf72c6c5e44f7b5b702518d -->
 
 # `hr_payroll`
 
@@ -82,6 +82,7 @@ mengubah penolakan menjadi status yang tepat.
 - **Database yang mencatat siapa pelakunya.** Cap yang dikirim klien ditolak. Trigger
   membaca pengaturan lokal-transaksi yang diisi handler dari sesi.
 - **Dua orang per perubahan gaji.** Pengusul sebuah versi tidak dapat menyetujuinya.
+  Menyetujui perlu verifikasi ulang (step-up) yang masih baru.
 - **Tidak ada yang memutuskan gajinya sendiri.** Termasuk lewat login lain milik orang
   yang sama, yang dikenali dari login, profil, atau principal.
 - **Versi yang sudah diputuskan tidak pernah berubah.** Koreksi adalah versi baru. Bila

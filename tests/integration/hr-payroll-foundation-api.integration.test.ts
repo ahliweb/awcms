@@ -1317,6 +1317,34 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     }
   });
 
+  test("approving pay and publishing or retiring a deduction type need a fresh step-up; rejecting pay does not", async () => {
+    if (!handlerReady) return;
+    const hr = await seedPerson(ALL);
+    const stale = await seedPerson(ALL, { steppedUp: false });
+    const fresh = await seedPerson(ALL);
+    const newProposal = async () =>
+      (await propose(hr.token, await seedEmployment())).body.data!.id as string;
+    const proposal = await newProposal();
+    const typeId = await seedDraftType();
+
+    for (const answer of [
+      await approve(stale.token, proposal),
+      await publishType(stale.token, typeId),
+      await retireType(stale.token, typeId)
+    ]) {
+      expect([answer.status, answer.body.error?.code]).toEqual([
+        403,
+        "STEP_UP_REQUIRED"
+      ]);
+    }
+
+    // The refusals decided nothing: both are still open for the next person.
+    expect((await approve(fresh.token, proposal)).status).toBe(200);
+    expect((await publishType(fresh.token, typeId)).status).toBe(200);
+    expect((await reject(stale.token, await newProposal())).status).toBe(200);
+    expect((await retireType(fresh.token, typeId)).status).toBe(200);
+  });
+
   describe("compensation", () => {
     test("one person proposes, another approves; the amount is in one answer only", async () => {
       if (!handlerReady) return;

@@ -678,7 +678,9 @@ version it used (§7.3). The reversal (`sql/1154`) is in §7.4.
   in one regular run per period.
 - **A deduction names a published deduction type** (`awcms_hr_payroll_deduction_types`,
   L-C4). The tenant writes the legal ground and says whether one document covers every use
-  or each line names its own. A second person publishes it. The product ships no type.
+  or each line names its own. A second person publishes it. Publishing and retiring need a
+  recent step-up, as approving pay does (ADR-0141 section 6 names only the latter);
+  rejecting a pay proposal does not. The product ships no type.
 - Every step of a run writes one row in `awcms_hr_payroll_run_events` from a trigger,
   without an amount. The database refuses an event that does not repeat the run it belongs
   to, wherever it comes from.
