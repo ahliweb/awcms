@@ -140,7 +140,7 @@ Issue #1397, owner decision of 31 December 2026. These rows are now deleted by a
 | `awcms_theming_preview_sessions`      | 7 days after expiry                | `data-lifecycle:archive-purge` |
 | `awcms_visitor_daily_rollups`         | 730 days (the existing behaviour)  | `analytics:purge`              |
 
-Built in the next slice (`sql/1450`, see [`data-lifecycle.md`](data-lifecycle.md)): removed content and configuration (180 days), the newest 50 revisions of a post and the secret of a removed SSO provider. Kept forever by owner decision of 1 January 2027: the three append-only histories (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`), removed offices and roles, and every revision of a page. Not built: the purge of removed SSO providers and tenant domains, `awcms_module_health_checks` (90 days), and workflow history (1,825 days).
+Built in the next slice (`sql/1450`, see [`data-lifecycle.md`](data-lifecycle.md)): removed content and configuration (180 days), the newest 50 revisions of a post and the secret of a removed SSO provider. Kept forever by owner decision of 1 January 2027: the three append-only histories (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`), removed offices and roles, and every revision of a page. Not built: the purge of removed SSO providers and tenant domains, and `awcms_module_health_checks` (90 days).
 
 ### Bounded proposals that stay on the ledger
 

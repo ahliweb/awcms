@@ -1188,7 +1188,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
     /**
      * Two connections, the case the single-transaction test above cannot reach:
-     * session A (the runtime role) INSERTs an OMES row that points at a 30-month
+     * session A (the runtime role) INSERTs an OMES row that points at a 66-month
      * instance and does NOT commit; session B (the job role) purges that
      * instance and blocks on the row lock A's foreign-key check took; A commits.
      * B must end in an error with nothing deleted and the OMES column intact.
@@ -1417,7 +1417,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       ]);
     });
 
-    test("the floor of a registered type and a legal hold keep a 30-month tree; releasing the hold frees it", async () => {
+    test("the floor of a registered type and a legal hold keep a 66-month tree; releasing the hold frees it", async () => {
       const regulated = await seedTree({
         months: 66,
         resourceType: "procurement_document"

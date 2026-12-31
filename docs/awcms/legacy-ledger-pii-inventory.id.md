@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legacy-ledger-pii-inventory.md)
 
-<!-- i18n-source-hash: sha256:1c78d7e3c0c70b3548712e22f52d93d84521325fe53966cbf425f5aac3fe69de -->
+<!-- i18n-source-hash: sha256:3928e0d8722ac3d10f9f9fedc7483965bb8cd139d26891813136b8b621d76da0 -->
 
 # Inventaris PII dan usulan retensi untuk tabel ledger warisan
 
@@ -142,7 +142,7 @@ Isu #1397, keputusan pemilik 31 Desember 2026. Barisnya kini dihapus menurut umu
 | `awcms_theming_preview_sessions`      | 7 hari setelah kedaluwarsa          | `data-lifecycle:archive-purge` |
 | `awcms_visitor_daily_rollups`         | 730 hari (perilaku yang sudah ada)  | `analytics:purge`              |
 
-Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-lifecycle.id.md)): konten dan konfigurasi yang dihapus (180 hari), 50 revisi terbaru tiap post, dan secret penyedia SSO yang dihapus. Disimpan selamanya menurut keputusan pemilik 1 Januari 2027: tiga riwayat hanya-tambah (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`), kantor dan role yang dihapus, serta semua revisi page. Belum dibangun: purge penyedia SSO dan domain tenant yang dihapus, `awcms_module_health_checks` (90 hari), dan riwayat workflow (1.825 hari).
+Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-lifecycle.id.md)): konten dan konfigurasi yang dihapus (180 hari), 50 revisi terbaru tiap post, dan secret penyedia SSO yang dihapus. Disimpan selamanya menurut keputusan pemilik 1 Januari 2027: tiga riwayat hanya-tambah (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`), kantor dan role yang dihapus, serta semua revisi page. Belum dibangun: purge penyedia SSO dan domain tenant yang dihapus, dan `awcms_module_health_checks` (90 hari).
 
 ### Usulan bounded yang tetap di ledger
 
