@@ -25,22 +25,22 @@ export type CompensationStatus = (typeof COMPENSATION_STATUSES)[number];
 export const PAYROLL_SOD_MODES = ["strict", "relaxed"] as const;
 export type PayrollSodMode = (typeof PAYROLL_SOD_MODES)[number];
 
-const UUID_PATTERN =
+export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Mirrors `numeric(20, 4)` and the CHECK `< 10^12` in `sql/1151`. */
 const AMOUNT_PATTERN = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,4})?$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
-const REASON_CODE_PATTERN = /^[a-z][a-z0-9_.-]{0,39}$/;
+export const REASON_CODE_PATTERN = /^[a-z][a-z0-9_.-]{0,39}$/;
 const PERIOD_KEY_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 /** Mirrors the CHECKs of `sql/1153`: a reference without a space, never a name. */
 const EVIDENCE_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$/;
 /** Control characters, line and paragraph separators, lone surrogates. */
-const NOT_ONE_LINE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
+export const NOT_ONE_LINE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
 const DAY_MS = 86_400_000;
 
-type Body = Record<string, unknown>;
+export type Body = Record<string, unknown>;
 
-function asBody(
+export function asBody(
   raw: unknown,
   allowed: readonly string[],
   errors: ValidationError[]
@@ -62,12 +62,12 @@ function asBody(
   return raw as Body;
 }
 
-function finish<T>(errors: ValidationError[], value: T): Validated<T> {
+export function finish<T>(errors: ValidationError[], value: T): Validated<T> {
   return errors.length > 0 ? { valid: false, errors } : { valid: true, value };
 }
 
 /** The value when it is a string of the given shape; otherwise an error and "". */
-function text(
+export function text(
   body: Body,
   field: string,
   accepts: (value: string) => boolean,
@@ -85,7 +85,7 @@ function text(
   return "";
 }
 
-function dateText(
+export function dateText(
   body: Body,
   field: string,
   errors: ValidationError[]

@@ -1171,10 +1171,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
   // `sql/1154`: the approval of a netting. The same.
   awcms_hr_payroll_recovery_approvals: ["SELECT"],
-  // Issue #958 / `sql/1240`. Pay rules. The routes that write them are a later change
-  // of the same issue, which grants what they need.
-  awcms_hr_pay_rule_sets: ["SELECT"],
-  awcms_hr_pay_rule_versions: ["SELECT"],
+  // Issue #958 / `sql/1381`. NOT retired -- what was decided about each finalized run
+  // when a pay rule was published for its period. Only the trigger of a publication
+  // writes it, with the rights of the runtime, and it is append-only. It is here and
+  // not in the descriptor because no code of the module writes it.
+  awcms_hr_payroll_rule_run_decisions: ["SELECT", "INSERT"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to

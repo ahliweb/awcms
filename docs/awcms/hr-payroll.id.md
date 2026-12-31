@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:72025899fc987a0f4cde938f67705ac8c504ce022b97240aa854c223dbbfb12c -->
+<!-- i18n-source-hash: sha256:baa39b5b3c9d3e5d2640a651259f931f5b8e6255b3020244825fa04cf4a3e7e3 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -701,7 +701,7 @@ tunjangan hari raya) karenanya keputusan konsumen, bukan upstream; regulasi yang
 disebut di atas menggambarkan apa yang akan ditranskripsi profil konsumen dan
 bukan komitmen paket ini.
 
-**Ditambahkan 27 Desember 2026 (ADR-0201), diputuskan, belum dibangun (#958).** Tiap jenis
+**Ditambahkan 27 Desember 2026 (ADR-0201); dibangun bertahap di bawah (#958).** Tiap jenis
 aturan menyimpan `selection_basis`: tanggal terutang untuk pajak, periode kerja untuk upah
 dan lembur, bulan iuran untuk BPJS. Versi punya `effective_to` yang boleh kosong dan
 `transition_note`; periode tanpa versi membuat run gagal tertutup. Pembulatan juga boleh
@@ -712,8 +712,7 @@ menerbitkan setiap aturan dan tetap bertanggung jawab kepada pegawai, kantor paj
 BPJS."
 
 **Sudah dibangun (#958, bagian pertama, `sql/1240` dan `domain/hr-payroll-pay-rules.ts`).**
-Dua tabel dan mesin murni. **Belum ada route yang menulis aturan**, jadi aplikasi hanya
-boleh membacanya.
+Dua tabel dan mesin murni.
 
 - Set menyimpan kode dan `selection_basis`-nya (`due_date`, `work_period`,
   `contribution_month`). Versi adalah draf yang hanya disunting penulisnya, diterbitkan
@@ -742,14 +741,81 @@ boleh membacanya.
   `content_digest`, SHA-256 atas ketentuannya, dan baris baru ditolak bila ketentuannya
   tidak lagi cocok. Digest menunjukkan suntingan oleh peran berhak istimewa yang
   meninggalkannya, bukan suntingan yang juga menulis ulang digest.
-- **Belum dibangun:** route, izin, dan audit; baris mana yang wajib menyebut versi;
-  tanggal pemilihan yang dicatat pada run; daftar run
-  final yang terdampak beserta keputusan untuk tiap run; pemetaan aturan ke komponen run
-  dan elemen baris; layar dengan pernyataan tanggung jawabnya. Perubahan yang memberi hak
-  tulis harus sekaligus membawa keputusan atas run final.
-- **Juga belum dibangun:** batas
-  jumlah versi per set; peninjau bernama untuk sebuah versi, terpisah dari penerbitnya;
-  dan penolakan operator sebagai penerbit (database hanya meminta pengguna aktif tenant).
+
+**Sudah dibangun (#958, bagian ketiga, `sql/1380`, `sql/1381`): menulis aturan, dan
+keputusan atas run final.** Route-nya di `/api/v1/hr-payroll/pay-rule-sets`, dengan
+`rules.read`, `rules.create`, dan `rules.publish`. Ketentuannya dibaca mesin saat draf dan
+sekali lagi saat penerbitan.
+
+- **Satu pernyataan menerbitkan versi:** sebuah baris di
+  `awcms_hr_payroll_rule_publications`, yang menyebut revisi yang sudah dibaca. Siapa yang
+  menerbitkan dan kapan tercatat di versinya. Baris itu tidak pernah diubah atau dihapus.
+- **Apa yang menghentikan cara lain untuk menerbitkan, dan apa yang tidak.** Versi menjadi
+  terbit, dan keputusan ditulis, hanya dari dalam sebuah trigger. Jadi pernyataan yang dikirim
+  pemanggil ke tabel itu ditolak, juga dari pemiliknya. SQL yang dikirim seseorang
+  dengan login aplikasi itu sendiri tidak terhenti olehnya: trigger pada tabel sementara
+  juga sebuah trigger. Ia dapat menerbitkan versi tanpa keputusan, dan menulis keputusan tanpa
+  penerbitan. Database menolak penulis, penyunting terakhir, dan sesi dukungan sebagai **pelaku
+  yang disebut**, dan sesi yang mengirim SQL sendiri juga memilih nama itu. Tidak ada route yang
+  mengirim SQL seperti itu.
+- **Tepat satu keputusan per run terdampak yang sudah final saat itu.** Yang terdampak adalah
+  run final atau sudah dibayar, yang belum dibalik, yang hari terakhir periodenya yang
+  dihitung jatuh pada atau sesudah awal versi. Hari itu mengikuti `selection_basis` set-nya:
+  - `work_period`: hari terakhir periode;
+  - `due_date`: yang lebih akhir antara hari itu dan tanggal bayar, karena run dari periode
+    sebelumnya dapat dibayar setelah versi mulai berlaku;
+  - `contribution_month`: hari terakhir bulan dari tanggal yang lebih akhir itu, karena versi
+    harus berlaku sebulan penuh dan bulan iuran sebuah run belum dicatat.
+- **Akhir sebuah versi tidak memperpendek daftar.** Versi lama tidak hidup kembali saat sebuah
+  versi berakhir, jadi setiap periode sesudahnya tanpa aturan.
+- **Yang dicatat:** `no_correction` atau `correct_by_reversal` dengan alasan 3 sampai 250
+  karakter, di `awcms_hr_payroll_rule_run_decisions`. Bila ada yang kurang atau berlebih, jawabannya
+  409 beserta daftar run-nya: id, periode, dan status, tanpa orang dan tanpa jumlah.
+  Database melakukan pemeriksaan yang sama di bawah kunci finalisasi, jadi run yang
+  difinalkan pada saat yang sama tidak dapat lolos.
+- **Yang diuji periodenya, bukan barisnya.** Aturan yang baru, atau yang gagal dipakai
+  sebuah run, tidak meninggalkan jejak pada baris, dan justru run itulah yang mungkin
+  salah. Jadi daftarnya lebih lebar daripada run yang jumlahnya berubah; `no_correction`
+  adalah jawaban untuk sisanya.
+- **Keputusan adalah catatan. Ia tidak memulai pembalikan**; itu dilakukan pemegang
+  `runs.reverse` (#960). **Jangan menyebut orang di alasan atau kutipan:** keduanya disimpan
+  selama versinya, dan tidak ada penghapusan yang menjangkau isinya.
+- **Batas di database:** 200 set per tenant dan 500 versi per set. API menerima
+  paling banyak 200 keputusan per penerbitan; versi yang berdampak pada lebih banyak run memerlukan
+  tanggal mulai yang lebih akhir.
+- **Hanya pengguna tenant yang menerbitkan.** Sesi dukungan ditolak di pemeriksaan akses dan
+  oleh trigger. **Operator yang memegang login biasa milik tenant tidak dapat dibedakan**:
+  tidak ada penanda di skema. Tidak memberikan `rules.publish` kepada operator adalah
+  kewajiban tenant.
+- Draf tidak dapat dibuang: database tidak pernah menghapus versi. Draf itu tetap ada tanpa
+  dipakai.
+
+**Terbuka, perlu diputuskan:**
+
+- **Untuk #960:** run yang dihitung atau disetujui sebelum penerbitan dan difinalkan
+  sesudahnya tidak ada di daftar. Finalisasi harus memeriksa bahwa versi pada barisnya masih
+  berlaku.
+- **Untuk #960:** bulan iuran sebuah run. Sampai itu dicatat, yang dihitung adalah bulan
+  paling akhir yang mungkin, jadi daftarnya dapat memuat run yang tidak terdampak.
+- **Untuk #960:** tanggal jatuh tempo sebuah run. Sampai itu dicatat, yang dihitung adalah
+  tanggal bayar yang direncanakan, jadi run yang dibayar lebih lambat dari rencana, sesudah
+  awal versi, tidak ada di daftar.
+- **Pilihan yang belum dibangun:** fungsi dengan hak pemiliknya (`SECURITY DEFINER`) yang
+  menerbitkan, dan UPDATE status serta INSERT keputusan dicabut dari login aplikasi. Itu menutup
+  jalan lewat tabel sementara di atas. Fungsi itu juga butuh entri di daftar fungsi serupa yang
+  ditinjau pada batas payroll, jadi ia keputusan tersendiri. Mencabut hak membuat tabel
+  sementara dari login itu menutup jalan yang sama. Keduanya tidak menghentikan sesi yang
+  memilih sendiri pelakunya.
+- Batas 200, 500, dan 200, panjang alasan 250 karakter (200 keputusan sepanjang itu muat dalam
+  batas badan 128 KiB pada aksara dua byte per karakter), serta siapa yang boleh membaca run terdampak (kini: siapa yang
+  boleh menerbitkan), adalah pilihan perubahan ini.
+- Berapa lama set, draf, versi yang tidak dipakai run mana pun, penerbitan, dan keputusan
+  disimpan: ADR-0201 tidak mencantumkannya. Tidak ada yang menghapusnya (§10).
+
+**Belum dibangun:** baris mana yang wajib menyebut versi; tanggal pemilihan yang dicatat pada
+run; pemetaan aturan ke komponen run dan elemen baris; penarikan versi terbit
+(`rules.retire`); peninjau bernama untuk sebuah versi, terpisah dari penerbitnya; dan layar
+dengan pernyataan tanggung jawabnya.
 
 ### 7.4 Finalisasi, imutabilitas, dan koreksi
 
@@ -1052,6 +1118,8 @@ awcms_tenant_users <--(0..1)-- awcms_hr_employments 1--n awcms_hr_employment_ter
 awcms_hr_payroll_periods 1--n awcms_hr_payroll_runs 1--n _run_lines, _payslips, _run_events
 awcms_hr_payroll_deduction_types 1--n _run_lines
 awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id versi)
+awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
+                           1--n awcms_hr_payroll_rule_run_decisions n--1 awcms_hr_payroll_runs
 ```
 
 ### Fase 1 (`hr_workforce`)
@@ -1090,8 +1158,10 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id ve
 | `awcms_hr_payslips`                   | slip gaji turunan immutable                               | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                       | **sensitif** |
 | `awcms_hr_payroll_run_events`         | log event run append-only                                 | SELECT; #960 menambah INSERT                                                                                    | rahasia      |
 | `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana | SELECT; #960 menambah INSERT                                                                                    | **sensitif** |
-| `awcms_hr_pay_rule_sets`              | identitas set aturan                                      | SELECT, INSERT, UPDATE                                                                                          | internal     |
+| `awcms_hr_pay_rule_sets`              | identitas set aturan                                      | SELECT, INSERT                                                                                                  | internal     |
 | `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
+| `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                        | SELECT, INSERT                                                                                                  | internal     |
+| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final        | SELECT, INSERT (hanya dari trigger, bagian 7.3)                                                                 | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,
@@ -1176,7 +1246,7 @@ fasenya, diberikan ke **tidak ada** peran, dan sampai ke tenant yang sudah ada l
 | · run_lines                  | read (hanya pemegang seluruh tenant)                                                                                                                                                   | gaji tiap pegawai; izin tersendiri (PS-06)                             |
 | · deduction_types            | read, create, **publish** (tinggi, juga menarik)                                                                                                                                       | dasar hukum; dua orang                                                 |
 | · payslips                   | read (**own**), **release** (tinggi)                                                                                                                                                   | pegawai melihat miliknya hanya setelah rilis                           |
-| · rules                      | read, create, **publish** (tinggi), **retire** (tinggi)                                                                                                                                |                                                                        |
+| · rules                      | read, create (juga menyunting draf), **publish** (tinggi, perlu keputusan per run terdampak); **retire** (tinggi) belum dibangun                                                       | dua orang                                                              |
 | · sod_policy                 | read, **configure** (tinggi, resource baru; tak pernah dipegang bersama C, A, F, atau P)                                                                                               | §7.5, ADR-0136                                                         |
 
 Tabel: setiap tabel memiliki `tenant_id`, RLS `ENABLE` + `FORCE`, policy dengan
@@ -1225,7 +1295,8 @@ tidak pernah ikut ekspor. Uang dalam respons adalah string desimal; di log tidak
 | **finalisasi** run                       | ya                      | warning                                                                                 | pemeriksaan status; finalisasi kedua mengembalikan yang pertama         |
 | **bayar** run                            | ya                      | warning                                                                                 | pemeriksaan status; pembayaran unik per run                             |
 | **reverse** run                          | ya                      | critical                                                                                | sekali per run (unique index parsial)                                   |
-| terbitkan / pensiunkan aturan            | ya                      | warning                                                                                 | pemeriksaan status                                                      |
+| terbitkan versi aturan                   | ya                      | warning                                                                                 | pemeriksaan status                                                      |
+| buat set aturan, draf / sunting versi    | ya                      | info                                                                                    | pemeriksaan status atas revisi                                          |
 | draf / terbitkan / tarik jenis potongan  | ya                      | info / warning / warning                                                                | pemeriksaan status                                                      |
 
 Tidak ada baris audit yang membawa jumlah, nama, identifier, catatan, atau teks
@@ -1446,7 +1517,7 @@ dengan izin itu; (2) `hr_payroll` mendeklarasikan izin `read`, `list`, `export`,
 atau `download` tanpa kebijakan maupun entri (beralasan) di `NOT_SENSITIVE_READS`:
 default-deny, sehingga izin baca BARU tidak bisa tak-teraudit karena terlupa;
 (3) kebijakan atau pengecualian menyebut izin yang tidak dideklarasikan modul.
-Modulnya datang bertahap, jadi `PENDING_PAYROLL_READS` menyebut empat pembacaan yang akan
+Modulnya datang bertahap, jadi `PENDING_PAYROLL_READS` menyebut tiga pembacaan yang akan
 dideklarasikan issue berikutnya. Daftar itu hanya menunda temuan (3), hanya untuk kunci
 tersebut. Sebuah entri ditolak bila bukan izin `hr_payroll`, tidak menyebut issue, atau
 tidak diperlukan lagi.
@@ -2081,12 +2152,12 @@ _Kolom:_ Id — Keparahan — Temuan — Kontrol yang diwajibkan — Diimplement
   - Keparahan: Wajib
   - Temuan: **Versi aturan: tumpang tindih, tanggal pemilihan, bukti kerusakan, retire.** "Edit hanya draf" dan "maker/checker" disebut, tetapi tidak: rentang berlaku yang tidak tumpang tindih per set aturan (dua versi terbit berlaku pada satu tanggal itu ambigu); tanggal mana yang memilih versi untuk suatu periode (awal, akhir, tanggal bayar); `published_by <> authored_by` per-instance; hash isi yang membuktikan parameter terbit tidak diubah role database berhak istimewa; dan bahwa `retire` hanyalah transisi stempel, bukan edit. Versi yang terbit dengan tanggal berlaku di dalam periode final tidak diatur.
   - Kontrol yang diwajibkan: Eksklusi/keunikan sehingga paling banyak satu versi terbit per set aturan berlaku pada tiap tanggal (pertanyaan `btree_gist` di §15 dijawab di sini); tanggal pemilihan ditetapkan di desain dan dicatat pada run; CHECK `published_by <> authored_by`; `content_digest` atas parameter kanonik dihitung saat publish dan diverifikasi saat calculate; `retire` dibatasi ke kolom stempelnya oleh trigger; kutipan, tanggal berlaku, dan peninjau bernama NOT NULL dan tidak kosong saat publish.
-  - Diimplementasikan oleh: #958
+  - Diimplementasikan oleh: #958, bertahap; §7.3 menyebut apa yang sudah dan belum dibangun
 - **PS-08**
   - Keparahan: Wajib
   - Temuan: **Evaluasi aturan tertutup tetapi tidak terbatas.** Tanpa `eval` (baik) tetapi tanpa batas: jumlah bracket, ukuran lookup, ukuran parameter, urutan dependensi komponen atau siklus, rentang numerik, `NaN`/`Infinity` (`numeric` PostgreSQL menerima `NaN`).
   - Kontrol yang diwajibkan: Validasi skema ketat saat draf dan lagi saat publish (kunci tak dikenal ditolak); batas pada tier, baris lookup, byte parameter, dan aturan per set; komponen dievaluasi dalam urutan topologis yang divalidasi tanpa siklus saat publish; rentang persen dan jumlah dibatasi; hanya nilai terhingga (CHECK `amount = amount`); mode dan titik pembulatan dicatat pada versi.
-  - Diimplementasikan oleh: #958
+  - Diimplementasikan oleh: #958, bertahap; §7.3 menyebut apa yang sudah dan belum dibangun
 - **PS-09**
   - Keparahan: Wajib
   - Temuan: **Disiplin desimal dinyatakan untuk wire dan total, bukan untuk perhitungan baris.** Persen dari basis yang dihitung dengan `Number` JavaScript kehilangan sen secara senyap; ketidakcocokan mata uang antara kompensasi dan run tidak ditangani.
@@ -2180,7 +2251,7 @@ membawa tarif dan batas (O4).
 | L-A1  | Tanggal mana yang memilih versi aturan?                | Bukan satu tanggal untuk semua jenis: tanggal terutang untuk pajak, periode kerja untuk upah dan lembur, bulan iuran untuk BPJS. Disimpan sebagai `selection_basis` per jenis aturan                            | Dibangun sebagian                                                                           | #958                                                 |
 | L-A2  | Apakah `effective_from` cukup?                         | Tidak. `effective_to` yang boleh kosong dan `transition_note` ditambahkan; celah membuat run gagal tertutup                                                                                                     | Dibangun sebagian                                                                           | #958                                                 |
 | L-A3  | Koreksi aturan berlaku surut lewat pembalikan?         | Ya. Pembetulan SPT dikerjakan pemberi kerja sendiri                                                                                                                                                             | Dijawab                                                                                     | §7.4                                                 |
-| L-A4  | Menerbitkan versi bertanggal di dalam periode final?   | Ya, tetapi penerbitannya mendaftar run final yang terdampak dan mewajibkan keputusan tercatat untuk tiap run: koreksi, atau tidak terdampak                                                                     | Diputuskan, belum dibangun                                                                  | #958                                                 |
+| L-A4  | Menerbitkan versi bertanggal di dalam periode final?   | Ya, tetapi penerbitannya mendaftar run final yang terdampak dan mewajibkan keputusan tercatat untuk tiap run: koreksi, atau tidak terdampak                                                                     | Dibangun, untuk run yang final sebelum penerbitan                                           | #958                                                 |
 | L-A5  | Apakah pembulatan pada versi cukup?                    | Ya, bila titiknya juga boleh dasar antara: penghasilan kena pajak dibulatkan ke bawah hingga ribuan penuh. Titik "base" dan satuan 1.000 ditambahkan                                                            | Dibangun sebagian                                                                           | #958, PS-08                                          |
 | L-B1  | Kutipan, atau salinan sumbernya?                       | Kutipan dengan tanggal berlaku sudah cukup. Digest sumbernya tambahan opsional                                                                                                                                  | Dijawab                                                                                     | §7.3                                                 |
 | L-B2  | Haruskah peninjaunya punya kualifikasi?                | Tidak ada teks yang dibaca memintanya; pengguna tenant yang bernama sudah cukup. Orang luar yang dibayar untuk urusan pajak mungkin tunduk pada aturan konsultan pajak, yang tidak kami baca                    | Dijawab                                                                                     | §7.3                                                 |

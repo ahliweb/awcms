@@ -24,7 +24,10 @@
  *     receipts match the published contract, every stored idempotency row is read
  *     back, and a canary salary is searched for in every table, log line and
  *     refusal. Routes that calculate, approve or pay a run, payout accounts and
- *     payslips are not built (#958 to #961), so nothing here covers them.
+ *     payslips are not built (#958 to #961), so nothing here covers them;
+ *   * a pay rule version is drafted by one person and published by another, who
+ *     names the revision and decides on every affected run that is finalized by then
+ *     (Issue #958).
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */
@@ -91,6 +94,20 @@ import {
   GET as listTypes,
   POST as draftTypeRoute
 } from "../../src/pages/api/v1/hr-payroll/deduction-types/index";
+import {
+  GET as listRuleVersions,
+  POST as draftRuleRoute
+} from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/index";
+import {
+  GET as readRuleRoute,
+  PUT as editRuleRoute
+} from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]";
+import { GET as affectedRunsRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/affected-runs";
+import { POST as publishRuleRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/publish";
+import {
+  GET as listRuleSets,
+  POST as createRuleSetRoute
+} from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/index";
 import { GET as readRun } from "../../src/pages/api/v1/hr-payroll/runs/[id]";
 import { GET as readRunLines } from "../../src/pages/api/v1/hr-payroll/runs/[id]/lines";
 import { GET as listRuns } from "../../src/pages/api/v1/hr-payroll/runs/index";
@@ -123,7 +140,7 @@ const ADDENDUM_ENV: Record<string, string> = {
 type Envelope = {
   success: boolean;
   data?: Record<string, unknown>;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; details?: unknown };
 };
 type Person = { token: string; userId: string; profileId: string };
 type Answer = { status: number; body: Envelope };
@@ -279,9 +296,10 @@ async function seedEmployment(
 }
 
 /** An open period outside the months the tests name, so it counts nowhere. */
-async function seedPeriod(): Promise<string> {
+async function seedPeriod(
+  month = `${2200 + (counter += 1)}-01`
+): Promise<string> {
   const actor = await seedPerson([]);
-  const month = `${2200 + (counter += 1)}-01`;
 
   return await admin().begin(async (tx) => {
     await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor.userId}, true)`;
@@ -339,6 +357,65 @@ async function seedDraftType(): Promise<string> {
 
     return rows[0]!.id;
   });
+}
+
+/** A finalized run of an invented month, approved by a second person. */
+async function seedFinalizedRun(
+  month: string
+): Promise<{ runId: string; periodId: string }> {
+  const periodId = await seedPeriod(month);
+  const { runId } = await seedRun(undefined, periodId);
+  const approver = (await seedPerson([])).userId;
+
+  await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${approver}, true)`;
+    await tx`
+      UPDATE awcms_hr_payroll_runs SET status = 'approved', approved_revision = 1
+      WHERE id = ${runId}`;
+    await tx`
+      UPDATE awcms_hr_payroll_runs SET status = 'finalized', finalized_revision = 1
+      WHERE id = ${runId}`;
+  });
+
+  return { runId, periodId };
+}
+
+type Rule = { setId: string; versionId: string };
+
+/** A pay rule set of its own code with one draft, by somebody else. */
+async function seedRule(
+  options: { author?: string; parameters?: Record<string, unknown> } = {}
+): Promise<Rule> {
+  const author = options.author ?? (await seedPerson([])).userId;
+  const parameters = options.parameters ?? { rate: "0.5" };
+
+  return await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${author}, true)`;
+    const sets = (await tx`
+      INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
+      VALUES (${tenantId}, ${`seeded-${(counter += 1)}`}, 'work_period')
+      RETURNING id`) as { id: string }[];
+    const versions = (await tx`
+      INSERT INTO awcms_hr_pay_rule_versions
+        (tenant_id, rule_set_id, calculation_kind, parameters,
+         result_rounding_mode, result_rounding_unit, effective_from, citation)
+      VALUES (${tenantId}, ${sets[0]!.id}, 'percent', ${parameters}::jsonb,
+              'down', 1, ${FUTURE}::date, 'Invented clause 1')
+      RETURNING id`) as { id: string }[];
+
+    return { setId: sets[0]!.id, versionId: versions[0]!.id };
+  });
+}
+
+/** The user behind a session, or somebody else for a caller without one. */
+async function callerOf(token: string | null): Promise<string> {
+  const rows = (await admin()`
+    SELECT u.id FROM awcms_sessions s
+    JOIN awcms_tenant_users u
+      ON u.tenant_id = s.tenant_id AND u.identity_id = s.identity_id
+    WHERE s.token_hash = ${hashSessionToken(token ?? "")}`) as { id: string }[];
+
+  return rows[0]?.id ?? (await seedPerson([])).userId;
 }
 
 /** Confines a person to the head office, as an access administrator would. */
@@ -401,6 +478,7 @@ type CallOptions = {
   key?: string | null;
   query?: string;
   id?: string;
+  versionId?: string;
 };
 
 function call(
@@ -425,7 +503,12 @@ function call(
     path: `${BASE}/${path}${options.query ? `?${options.query}` : ""}`,
     headers,
     body: options.body,
-    params: options.id ? { id: options.id } : undefined,
+    params: options.id
+      ? {
+          id: options.id,
+          ...(options.versionId ? { versionId: options.versionId } : {})
+        }
+      : undefined,
     locals: { correlationId: "corr-957" }
   });
 }
@@ -516,6 +599,76 @@ const retireType = (token: string | null, id: string, key?: string | null) =>
   call(retireTypeRoute, "POST", `deduction-types/${id}/retire`, token, {
     id,
     key
+  });
+/** An invented rule: no scheme of any country has these numbers. */
+const RULE = {
+  calculationKind: "percent",
+  parameters: { rate: "0.5" },
+  resultRounding: { mode: "down", unit: "0.01" },
+  effectiveFrom: FUTURE,
+  citation: "Invented clause 1"
+};
+const ruleSets = (token: string | null, query?: string) =>
+  call(listRuleSets, "GET", "pay-rule-sets", token, { query });
+const createRuleSet = (
+  token: string | null,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(createRuleSetRoute, "POST", "pay-rule-sets", token, {
+    key,
+    body: { code: "sample-levy", selectionBasis: "work_period", ...extra }
+  });
+const ruleVersions = (token: string | null, id: string, query?: string) =>
+  call(listRuleVersions, "GET", `pay-rule-sets/${id}/versions`, token, {
+    id,
+    query
+  });
+const draftRule = (
+  token: string | null,
+  id: string,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(draftRuleRoute, "POST", `pay-rule-sets/${id}/versions`, token, {
+    id,
+    key,
+    body: { ...RULE, ...extra }
+  });
+const ofRule = (rule: Rule) => ({ id: rule.setId, versionId: rule.versionId });
+const rulePath = (rule: Rule) =>
+  `pay-rule-sets/${rule.setId}/versions/${rule.versionId}`;
+const readRule = (token: string | null, rule: Rule) =>
+  call(readRuleRoute, "GET", rulePath(rule), token, ofRule(rule));
+const editRule = (
+  token: string | null,
+  rule: Rule,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(editRuleRoute, "PUT", rulePath(rule), token, {
+    ...ofRule(rule),
+    key,
+    body: { revision: 1, ...RULE, ...extra }
+  });
+const affectedRuns = (token: string | null, rule: Rule) =>
+  call(
+    affectedRunsRoute,
+    "GET",
+    `${rulePath(rule)}/affected-runs`,
+    token,
+    ofRule(rule)
+  );
+const publishRule = (
+  token: string | null,
+  rule: Rule,
+  body: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(publishRuleRoute, "POST", `${rulePath(rule)}/publish`, token, {
+    ...ofRule(rule),
+    key,
+    body: { revision: 1, decisions: [], ...body }
   });
 const policy = (token: string | null) =>
   call(readPolicy, "GET", "sod-policy", token);
@@ -638,6 +791,56 @@ const SURFACE: {
     permission: "hr_payroll.deduction_types.publish",
     success: 200,
     run: async (token) => retireType(token, await seedDraftType())
+  },
+  {
+    route: "pay-rule-sets/index GET",
+    permission: "hr_payroll.rules.read",
+    success: 200,
+    run: (token) => ruleSets(token)
+  },
+  {
+    route: "pay-rule-sets/index POST",
+    permission: "hr_payroll.rules.create",
+    success: 201,
+    run: (token) => createRuleSet(token, { code: "refused-probe" })
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/index GET",
+    permission: "hr_payroll.rules.read",
+    success: 200,
+    run: async (token) => ruleVersions(token, (await seedRule()).setId)
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/index POST",
+    permission: "hr_payroll.rules.create",
+    success: 201,
+    run: async (token) => draftRule(token, (await seedRule()).setId)
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId] GET",
+    permission: "hr_payroll.rules.read",
+    success: 200,
+    run: async (token) => readRule(token, await seedRule())
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId] PUT",
+    permission: "hr_payroll.rules.create",
+    success: 200,
+    // Only the author edits, so the caller is the author.
+    run: async (token) =>
+      editRule(token, await seedRule({ author: await callerOf(token) }))
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId]/affected-runs GET",
+    permission: "hr_payroll.rules.publish",
+    success: 200,
+    run: async (token) => affectedRuns(token, await seedRule())
+  },
+  {
+    route: "pay-rule-sets/[id]/versions/[versionId]/publish POST",
+    permission: "hr_payroll.rules.publish",
+    success: 200,
+    run: async (token) => publishRule(token, await seedRule())
   }
 ];
 
@@ -651,7 +854,15 @@ async function rowCounts(): Promise<unknown> {
               WHERE period_key < '2200' OR status <> 'open') AS periods,
              (SELECT count(*)::int FROM awcms_hr_payroll_settings) AS settings,
              (SELECT count(*)::int FROM awcms_hr_payroll_deduction_types
-              WHERE code NOT LIKE 'seeded%' OR status <> 'draft') AS types
+              WHERE code NOT LIKE 'seeded%' OR status <> 'draft') AS types,
+             (SELECT count(*)::int FROM awcms_hr_pay_rule_sets
+              WHERE code NOT LIKE 'seeded%') AS rule_sets,
+             (SELECT count(*)::int FROM awcms_hr_pay_rule_versions
+              WHERE version > 1 OR revision > 1 OR status <> 'draft') AS rules,
+             (SELECT count(*)::int FROM awcms_hr_payroll_rule_publications)
+               AS publications,
+             (SELECT count(*)::int FROM awcms_hr_payroll_rule_run_decisions)
+               AS decisions
     `) as unknown[]
   )[0];
 }
@@ -1526,8 +1737,15 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       const typeId = (await draftType(hr.token)).body.data!.id as string;
       const periodId = (await addPeriod(hr.token, "2098-02")).body.data!
         .id as string;
+      const setId = (await createRuleSet(hr.token)).body.data!.id as string;
+      const rule = {
+        setId,
+        versionId: (await draftRule(hr.token, setId)).body.data!.id as string
+      };
 
       for (const answer of [
+        await editRule(hr.token, rule),
+        await publishRule(boss.token, rule, { revision: 2 }),
         await approve(boss.token, id),
         await reject(boss.token, otherId),
         await publishType(boss.token, typeId),
@@ -2252,6 +2470,400 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           "MFA_ENROLMENT_REQUIRED"
         ]);
       }
+    });
+  });
+
+  describe("pay rules", () => {
+    const code = (answer: Answer) => [answer.status, answer.body.error?.code];
+
+    test("one person drafts and edits, another publishes; no audit row holds a term", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const key = nextKey();
+      const set = await createRuleSet(hr.token, {}, key);
+
+      expect(set.status).toBe(201);
+      expect(set.body.data).toMatchObject({
+        code: "sample-levy",
+        selectionBasis: "work_period",
+        createdBy: hr.userId
+      });
+      expect((await createRuleSet(hr.token, {}, key)).body).toEqual(set.body);
+      const setId = set.body.data!.id as string;
+      const drafted = await draftRule(hr.token, setId);
+
+      expect(drafted.status).toBe(201);
+      expect(drafted.body.data).toMatchObject({
+        ruleSetId: setId,
+        version: 1,
+        revision: 1,
+        calculationKind: "percent",
+        parameters: {
+          rate: "0.5",
+          baseFloor: null,
+          baseCap: null,
+          resultFloor: null,
+          resultCap: null
+        },
+        baseRounding: null,
+        resultRounding: { mode: "down", unit: "0.01" },
+        effectiveFrom: FUTURE,
+        effectiveTo: null,
+        transitionNote: null,
+        citation: "Invented clause 1",
+        status: "draft",
+        contentDigest: null,
+        createdBy: hr.userId,
+        publishedBy: null
+      });
+      const rule = { setId, versionId: drafted.body.data!.id as string };
+      const edited = await editRule(hr.token, rule, {
+        parameters: { rate: "0.123457", baseCap: "87654.5" },
+        citation: "Invented clause CANARYCITE",
+        transitionNote: "Invented note CANARYNOTE"
+      });
+
+      expect(edited.status).toBe(200);
+      expect(edited.body.data).toMatchObject({
+        revision: 2,
+        parameters: { rate: "0.123457", baseCap: "87654.5" }
+      });
+      expect((await readRule(boss.token, rule)).body.data).toEqual(
+        edited.body.data!
+      );
+
+      const publishKey = nextKey();
+      const published = await publishRule(
+        boss.token,
+        rule,
+        { revision: 2 },
+        publishKey
+      );
+
+      expect(published.status).toBe(200);
+      expect(published.body.data).toMatchObject({
+        status: "published",
+        revision: 2,
+        publishedBy: boss.userId
+      });
+      expect(published.body.data!.contentDigest).toMatch(/^[0-9a-f]{64}$/);
+      expect(
+        (await publishRule(boss.token, rule, { revision: 2 }, publishKey)).body
+      ).toEqual(published.body);
+      expect(
+        code(await publishRule(boss.token, rule, { revision: 1 }, publishKey))
+      ).toEqual([409, "IDEMPOTENCY_CONFLICT"]);
+
+      const listed = (await ruleVersions(hr.token, setId)).body.data!
+        .versions as Record<string, unknown>[];
+
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({ version: 1, status: "published" });
+      expect(Object.keys(listed[0]!)).not.toContain("parameters");
+      expect((await ruleSets(hr.token)).body.data!.ruleSets).toEqual([
+        set.body.data!
+      ]);
+
+      const events = [
+        ...(await audits("hr_payroll.pay_rule_set.created")),
+        ...(await audits("hr_payroll.pay_rule_version.drafted")),
+        ...(await audits("hr_payroll.pay_rule_version.edited")),
+        ...(await audits("hr_payroll.pay_rule_version.published"))
+      ];
+
+      // One per act: a replay writes none.
+      expect(events.map((event) => [event.severity, event.attributes])).toEqual(
+        [
+          ["info", { code: "sample-levy" }],
+          ["info", { code: "sample-levy", version: 1, revision: 1 }],
+          ["info", { code: "sample-levy", version: 1, revision: 2 }],
+          [
+            "warning",
+            {
+              code: "sample-levy",
+              version: 1,
+              revision: 2,
+              affectedRuns: 0,
+              correctByReversal: 0
+            }
+          ]
+        ]
+      );
+      expect(events.map((event) => event.text).join("\n")).not.toMatch(
+        /CANARY|0\.123457/
+      );
+    });
+
+    test("a back-dated version is published with one decision per finalized run it affects", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const before = await seedFinalizedRun("2098-12");
+      const first = await seedFinalizedRun("2099-01");
+      const second = await seedFinalizedRun("2099-02");
+      const rule = await seedRule();
+      const entry = (
+        run: { runId: string; periodId: string },
+        key: string
+      ) => ({
+        runId: run.runId,
+        periodId: run.periodId,
+        periodKey: key,
+        status: "finalized"
+      });
+      const expected = [entry(first, "2099-01"), entry(second, "2099-02")];
+      const decide = (runId: string, decision = "no_correction") => ({
+        runId,
+        decision,
+        reason: "Invented reason CANARYREASON"
+      });
+
+      expect((await affectedRuns(boss.token, rule)).body.data).toEqual({
+        versionId: rule.versionId,
+        status: "draft",
+        revision: 1,
+        affectedRuns: expected,
+        affectedRunCount: 2,
+        decisions: []
+      });
+
+      for (const decisions of [
+        [],
+        [decide(first.runId)],
+        [decide(first.runId), decide(second.runId), decide(before.runId)],
+        [decide(first.runId), decide(crypto.randomUUID())]
+      ]) {
+        const refused = await publishRule(boss.token, rule, { decisions });
+
+        expect(code(refused)).toEqual([409, "PAY_RULE_RUN_DECISIONS_MISMATCH"]);
+        expect(refused.body.error!.details).toEqual({
+          affectedRuns: expected,
+          affectedRunCount: 2
+        });
+        expect(JSON.stringify(refused.body)).not.toMatch(
+          /98765\.4321|Quillfeather/
+        );
+      }
+      expect(await rowCounts()).toMatchObject({
+        rules: 0,
+        publications: 0,
+        decisions: 0
+      });
+
+      const decisions = [
+        decide(second.runId, "correct_by_reversal"),
+        decide(first.runId)
+      ];
+
+      expect((await publishRule(boss.token, rule, { decisions })).status).toBe(
+        200
+      );
+      const after = (await affectedRuns(boss.token, rule)).body.data!;
+
+      expect(after).toMatchObject({
+        status: "published",
+        affectedRuns: [],
+        affectedRunCount: 2,
+        decisions: [
+          {
+            ...expected[0]!,
+            decision: "no_correction",
+            reason: "Invented reason CANARYREASON",
+            decidedBy: boss.userId
+          },
+          { ...expected[1]!, decision: "correct_by_reversal" }
+        ]
+      });
+
+      const [event] = await audits("hr_payroll.pay_rule_version.published");
+
+      expect(event!.attributes).toMatchObject({
+        affectedRuns: 2,
+        correctByReversal: 1
+      });
+      expect(event!.text).not.toContain("CANARYREASON");
+    });
+
+    test("two people publish at the same time: one does, the other is told", async () => {
+      if (!handlerReady) return;
+      const one = await seedPerson(ALL);
+      const two = await seedPerson(ALL);
+      const rule = await seedRule();
+      const answers = await Promise.all([
+        publishRule(one.token, rule),
+        publishRule(two.token, rule)
+      ]);
+
+      expect(
+        answers.map(code).sort((a, b) => Number(a[0]) - Number(b[0]))
+      ).toEqual([
+        [200, undefined],
+        [409, "PAY_RULE_VERSION_PUBLISHED"]
+      ]);
+      expect(await rowCounts()).toMatchObject({ publications: 1 });
+    });
+
+    test("each refusal has its own answer", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const again = await seedPerson(ALL, { profileId: hr.profileId });
+      const boss = await seedPerson(ALL);
+      const rule = await seedRule({ author: hr.userId });
+      const other = await seedRule();
+
+      expect((await createRuleSet(hr.token)).status).toBe(201);
+      expect(code(await createRuleSet(boss.token))).toEqual([
+        409,
+        "PAY_RULE_SET_CODE_TAKEN"
+      ]);
+      expect(code(await editRule(boss.token, rule))).toEqual([
+        403,
+        "EDIT_FOREIGN_DRAFT_FORBIDDEN"
+      ]);
+      for (const token of [hr.token, again.token]) {
+        expect(code(await publishRule(token, rule))).toEqual([
+          403,
+          "PUBLISH_OWN_DRAFT_FORBIDDEN"
+        ]);
+      }
+
+      expect((await editRule(hr.token, rule)).status).toBe(200);
+      for (const stale of [
+        await editRule(hr.token, rule),
+        await publishRule(boss.token, rule)
+      ]) {
+        expect(code(stale)).toEqual([409, "PAY_RULE_REVISION_STALE"]);
+        expect(stale.body.error!.details).toEqual({ revision: 2 });
+      }
+
+      expect(
+        (await publishRule(boss.token, rule, { revision: 2 })).status
+      ).toBe(200);
+      for (const closed of [
+        await editRule(hr.token, rule, { revision: 2 }),
+        await publishRule(boss.token, rule, { revision: 2 })
+      ]) {
+        expect(code(closed)).toEqual([409, "PAY_RULE_VERSION_PUBLISHED"]);
+      }
+
+      // A version is found under its own set only.
+      const crossed = { setId: rule.setId, versionId: other.versionId };
+      const unknown = { ...rule, setId: crypto.randomUUID() };
+
+      for (const wrong of [crossed, unknown]) {
+        for (const answer of [
+          await readRule(boss.token, wrong),
+          await editRule(boss.token, wrong),
+          await affectedRuns(boss.token, wrong),
+          await publishRule(boss.token, wrong)
+        ]) {
+          expect(code(answer)).toEqual([404, "RESOURCE_NOT_FOUND"]);
+        }
+      }
+      for (const answer of [
+        await ruleVersions(boss.token, unknown.setId),
+        await draftRule(boss.token, unknown.setId)
+      ]) {
+        expect(code(answer)).toEqual([404, "RESOURCE_NOT_FOUND"]);
+      }
+
+      for (const answer of [
+        await createRuleSet(hr.token, { selectionBasis: "pay_date" }),
+        await createRuleSet(hr.token, { createdBy: hr.userId }),
+        await draftRule(hr.token, rule.setId, { parameters: { rate: 0.5 } }),
+        await draftRule(hr.token, rule.setId, { parameters: {} }),
+        await draftRule(hr.token, rule.setId, { status: "published" }),
+        await publishRule(boss.token, other, { decisions: null }),
+        await publishRule(boss.token, other, { publishedBy: boss.userId }),
+        await readRule(boss.token, { ...other, versionId: "nope" }),
+        await readRule(boss.token, { ...other, setId: "nope" }),
+        await ruleSets(boss.token, "cursor=nope"),
+        await ruleVersions(boss.token, rule.setId, "cursor=nope")
+      ]) {
+        expect(code(answer)).toEqual([400, "VALIDATION_ERROR"]);
+      }
+      for (const answer of [
+        await createRuleSet(hr.token, {}, null),
+        await draftRule(hr.token, rule.setId, {}, null),
+        await editRule(hr.token, rule, {}, null),
+        await publishRule(boss.token, other, {}, null)
+      ]) {
+        expect(code(answer)).toEqual([400, "IDEMPOTENCY_REQUIRED"]);
+      }
+
+      // Terms the engine cannot read were not written by this API.
+      expect(
+        code(await publishRule(boss.token, await seedRule({ parameters: {} })))
+      ).toEqual([409, "PAY_RULE_TERMS_INVALID"]);
+    });
+
+    test("the limits of sets and versions have an answer", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { setId } = await seedRule();
+
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${hr.userId}, true)`;
+        await tx`
+          INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
+          SELECT ${tenantId}::uuid, 'filler-' || n, 'due_date'
+          FROM generate_series(1, 199) AS n`;
+        await tx`
+          INSERT INTO awcms_hr_pay_rule_versions
+            (tenant_id, rule_set_id, calculation_kind, parameters,
+             result_rounding_mode, result_rounding_unit, effective_from, citation)
+          SELECT ${tenantId}::uuid, ${setId}::uuid, 'percent',
+                 ${{ rate: "0.5" }}::jsonb, 'down', 1, ${FUTURE}::date,
+                 'Invented clause 1'
+          FROM generate_series(1, 499)`;
+      });
+
+      for (const answer of [
+        await createRuleSet(hr.token),
+        await draftRule(hr.token, setId)
+      ]) {
+        expect(code(answer)).toEqual([409, "PAY_RULE_LIMIT_REACHED"]);
+      }
+
+      // The pages leave no set out and repeat none.
+      const seen: string[] = [];
+      let cursor: string | null = null;
+
+      do {
+        const page: Record<string, unknown> = (
+          await ruleSets(
+            hr.token,
+            cursor ? `cursor=${encodeURIComponent(cursor)}` : undefined
+          )
+        ).body.data!;
+
+        seen.push(...(page.ruleSets as { id: string }[]).map((row) => row.id));
+        cursor = page.nextCursor as string | null;
+      } while (cursor && seen.length <= 200);
+
+      expect([seen.length, new Set(seen).size]).toEqual([200, 200]);
+    });
+
+    test("publishing needs an enrolled factor and a fresh step-up", async () => {
+      if (!handlerReady) return;
+      const plain = await seedPerson(ALL, {
+        enrolled: false,
+        steppedUp: false
+      });
+      const stale = await seedPerson(ALL, { steppedUp: false });
+      const fresh = await seedPerson(ALL);
+      const rule = await seedRule();
+
+      expect(code(await publishRule(plain.token, rule))).toEqual([
+        403,
+        "MFA_ENROLMENT_REQUIRED"
+      ]);
+      expect(code(await publishRule(stale.token, rule))).toEqual([
+        403,
+        "STEP_UP_REQUIRED"
+      ]);
+      // The refusals published nothing: a draft is what the next one finds.
+      expect((await publishRule(fresh.token, rule)).status).toBe(200);
     });
   });
 

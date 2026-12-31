@@ -74,8 +74,7 @@ describe("PENDING_PAYROLL_READS", () => {
     expect(Object.keys(PENDING_PAYROLL_READS).sort()).toEqual([
       "hr_payroll.payout_accounts.read",
       "hr_payroll.payout_accounts.reveal",
-      "hr_payroll.payslips.read",
-      "hr_payroll.rules.read"
+      "hr_payroll.payslips.read"
     ]);
 
     for (const [key, entry] of Object.entries(PENDING_PAYROLL_READS)) {

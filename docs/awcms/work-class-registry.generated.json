@@ -1317,6 +1317,31 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/affected-runs.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/publish.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-payroll/periods.ts",
       "workClass": "interactive",
       "source": "factory"
