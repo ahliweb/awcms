@@ -134,6 +134,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/{id}:
     get:
       operationId: getProfile
@@ -244,6 +246,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteProfile
       tags:
@@ -295,6 +299,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/{id}/restore:
     post:
       operationId: restoreProfile
@@ -431,6 +437,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose

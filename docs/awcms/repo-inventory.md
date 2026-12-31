@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 503   |
+| Migrations                          | 506   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1546  |
+| Test files                          | 1549  |
 | Route files                         | 779   |
-| ADR                                 | 418   |
+| ADR                                 | 420   |
 
 ### Modules
 
@@ -569,6 +569,9 @@
 | 501 | `sql/1350_awcms_hr_payroll_line_rule_version.sql`                         |
 | 502 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
 | 503 | `sql/1360_awcms_inbox_source_projection_grants.sql`                       |
+| 504 | `sql/1370_awcms_executed_erasures_credential_changes.sql`                 |
+| 505 | `sql/1371_awcms_inbox_source_module.sql`                                  |
+| 506 | `sql/1372_awcms_identities_link_remaining_principals.sql`                 |
 
 ### Tables & Row-Level Security
 
@@ -897,9 +900,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1017       |
+| `(root)`      | 1019       |
 | `e2e`         | 65         |
-| `integration` | 462        |
+| `integration` | 463        |
 | `unit`        | 2          |
 
 ### Routes

@@ -44,6 +44,7 @@ flowchart LR
 
 ## Rules
 
+- **An agent pushes a release tag only after the owner's direct approval in that session** (`AGENTS.md`, EKS-11): the tag starts `release.yml`. A relayed approval is not enough.
 - Do not release from a branch other than `main` (or `release/vX.Y.Z` per doc 09) — `release.yml` rejects a tag that is not an ancestor of `origin/main`.
 - Do not edit old CHANGELOG entries; correct them through a new entry.
 - Pre-1.0.0: a minor may carry not-yet-stable adjustments; still record breaking changes in the changeset summary.

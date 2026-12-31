@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import {
   DuplicateOfficeCodeError,
   restoreOffice
@@ -33,29 +25,20 @@ const RESTORE_GUARD = {
  * never a duplicate). 409 when a live office has since taken the same code — the
  * partial unique index blocks the restore and the caller must resolve the clash.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const officeId = params.id;
+export const POST = defineTenantRoute<{ officeId: string }>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: RESTORE_GUARD,
+  prepare: ({ params }) => {
+    const officeId = params.id;
+    if (!officeId)
+      return fail(400, "VALIDATION_ERROR", "Office id is required.");
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!officeId) return fail(400, "VALIDATION_ERROR", "Office id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      RESTORE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { officeId };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { officeId } = prepared;
+    const correlationId = locals.correlationId;
 
     try {
       const office = await restoreOffice(
@@ -81,14 +64,14 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       // and the commit succeeds.
       // A `DuplicateOfficeCodeError` follows a unique violation that
       // `restoreOffice` ran in a savepoint, so the transaction is still valid
-      // and the commit succeeds. Caught inside `withTenant` so the burst does
-      // not count toward the shared circuit breaker (same reasoning as the
-      // create route).
+      // and the commit succeeds. Caught inside the tenant transaction so the
+      // burst does not count toward the shared circuit breaker (same reasoning
+      // as the create route).
       if (error instanceof DuplicateOfficeCodeError) {
         return fail(409, "OFFICE_CODE_ALREADY_EXISTS", error.message);
       }
 
       throw error;
     }
-  });
-};
+  }
+});

@@ -55,10 +55,13 @@ import { isPasswordLoginDisabledForIdentity } from "./tenant-auth-policy";
 /** The `email` template + category the reset link is delivered through (seeded by `email:templates:seed-defaults`). */
 export const PASSWORD_RESET_TEMPLATE_KEY = "auth.password_reset";
 
-export type RequestPasswordResetOptions = {
+export type ResetLinkOptions = {
   tokenTtlMinutes: number;
   /** Base URL the link is built from, e.g. `${APP_URL}/reset-password`. */
   resetUrlBase: string;
+};
+
+export type RequestPasswordResetOptions = ResetLinkOptions & {
   notifications: AuthNotificationPort;
   correlationId?: string;
 };
@@ -128,37 +131,13 @@ export async function requestPasswordReset(
     return INELIGIBLE;
   }
 
-  // Supersede any still-outstanding token BEFORE issuing the new one, so a user
-  // who clicks "forgot password" twice never has two simultaneously-live links.
-  await tx`
-    UPDATE awcms_password_reset_tokens
-    SET used_at = ${now}
-    WHERE tenant_id = ${tenantId} AND identity_id = ${identity.id}
-      AND used_at IS NULL
-  `;
-
-  const rawToken = generateResetToken();
-  const expiresAt = new Date(now.getTime() + options.tokenTtlMinutes * 60_000);
-
-  await tx`
-    INSERT INTO awcms_password_reset_tokens
-      (tenant_id, identity_id, token_hash, issued_at, expires_at)
-    VALUES (${tenantId}, ${identity.id}, ${hashResetToken(rawToken)}, ${now}, ${expiresAt})
-  `;
-
-  // The completion endpoint is tenant-scoped (RLS) and requires the tenant
-  // header, so the link has to carry the tenant as well as the token — the
-  // `/reset-password` page reads both and sends them back. When
-  // `AUTH_URL_PARAM_ENCRYPTION_KEY` is set, the pair is sealed into one opaque
-  // `?p=` value (AES-256-GCM, tamper-evident) so the link exposes no guessable
-  // parameter structure; otherwise it falls back to plain params. That fallback
-  // is not a weakness: the token is already a 256-bit CSPRNG value and the
-  // tenant id is not a secret. This link only ever reaches the account owner's
-  // mailbox.
-  const sealed = sealUrlParams({ token: rawToken, tenantId });
-  const resetUrl = sealed
-    ? `${options.resetUrlBase}?p=${sealed}`
-    : `${options.resetUrlBase}?token=${encodeURIComponent(rawToken)}&tenantId=${tenantId}`;
+  const resetUrl = await issueResetLink(
+    tx,
+    tenantId,
+    identity.id,
+    now,
+    options
+  );
 
   const delivery = await options.notifications.enqueueAuthNotification(tx, {
     tenantId,
@@ -175,6 +154,82 @@ export async function requestPasswordReset(
     outcome: delivery.enqueued ? "enqueued" : "delivery_unavailable",
     identityId: identity.id
   };
+}
+
+/**
+ * A reset link for an account that cannot receive mail, for the operator to hand
+ * over (ADR-0209, `bun run identity:reset-link`). The same refusals as
+ * `requestPasswordReset`, except that the login needs no mailbox. `null` when the
+ * account may not reset a password. The caller audits it and never logs the link.
+ */
+export async function issueOperatorResetLink(
+  tx: Bun.SQL,
+  tenantId: string,
+  tenantUserId: string,
+  now: Date,
+  options: ResetLinkOptions
+): Promise<{ identityId: string; resetUrl: string } | null> {
+  const [account] = (await tx`
+    SELECT i.id
+    FROM awcms_tenant_users tu
+    JOIN awcms_identities i
+      ON i.tenant_id = tu.tenant_id AND i.id = tu.identity_id
+    JOIN awcms_tenants t ON t.id = tu.tenant_id
+    WHERE tu.tenant_id = ${tenantId} AND tu.id = ${tenantUserId}
+      AND tu.status = 'active' AND i.status = 'active' AND t.status = 'active'
+  `) as { id: string }[];
+
+  if (
+    !account ||
+    (await isPasswordLoginDisabledForIdentity(tx, tenantId, account.id))
+  ) {
+    return null;
+  }
+
+  return {
+    identityId: account.id,
+    resetUrl: await issueResetLink(tx, tenantId, account.id, now, options)
+  };
+}
+
+async function issueResetLink(
+  tx: Bun.SQL,
+  tenantId: string,
+  identityId: string,
+  now: Date,
+  options: ResetLinkOptions
+): Promise<string> {
+  // Supersede any still-outstanding token BEFORE issuing the new one, so a user
+  // who clicks "forgot password" twice never has two simultaneously-live links.
+  await tx`
+    UPDATE awcms_password_reset_tokens
+    SET used_at = ${now}
+    WHERE tenant_id = ${tenantId} AND identity_id = ${identityId}
+      AND used_at IS NULL
+  `;
+
+  const rawToken = generateResetToken();
+  const expiresAt = new Date(now.getTime() + options.tokenTtlMinutes * 60_000);
+
+  await tx`
+    INSERT INTO awcms_password_reset_tokens
+      (tenant_id, identity_id, token_hash, issued_at, expires_at)
+    VALUES (${tenantId}, ${identityId}, ${hashResetToken(rawToken)}, ${now}, ${expiresAt})
+  `;
+
+  // The completion endpoint is tenant-scoped (RLS) and requires the tenant
+  // header, so the link has to carry the tenant as well as the token — the
+  // `/reset-password` page reads both and sends them back. When
+  // `AUTH_URL_PARAM_ENCRYPTION_KEY` is set, the pair is sealed into one opaque
+  // `?p=` value (AES-256-GCM, tamper-evident) so the link exposes no guessable
+  // parameter structure; otherwise it falls back to plain params. That fallback
+  // is not a weakness: the token is already a 256-bit CSPRNG value and the
+  // tenant id is not a secret.
+  const sealed = sealUrlParams({ token: rawToken, tenantId });
+
+  return sealed
+    ? `${options.resetUrlBase}?p=${sealed}`
+    : `${options.resetUrlBase}?token=${encodeURIComponent(rawToken)}&tenantId=${tenantId}`;
 }
 
 export type CompletePasswordResetResult =

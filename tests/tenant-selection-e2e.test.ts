@@ -113,6 +113,8 @@ describeOrSkip("tenant selection and switching (real PostgreSQL)", () => {
       await sql`DELETE FROM awcms_tenant_users WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_identities WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_profiles WHERE tenant_id = ${tenantId}`;
+      // A changed password or factor is in the ledger (ADR-0209).
+      await sql`DELETE FROM awcms_executed_erasures WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenants WHERE id = ${tenantId}`;
     }
 
@@ -176,11 +178,15 @@ describeOrSkip("tenant selection and switching (real PostgreSQL)", () => {
 
     // The credential is promoted on first successful login; these tests start
     // from the state a returning user is in, so promote it directly.
-    await sql`
-      UPDATE awcms_principals
-      SET password_hash = ${await hashPassword(PASSWORD)}
-      WHERE id = ${principalId}
-    `;
+    const promoted = await hashPassword(PASSWORD);
+
+    await sql.begin(async (t) => {
+      await t`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+      await t`
+        UPDATE awcms_principals SET password_hash = ${promoted}
+        WHERE id = ${principalId}
+      `;
+    });
 
     return { identityId: identity[0]!.id, tenantUserId: tenantUser[0]!.id };
   }
