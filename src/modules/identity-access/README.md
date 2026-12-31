@@ -394,6 +394,10 @@ Adapted from awcms-micro Issue #496. Two public endpoints + two pages:
   on `identity_access`, so the reverse direction would close a cycle.
   A tenant without an active `auth.password_reset` template → `delivery_unavailable`
   (a warning in the log + audit), the response stays generic.
+- **An account without a mailbox** — an operator prints the same one-time link on
+  the server with `bun run identity:reset-link --tenant=<code> --user=<tenant user id>`
+  (`issueOperatorResetLink`, ADR-0209). Same refusals as the public route, and a
+  `critical` audit event `password_reset_link_issued` without the link.
 - **The link** — `${APP_URL}/reset-password?token=…&tenantId=…`, or a single opaque
   AES-256-GCM `?p=` when `AUTH_URL_PARAM_ENCRYPTION_KEY` is set
   (`lib/security/secure-url-params.ts`). The plain fallback is not a weakness: the token

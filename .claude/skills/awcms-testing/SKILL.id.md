@@ -5,7 +5,7 @@ description: Tulis test AWCMS sesuai strategi berlapis (unit, integration, API c
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:f35deba69ba25c6a41637994ed88fa8a50c4cd73d7fd09385d24d0fafb2341ba -->
+<!-- i18n-source-hash: sha256:ad8f1ec7d6ffb8bb9d516f80ebbdd3f19d7a2304bc4e6fde82d6045b97f1c2f9 -->
 
 > **TITIK BUTA YANG WAJIB DIKETAHUI — `.astro` tidak diperiksa tipe sama
 > sekali.** `bun run typecheck` adalah `tsc --noEmit`, dan `tsc` **tidak bisa
@@ -129,7 +129,8 @@ Rujukan: [`docs/awcms/ci-local.md`](../../../docs/awcms/ci-local.md).
 
 ## Aturan
 
-- Sebelum PR: `bun run check` penuh, lalu `bun run ci:local` untuk job CI yang tidak dicakup `check` (hygiene, kebijakan changeset, integrasi DB-gated, lantai Bun 1.4.0, E2E). Job `SKIPPED` belum terverifikasi, bukan hijau. Required checks GitHub (ruleset `11653326`) tetap yang menentukan merge.
+- Agent di server tempat ia bekerja hanya menjalankan pemeriksaan ringan dan menyerahkan suite penuh, build, basis data uji, dan E2E ke CI (`AGENTS.md` langkah 7 dan EKS-22); PR menyebut apa yang tidak dijalankan.
+- Sebelum PR, di tempat lain: `bun run check` penuh, lalu `bun run ci:local` untuk job CI yang tidak dicakup `check` (hygiene, kebijakan changeset, integrasi DB-gated, lantai Bun 1.4.0, E2E). Job `SKIPPED` belum terverifikasi, bukan hijau. Required checks GitHub (ruleset `11653326`) tetap yang menentukan merge.
 - Setiap fitur baru minimal punya unit test logic + satu integration/contract test.
 - Test tenant-scoped memakai tenant context; jangan bergantung data global.
 - **Jalur duplicate-key / FK diuji lewat commit yang ASLI** (Issue #1099). Jalankan lewat `withTenantOrThrow(getRuntimeSql(), …)` (atau `sql.begin`) lalu baca ulang databasenya: menegaskan hanya "dapat `DuplicateXError`" lulus di Bun 1.4.2 maupun 1.4.3 dan tidak membuktikan apa-apa, karena bedanya adalah apakah `COMMIT` di sekitarnya melempar `ERR_POSTGRES_COMMIT_ROLLED_BACK`. Tegaskan juga kontrak savepoint-nya: penulisan saudara dalam transaction yang sama sebelum statement gagal ter-commit, dan transaction masih bisa dipakai sesudahnya. Pola: `tests/integration/transaction-savepoints.integration.test.ts`. `tx` palsu untuk unit test butuh `savepoint(fn)` yang memanggil `fn(tx)`. Sisi statisnya `tests/transaction-swallow-check.test.ts` (`bun run db:transaction-swallow:check`); pengecualian baru yang sudah ditinjau berupa komentar `// tx-swallow-ok: <alasan>`, bukan perubahan test.

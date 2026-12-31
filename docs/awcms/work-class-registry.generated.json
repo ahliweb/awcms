@@ -684,7 +684,7 @@
     {
       "path": "src/pages/api/v1/comments/admin/[id]/archive.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/comments/admin/[id]/delete.ts",
@@ -694,27 +694,27 @@
     {
       "path": "src/pages/api/v1/comments/admin/[id]/moderate.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/comments/admin/[id]/restore.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/comments/admin/bulk-moderate.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/comments/admin/queue.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/comments/admin/settings.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/crm-follow-up/leads/[leadId]/stop-signals.ts",
@@ -1779,17 +1779,17 @@
     {
       "path": "src/pages/api/v1/offices/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/offices/[id]/restore.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/offices/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/omes/ai-privacy/egress-approvals.ts",
@@ -2094,17 +2094,17 @@
     {
       "path": "src/pages/api/v1/profiles/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/profiles/[id]/identifiers.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/profiles/[id]/links.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/profiles/[id]/restore.ts",
@@ -2114,12 +2114,12 @@
     {
       "path": "src/pages/api/v1/profiles/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/profiles/resolve.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/push/diagnostics.ts",

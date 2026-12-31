@@ -65,7 +65,7 @@ const GRANT_STATE_TONE: Record<string, StatusTone> = {
 export function channelGrantStateLabel(t: T, state: string): string {
   switch (state) {
     case "pending":
-      return t("Awaiting authorisation");
+      return t("Not ready yet");
     case "active":
       return t("Active");
     case "expired":
@@ -365,7 +365,9 @@ export function providerAvailabilityLabel(
 export function channelTokenStatusLabel(
   t: T,
   tn: TN,
-  status: TokenExpiryStatus
+  status: TokenExpiryStatus,
+  /** `false`: this person has no way to authorize the provider on this screen. */
+  authorizable = true
 ): { text: string; tone: StatusTone | null; hint: string | null } | null {
   switch (status.kind) {
     case "none":
@@ -391,17 +393,25 @@ export function channelTokenStatusLabel(
           }
         ),
         tone: "warning",
-        hint: t(
-          "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
-        )
+        hint: authorizable
+          ? t(
+              "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
+            )
+          : t(
+              "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+            )
       };
     case "expired":
       return {
         text: t("Expired"),
         tone: "danger",
-        hint: t(
-          "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
-        )
+        hint: authorizable
+          ? t(
+              "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
+            )
+          : t(
+              "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+            )
       };
   }
 }
@@ -419,4 +429,46 @@ export function channelRefreshFailuresLabel(
         { count: failures }
       )
     : null;
+}
+
+/**
+ * What the screen says after the provider sent the browser back (`?connect=`).
+ * A value outside the closed set says nothing.
+ */
+export function channelConnectResultNotice(
+  t: T,
+  value: string | null
+): { text: string; failed: boolean } | null {
+  switch (value) {
+    case "pending":
+      return {
+        failed: false,
+        text: t(
+          'The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays "Not ready yet", ask an administrator.'
+        )
+      };
+    case "denied":
+      return {
+        failed: true,
+        text: t(
+          "The authorisation was cancelled or refused at the provider. Nothing was connected."
+        )
+      };
+    case "invalid":
+      return {
+        failed: true,
+        text: t(
+          "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
+        )
+      };
+    case "unavailable":
+      return {
+        failed: true,
+        text: t(
+          "The connection could not be completed. Nothing was connected. Try again, or ask an administrator."
+        )
+      };
+    default:
+      return null;
+  }
 }

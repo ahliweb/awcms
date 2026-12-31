@@ -11654,6 +11654,8 @@ paths:
         A top-level browser navigation that carries the signed-in session; it is authorised like any call (`channel_accounts.accounts.create`) and is NOT a public endpoint. The `state` must exist, be unexpired and unconsumed, belong to THIS tenant, to THIS signed-in person and to the session that started it, and have been issued against this deployment's own redirect URI. Every failure, replay and cross-tenant or cross-person attempt answers the same `400 STATE_INVALID`. The state is consumed by a compare-and-swap, so two racing callbacks have one winner.
 
         It does NOT exchange the code: that is provider I/O and must not run inside this transaction. It leaves a durable hand-off (a `pending` connection holding the authorisation code as ciphertext) for the connector's job. Neither the code nor the state is echoed in the response, the audit row or any log. A provider-side denial answers `403 AUTHORIZATION_DENIED`.
+
+        A browser page load (`Sec-Fetch-Mode: navigate` with `Sec-Fetch-Dest: document`) gets `303` to `/admin/channel-accounts?connect=` with `pending`, `denied`, `invalid` or `unavailable` instead of any of the JSON answers. Nothing else is in the address. Every other caller gets JSON.
       parameters:
         - name: state
           in: query
@@ -11696,6 +11698,17 @@ paths:
                         type: boolean
                   meta:
                     type: object
+        "303":
+          description: "A browser page load: redirect to the channel accounts screen with one result code. Sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`."
+          headers:
+            Location:
+              schema:
+                type: string
+                enum:
+                  - /admin/channel-accounts?connect=pending
+                  - /admin/channel-accounts?connect=denied
+                  - /admin/channel-accounts?connect=invalid
+                  - /admin/channel-accounts?connect=unavailable
         "400":
           description: "`STATE_INVALID`."
           content:
@@ -12378,6 +12391,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/{id}/delete:
     post:
       operationId: deleteCommentAsModerator
@@ -12503,6 +12518,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/{id}/restore:
     post:
       operationId: restoreComment
@@ -12557,6 +12574,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/bulk-moderate:
     post:
       operationId: bulkModerateComments
@@ -12619,6 +12638,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/queue:
     get:
       operationId: listCommentModerationQueue
@@ -12742,6 +12763,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/crm-follow-up/leads/{leadId}/stop-signals:
     get:
       operationId: listCrmFollowUpStopSignals
@@ -30100,6 +30123,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/offices/{id}:
     get:
       operationId: getOffice
@@ -30191,6 +30216,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteOffice
       tags:
@@ -30245,6 +30272,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/offices/{id}/restore:
     post:
       operationId: restoreOffice
@@ -30286,6 +30315,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/ai-privacy/egress-approvals:
     post:
       tags:
@@ -34557,6 +34588,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/{id}:
     get:
       operationId: getProfile
@@ -34657,6 +34690,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteProfile
       tags:
@@ -34708,6 +34743,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/{id}/identifiers:
     post:
       operationId: addProfileIdentifier
@@ -34776,6 +34813,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose profile identifier key rings are missing, malformed or overlapping. Nothing is stored."
           content:
@@ -49915,7 +49954,6 @@ components:
         - provider
         - accountKind
         - authMode
-        - externalId
         - displayName
       additionalProperties: false
       properties:
@@ -49926,6 +49964,7 @@ components:
         authMode:
           $ref: "#/components/schemas/ChannelAuthMode"
         externalId:
+          description: "Required, except for an `oauth2` registration whose `connectionId` holds a grant that names a subject: left out, the subject is used. Sent, it must match. Leave it out entirely; `null` is refused. Left out on a connection without a subject: `400 VALIDATION_ERROR`."
           type: string
           minLength: 1
           maxLength: 256
