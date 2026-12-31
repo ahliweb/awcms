@@ -18400,12 +18400,29 @@ Creates a single-use `state` (256 random bits, stored only as a SHA-256, bound t
 | 429    | `TOO_MANY_PENDING`.                                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/channel-accounts/provider-apps` — The tenant's stored provider apps (metadata only).
+
+- **operationId**: `listChannelProviderApps`
+- **Security**: bearerAuth + tenantHeader
+
+Which providers have a stored app of this tenant, its public app id, and when and by whom it was stored and last changed (Issue #2358, ADR-0205). At most one item per provider. The app secret is never selected and no API returns it.
+
+Guarded like the write: `channel_accounts.provider_apps.configure` with MFA enrolment (`403 MFA_ENROLMENT_REQUIRED`), from a tenant-wide grant by a caller not confined to business scopes (`403 ACCESS_DENIED`); a support session (`403 SUPPORT_SESSION_FORBIDDEN`) and a machine credential are refused. No step-up: nothing changes. It also answers while channel accounts are switched off for the deployment.
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The stored apps.            | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
 ### `PUT /api/v1/channel-accounts/provider-apps/{provider}` — Store or replace the tenant's own provider app (WRITE-ONLY).
 
 - **operationId**: `writeChannelProviderApp`
 - **Security**: bearerAuth + tenantHeader
 
-Stores the public app id and, as envelope-encrypted ciphertext in the channel secret vault (purpose `provider_app_secret`), the app secret of the tenant's own app for Instagram, Facebook or TikTok (Issue #2358, ADR-0205). YouTube uses the app of the deployment and has no entry here. There is no GET: the secret is read by the token jobs only, and neither the response, the audit row, the stored idempotency response nor any log carries it. Storing an app switches no provider on, and no connector uses it yet.
+Stores the public app id and, as envelope-encrypted ciphertext in the channel secret vault (purpose `provider_app_secret`), the app secret of the tenant's own app for Instagram, Facebook or TikTok (Issue #2358, ADR-0205). YouTube uses the app of the deployment and has no entry here. No GET returns the secret (the list above is metadata only): the secret is read by the token jobs only, and neither the response, the audit row, the stored idempotency response nor any log carries it. Storing an app switches no provider on, and no connector uses it yet.
 
 HIGH-RISK: `channel_accounts.provider_apps.configure` declares `requiresMfaEnrolment` (`403 MFA_ENROLMENT_REQUIRED` without a factor); a person with a factor must also present a fresh step-up (`403 STEP_UP_REQUIRED`); the app is tenant-wide, so the permission must come from a tenant-wide grant and the caller must not be confined to business scopes (`403 ACCESS_DENIED`); `Idempotency-Key` is required; the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential.
 

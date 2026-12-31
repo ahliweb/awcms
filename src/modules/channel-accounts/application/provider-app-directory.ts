@@ -1,5 +1,5 @@
 /**
- * Writes and removes the provider app of a tenant (Issue #2358, sql/1410). The
+ * Lists, writes and removes the provider app of a tenant (Issue #2358, sql/1410). The
  * public app id is a column; the app secret goes into the vault under the
  * purpose `provider_app_secret` and only its reference is stored here.
  *
@@ -21,6 +21,59 @@ export type WriteProviderAppResult = {
 };
 
 type AppRow = { id: string; app_id: string; secret_id: string };
+
+/** What may be shown about a stored app. No secret and no secret reference. */
+export type ProviderAppMetadata = {
+  provider: ProviderAppProvider;
+  appId: string;
+  createdAt: string;
+  createdByTenantUserId: string;
+  updatedAt: string;
+  updatedByTenantUserId: string;
+  /** For the screen; `null` when the person's profile is gone. */
+  updatedByName: string | null;
+};
+
+type MetadataRow = {
+  provider: ProviderAppProvider;
+  app_id: string;
+  created_at: Date;
+  created_by: string;
+  updated_at: Date;
+  updated_by: string;
+  updated_by_name: string | null;
+};
+
+/** The stored apps of a tenant, at most one per provider. */
+export async function listProviderApps(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<ProviderAppMetadata[]> {
+  const rows = (await tx`
+    SELECT a.provider, a.app_id, a.created_at, a.created_by,
+           a.updated_at, a.updated_by, p.display_name AS updated_by_name
+    FROM awcms_channel_provider_apps a
+    LEFT JOIN awcms_tenant_users u
+      ON u.tenant_id = a.tenant_id AND u.id = a.updated_by
+    LEFT JOIN awcms_identities i
+      ON i.tenant_id = u.tenant_id AND i.id = u.identity_id
+    LEFT JOIN awcms_profiles p
+      ON p.tenant_id = i.tenant_id AND p.id = i.profile_id
+     AND p.deleted_at IS NULL
+    WHERE a.tenant_id = ${tenantId}
+    ORDER BY a.provider
+  `) as MetadataRow[];
+
+  return rows.map((row) => ({
+    provider: row.provider,
+    appId: row.app_id,
+    createdAt: row.created_at.toISOString(),
+    createdByTenantUserId: row.created_by,
+    updatedAt: row.updated_at.toISOString(),
+    updatedByTenantUserId: row.updated_by,
+    updatedByName: row.updated_by_name
+  }));
+}
 
 /**
  * One writer at a time per tenant and provider, so two first writes cannot both

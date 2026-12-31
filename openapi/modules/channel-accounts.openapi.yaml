@@ -1984,6 +1984,100 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/channel-accounts/provider-apps:
+    get:
+      operationId: listChannelProviderApps
+      tags:
+        - Channel Accounts
+      summary: The tenant's stored provider apps (metadata only).
+      description: >-
+        Which providers have a stored app of this tenant, its public app id, and
+        when and by whom it was stored and last changed (Issue #2358, ADR-0205).
+        At most one item per provider. The app secret is never selected and no
+        API returns it.
+
+
+        Guarded like the write: `channel_accounts.provider_apps.configure` with
+        MFA enrolment (`403 MFA_ENROLMENT_REQUIRED`), from a tenant-wide grant
+        by a caller not confined to business scopes (`403 ACCESS_DENIED`); a
+        support session (`403 SUPPORT_SESSION_FORBIDDEN`) and a machine
+        credential are refused. No step-up: nothing changes. It also answers
+        while channel accounts are switched off for the deployment.
+      responses:
+        "200":
+          description: The stored apps.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "items":
+                        [
+                          {
+                            "provider": "instagram",
+                            "appId": "123456789012345",
+                            "createdAt": "2027-01-01T00:00:00.000Z",
+                            "createdByTenantUserId": "5b0b7a9e-2f7a-4d3e-9a55-6a2b1f0c9d11",
+                            "updatedAt": "2027-01-01T00:00:00.000Z",
+                            "updatedByTenantUserId": "5b0b7a9e-2f7a-4d3e-9a55-6a2b1f0c9d11"
+                          }
+                        ]
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 3
+                        items:
+                          type: object
+                          required:
+                            - provider
+                            - appId
+                            - createdAt
+                            - createdByTenantUserId
+                            - updatedAt
+                            - updatedByTenantUserId
+                          properties:
+                            provider:
+                              type: string
+                              enum:
+                                - facebook
+                                - instagram
+                                - tiktok
+                            appId:
+                              type: string
+                            createdAt:
+                              type: string
+                              format: date-time
+                            createdByTenantUserId:
+                              type: string
+                              format: uuid
+                            updatedAt:
+                              type: string
+                              format: date-time
+                            updatedByTenantUserId:
+                              type: string
+                              format: uuid
+                  meta:
+                    type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/channel-accounts/provider-apps/{provider}:
     parameters:
       - name: provider
@@ -2005,7 +2099,8 @@ paths:
         channel secret vault (purpose `provider_app_secret`), the app secret of
         the tenant's own app for Instagram, Facebook or TikTok (Issue #2358,
         ADR-0205). YouTube uses the app of the deployment and has no entry here.
-        There is no GET: the secret is read by the token jobs only, and neither
+        No GET returns the secret (the list above is metadata only): the secret
+        is read by the token jobs only, and neither
         the response, the audit row, the stored idempotency response nor any log
         carries it. Storing an app switches no provider on, and no connector
         uses it yet.

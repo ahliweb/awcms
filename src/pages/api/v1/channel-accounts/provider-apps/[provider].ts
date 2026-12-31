@@ -3,10 +3,8 @@ import {
   defineTenantRoute,
   type TenantRouteHandlerContext
 } from "../../../../../modules/_shared/tenant-route";
-import { holdsTenantWidePermissionKey } from "../../../../../modules/identity-access/application/auth-context";
 import {
   auditChannelAccounts,
-  callerIsScopeConfined,
   commonRefusal,
   readIdempotencyKey,
   readValidatedBody,
@@ -14,6 +12,7 @@ import {
   runIdempotent,
   secretStoreUnavailable
 } from "../../../../../modules/channel-accounts/application/channel-accounts-route-support";
+import { providerAppRefusal } from "../../../../../modules/channel-accounts/application/provider-app-access";
 import {
   removeProviderApp,
   writeProviderApp
@@ -50,16 +49,13 @@ function prepareTarget(
     : { provider, idempotencyKey };
 }
 
-/**
- * The app of a tenant is entered by the tenant's own people, so a support
- * session is refused whatever role it was given. It is also tenant-wide state:
- * the permission must come from a tenant-wide grant and the caller must not be
- * confined to business scopes. Then the conditional step-up.
- */
+/** The caller rule of `provider-app-access.ts`, then the conditional step-up. */
 async function refuseUnlessTenantWide(
   context: TenantRouteHandlerContext<unknown>
 ): Promise<Response | null> {
-  if (context.auth.context.principalKind === "delegated") {
+  const refusal = await providerAppRefusal(context);
+
+  if (refusal === "support_session") {
     return fail(
       403,
       "SUPPORT_SESSION_FORBIDDEN",
@@ -67,18 +63,7 @@ async function refuseUnlessTenantWide(
     );
   }
 
-  const { moduleKey, activityCode, action } =
-    CHANNEL_ACCOUNTS_GUARDS.manageProviderApps;
-  const tenantWide =
-    !(await callerIsScopeConfined(context)) &&
-    (await holdsTenantWidePermissionKey(
-      context.tx,
-      context.tenantId,
-      context.auth.context.tenantUserId,
-      `${moduleKey}.${activityCode}.${action}`
-    ));
-
-  if (!tenantWide) return fail(403, "ACCESS_DENIED", "Access denied.");
+  if (refusal !== null) return fail(403, "ACCESS_DENIED", "Access denied.");
 
   return requireConditionalStepUp(context);
 }
@@ -86,8 +71,8 @@ async function refuseUnlessTenantWide(
 /**
  * `PUT /api/v1/channel-accounts/provider-apps/{provider}` (Issue #2358,
  * ADR-0205) — WRITE-ONLY. Stores or replaces the tenant's own provider app: the
- * public app id and, encrypted in the vault, the app secret. There is no GET:
- * the response is `{ provider, replaced, cipherVersion }`, and neither the audit
+ * public app id and, encrypted in the vault, the app secret. No GET returns the
+ * secret (`index.ts` lists metadata only). The response is `{ provider, replaced, cipherVersion }`, and neither the audit
  * row, the stored idempotency response nor any log line carries the secret.
  *
  * HIGH-RISK: `provider_apps.configure` (MFA enrolment required), a tenant-wide

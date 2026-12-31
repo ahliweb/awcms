@@ -16512,3 +16512,108 @@ msgstr "{name} memiliki identitas ini dan dinonaktifkan. Akun itu tidak dapat di
 
 msgid "The account is disabled and cannot be moved. An administrator can enable it through the API."
 msgstr "Akun dinonaktifkan dan tidak dapat dipindahkan. Administrator dapat mengaktifkannya melalui API."
+
+msgid "The provider app was saved. No provider was switched on."
+msgstr "Aplikasi penyedia disimpan. Tidak ada penyedia yang diaktifkan."
+
+msgid "The provider app was removed and its stored secret erased."
+msgstr "Aplikasi penyedia dihapus dan rahasia tersimpannya dimusnahkan."
+
+msgid "Provider apps"
+msgstr "Aplikasi penyedia"
+
+msgid "The app your organization registered with Instagram, Facebook or TikTok. The app secret is write-only: it is stored encrypted and never shown again."
+msgstr "Aplikasi yang didaftarkan organisasi Anda pada Instagram, Facebook, atau TikTok. Rahasia aplikasi hanya dapat ditulis: disimpan terenkripsi dan tidak pernah ditampilkan lagi."
+
+msgid "Managing provider apps needs two-factor authentication. Turn it on under your account first."
+msgstr "Mengelola aplikasi penyedia memerlukan autentikasi dua faktor. Aktifkan dahulu di akun Anda."
+
+msgid "You do not have permission to manage provider apps. It needs a permission for the whole tenant, not limited to a business scope."
+msgstr "Anda tidak berizin mengelola aplikasi penyedia. Diperlukan izin untuk seluruh tenant, tidak dibatasi pada cakupan bisnis."
+
+msgid "A support session cannot see or change provider apps. The tenant's own people enter them."
+msgstr "Sesi dukungan tidak dapat melihat atau mengubah aplikasi penyedia. Orang dari tenant sendiri yang memasukkannya."
+
+msgid "Saving an app does not switch a provider on. No connector uses a stored app yet."
+msgstr "Menyimpan aplikasi tidak mengaktifkan penyedia. Belum ada konektor yang memakai aplikasi tersimpan."
+
+msgid "Stored apps"
+msgstr "Aplikasi tersimpan"
+
+msgid "No provider app is stored yet."
+msgstr "Belum ada aplikasi penyedia yang tersimpan."
+
+msgid "Provider apps by provider"
+msgstr "Aplikasi penyedia per penyedia"
+
+msgid "App ID"
+msgstr "ID aplikasi"
+
+msgid "Last changed"
+msgstr "Terakhir diubah"
+
+msgid "Changed by"
+msgstr "Diubah oleh"
+
+msgid "Not stored"
+msgstr "Belum tersimpan"
+
+msgid "Unknown person"
+msgstr "Orang tidak dikenal"
+
+msgid "Remove the {provider} app"
+msgstr "Hapus aplikasi {provider}"
+
+msgid "Remove the {provider} app? Its stored secret is erased and cannot be recovered. To use it again you must enter it again."
+msgstr "Hapus aplikasi {provider}? Rahasia tersimpannya dimusnahkan dan tidak dapat dipulihkan. Untuk memakainya lagi Anda harus memasukkannya kembali."
+
+msgid "Enter the current six-digit code, then remove the {provider} app again."
+msgstr "Masukkan kode enam digit saat ini, lalu hapus lagi aplikasi {provider}."
+
+msgid "Save or replace an app"
+msgstr "Simpan atau ganti aplikasi"
+
+msgid "Saving for a provider that has an app replaces it."
+msgstr "Menyimpan untuk penyedia yang sudah punya aplikasi akan menggantinya."
+
+msgid "Replace the {provider} app? The stored secret is overwritten and cannot be recovered."
+msgstr "Ganti aplikasi {provider}? Rahasia tersimpan ditimpa dan tidak dapat dipulihkan."
+
+msgid "Digits only for Instagram and Facebook; letters and digits for TikTok (the client key)."
+msgstr "Hanya angka untuk Instagram dan Facebook; huruf dan angka untuk TikTok (client key)."
+
+msgid "App secret"
+msgstr "Rahasia aplikasi"
+
+msgid "Write-only. Enter it again to replace an app, even when only the app ID changes."
+msgstr "Hanya tulis. Masukkan lagi untuk mengganti aplikasi, sekalipun hanya ID aplikasi yang berubah."
+
+msgid "Enter the current six-digit code, then save the app again."
+msgstr "Masukkan kode enam digit saat ini, lalu simpan aplikasi lagi."
+
+msgid "Save app"
+msgstr "Simpan aplikasi"
+
+msgid "Channel accounts are switched off on this deployment, so no app can be saved. A stored app can still be removed."
+msgstr "Akun kanal dimatikan pada deployment ini, sehingga aplikasi tidak dapat disimpan. Aplikasi tersimpan masih dapat dihapus."
+
+msgid "Choose a provider and enter the app ID and secret."
+msgstr "Pilih penyedia lalu masukkan ID dan rahasia aplikasi."
+
+msgid "The app ID or the app secret is not in the form this provider uses. Nothing was changed."
+msgstr "ID atau rahasia aplikasi tidak sesuai bentuk yang dipakai penyedia ini. Tidak ada yang diubah."
+
+msgid "Enter the authenticator code to continue."
+msgstr "Masukkan kode autentikator untuk melanjutkan."
+
+msgid "No app is stored for that provider any more. Reload the page."
+msgstr "Tidak ada lagi aplikasi tersimpan untuk penyedia itu. Muat ulang halaman."
+
+msgid "Secrets cannot be stored on this deployment right now. Ask an administrator."
+msgstr "Rahasia tidak dapat disimpan pada deployment ini saat ini. Hubungi administrator."
+
+msgid "Could not save the app. Please try again."
+msgstr "Aplikasi tidak dapat disimpan. Silakan coba lagi."
+
+msgid "Could not remove the app. Please try again."
+msgstr "Aplikasi tidak dapat dihapus. Silakan coba lagi."

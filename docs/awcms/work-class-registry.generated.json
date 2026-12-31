@@ -672,6 +672,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/channel-accounts/provider-apps/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/channel-accounts/providers.ts",
       "workClass": "interactive",
       "source": "factory"

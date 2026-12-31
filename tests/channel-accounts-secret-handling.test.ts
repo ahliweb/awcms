@@ -522,7 +522,7 @@ describe("the module descriptor", () => {
     );
   });
 
-  test("it is active and its two navigation entries open the connection manager (#1154) and the platform claim screen (#1215)", () => {
+  test("it is active and its navigation entries open the connection manager (#1154), the platform claim screen (#1215) and the provider app screen (#2358)", () => {
     expect(module.status).toBe("active");
     expect(module.navigation).toEqual([
       expect.objectContaining({
@@ -532,12 +532,19 @@ describe("the module descriptor", () => {
       expect.objectContaining({
         path: "/admin/channel-account-claims",
         requiredPermission: "channel_accounts.account_claims.revoke"
+      }),
+      expect.objectContaining({
+        path: "/admin/channel-provider-apps",
+        requiredPermission: "channel_accounts.provider_apps.configure"
       })
     ]);
     // The screens exist (admin-navigation-registry.test.ts proves it for every
     // entry); this pins that no other, unscreened entry slips in beside them.
     expect(existsSync("src/pages/admin/channel-accounts.astro")).toBe(true);
     expect(existsSync("src/pages/admin/channel-account-claims.astro")).toBe(
+      true
+    );
+    expect(existsSync("src/pages/admin/channel-provider-apps.astro")).toBe(
       true
     );
   });
