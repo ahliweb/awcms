@@ -221,7 +221,7 @@ describe("entering a tenant with the mark", () => {
 });
 
 describe("the enrollment grant of a single sign-on", () => {
-  const grant = (origin: string, otherTenant = false) =>
+  const grant = (origin: string | null, otherTenant = false) =>
     fakeTx([
       ["SELECT principal_id", [{ principal_id: PRINCIPAL }]],
       ["awcms_principal_has_other_tenant_identity", [{ other: otherTenant }]],
@@ -238,7 +238,7 @@ describe("the enrollment grant of a single sign-on", () => {
         ]
       ]
     ]);
-  const resolve = (origin: string, otherTenant = false) =>
+  const resolve = (origin: string | null, otherTenant = false) =>
     resolveEnrollAuth(
       grant(origin, otherTenant).tx,
       TENANT,
@@ -258,6 +258,19 @@ describe("the enrollment grant of a single sign-on", () => {
     expect(await resolve("sso", true)).toMatchObject({
       requiresReauthentication: true
     });
+  });
+
+  test("names the origin of the session each grant ends in", async () => {
+    for (const [origin, sessionOrigin] of [
+      ["login", "password"],
+      ["switch", "switch"],
+      ["sso", "sso"],
+      [null, "handoff"]
+    ] as const) {
+      expect(await resolve(origin)).toMatchObject({
+        grantSessionOriginAuth: sessionOrigin
+      });
+    }
   });
 
   test("leaves the other origins as they were", async () => {

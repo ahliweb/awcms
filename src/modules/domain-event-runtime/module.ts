@@ -345,7 +345,7 @@ export const domainEventRuntimeModule = defineModule({
       approvedPeriodDays: 180,
       indexColumns: ["tenant_id", "created_at"],
       indexName: "awcms_domain_event_replays_tenant_created_idx (sql/1450).",
-      what: "the history of event replays"
+      what: "the append-only history of event replays"
     }),
     {
       key: DOMAIN_EVENT_DELIVERIES_LIFECYCLE_KEY,

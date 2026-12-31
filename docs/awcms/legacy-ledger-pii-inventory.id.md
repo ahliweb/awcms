@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legacy-ledger-pii-inventory.md)
 
-<!-- i18n-source-hash: sha256:a44638c8bacd3a0f8ae8c91a13414dbd2bc9c270da7cdd2155dc8eae4d09adf2 -->
+<!-- i18n-source-hash: sha256:40e3e4470fc35f09a38c3a3c2780039f54dc0ea38c2f163cba65b2fb779a7054 -->
 
 # Inventaris PII dan usulan retensi untuk tabel ledger warisan
 
@@ -16,8 +16,8 @@ Jumlah tabel dibaca dari ledger di kode, tidak pernah dihitung manual.
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | Tanggal hitung ulang                       | 2026-12-31                                                                                                             |
 | Commit dasar (origin/main)                 | `81f4aed6` + Isu #1397                                                                                                 |
-| Tabel ledger (`TABLES_PREDATING_THE_RULE`) | **15**                                                                                                                 |
-| Keluaran gerbang                           | `bun run data-lifecycle:table-coverage:check` mencetak `15 utang warisan (hanya boleh menyusut)` pada commit yang sama |
+| Tabel ledger (`TABLES_PREDATING_THE_RULE`) | **13**                                                                                                                 |
+| Keluaran gerbang                           | `bun run data-lifecycle:table-coverage:check` mencetak `13 utang warisan (hanya boleh menyusut)` pada commit yang sama |
 
 ```sh
 bun scripts/data-lifecycle-ledger-inventory.ts --count    # mencetak jumlah tabel ledger
@@ -42,13 +42,13 @@ Skrip (`scripts/data-lifecycle-ledger-inventory.ts`) melipat `sql/` berurutan na
 
 | Ukuran                                          | Tabel |
 | ----------------------------------------------- | ----: |
-| Tabel ledger                                    |    15 |
+| Tabel ledger                                    |    13 |
 | PII `yes` (T1: 0, T2: 2)                        |     2 |
 | PII `unknown`                                   |     1 |
-| PII `no` (T3 stempel aktor: 7, T4 tidak ada: 5) |    12 |
+| PII `no` (T3 stempel aktor: 5, T4 tidak ada: 5) |    10 |
 | Disposisi `descriptor`                          |     0 |
 | Disposisi `bounded`                             |     6 |
-| Disposisi `owner`                               |     9 |
+| Disposisi `owner`                               |     7 |
 
 ## 4. Dasar retensi
 
@@ -78,23 +78,21 @@ _Kolom:_ Code — Basis
 
 Notasi sumber `[NNN:baris]` berarti `sql/NNN_*.sql` pada baris itu, pernyataan yang mendeklarasikan kolom. Untuk tabel tanpa kolom data pribadi, kurung itu adalah baris CREATE TABLE.
 
-| Rank | Table                                    | Module group    | PII     | Tier | Vol | Personal-data columns (sql/NNN:line)                                                                                        | Subject-data today | Proposed retention                                  | Basis | Disposition |
-| ---: | ---------------------------------------- | --------------- | ------- | ---- | --- | --------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------- | ----- | ----------- |
-|    1 | `awcms_workflow_task_assignments`        | workflow        | yes     | T2   | M   | tenant_user_id [013:203]; reassigned_to_tenant_user_id [013:207]                                                            | severed            | needs owner decision                                | WF    | owner       |
-|    2 | `awcms_workflow_delegations`             | workflow        | yes     | T2   | L   | delegator_tenant_user_id [013:307]; delegate_tenant_user_id [013:308]; reason [013:313]                                     | severed            | needs owner decision                                | WF    | owner       |
-|    3 | `awcms_workflow_instances`               | workflow        | unknown | U    | M   | facts [013:111]                                                                                                             | severed            | needs owner decision                                | WF    | owner       |
-|    4 | `awcms_comments_moderation_events`       | comments        | no      | T3   | M   | stamps: actor_user_id [066:169]                                                                                             | severed            | retained with its comment; no independent age purge | CMT   | bounded     |
-|    5 | `awcms_workflow_decisions`               | workflow        | no      | T3   | M   | stamps: decided_by_tenant_user_id, on_behalf_of_tenant_user_id [013:272]                                                    | severed            | needs owner decision                                | WF    | owner       |
-|    6 | `awcms_theming_config_versions`          | theming         | no      | T3   | M   | stamps: created_by [033:48]                                                                                                 | severed            | no age purge; version cap needs owner decision      | CNT   | owner       |
-|    7 | `awcms_data_lifecycle_archive_manifests` | data_lifecycle  | no      | T3   | L   | stamps: created_by [055:119]                                                                                                | severed            | kept while the archive artifact it describes exists | HLD   | owner       |
-|    8 | `awcms_offices`                          | tenant_admin    | no      | T3   | L   | stamps: created_by, updated_by, deleted_by, restored_by [002:20]                                                            | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
-|    9 | `awcms_roles`                            | identity_access | no      | T3   | L   | stamps: deleted_by, restored_by [005:30]                                                                                    | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
-|   10 | `awcms_workflow_definitions`             | workflow        | no      | T3   | L   | stamps: created_by_tenant_user_id, published_by_tenant_user_id, retired_by_tenant_user_id, deleted_by, restored_by [013:39] | severed            | kept while any instance references the version      | WF    | owner       |
-|   11 | `awcms_comments_threads`                 | comments        | no      | T4   | M   | none [066:38]                                                                                                               | retain             | follows the commentable resource                    | CMT   | bounded     |
-|   12 | `awcms_sync_aggregate_versions`          | sync_storage    | no      | T4   | M   | none [011:5]                                                                                                                | retain             | no age purge; one row per synced aggregate          | SYN   | bounded     |
-|   13 | `awcms_workflow_join_arrivals`           | workflow        | no      | T4   | M   | none [013:241]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
-|   14 | `awcms_workflow_tasks`                   | workflow        | no      | T4   | M   | none [013:148]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
-|   15 | `awcms_sync_nodes`                       | sync_storage    | no      | T4   | L   | none [010:6]                                                                                                                | retain             | no age purge; one row per registered node           | CFG   | bounded     |
+| Rank | Table                                    | Module group   | PII     | Tier | Vol | Personal-data columns (sql/NNN:line)                                                                                        | Subject-data today | Proposed retention                                  | Basis | Disposition |
+| ---: | ---------------------------------------- | -------------- | ------- | ---- | --- | --------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------- | ----- | ----------- |
+|    1 | `awcms_workflow_task_assignments`        | workflow       | yes     | T2   | M   | tenant_user_id [013:203]; reassigned_to_tenant_user_id [013:207]                                                            | severed            | needs owner decision                                | WF    | owner       |
+|    2 | `awcms_workflow_delegations`             | workflow       | yes     | T2   | L   | delegator_tenant_user_id [013:307]; delegate_tenant_user_id [013:308]; reason [013:313]                                     | severed            | needs owner decision                                | WF    | owner       |
+|    3 | `awcms_workflow_instances`               | workflow       | unknown | U    | M   | facts [013:111]                                                                                                             | severed            | needs owner decision                                | WF    | owner       |
+|    4 | `awcms_comments_moderation_events`       | comments       | no      | T3   | M   | stamps: actor_user_id [066:169]                                                                                             | severed            | retained with its comment; no independent age purge | CMT   | bounded     |
+|    5 | `awcms_workflow_decisions`               | workflow       | no      | T3   | M   | stamps: decided_by_tenant_user_id, on_behalf_of_tenant_user_id [013:272]                                                    | severed            | needs owner decision                                | WF    | owner       |
+|    6 | `awcms_theming_config_versions`          | theming        | no      | T3   | M   | stamps: created_by [033:48]                                                                                                 | severed            | no age purge; version cap needs owner decision      | CNT   | owner       |
+|    7 | `awcms_data_lifecycle_archive_manifests` | data_lifecycle | no      | T3   | L   | stamps: created_by [055:119]                                                                                                | severed            | kept while the archive artifact it describes exists | HLD   | owner       |
+|    8 | `awcms_workflow_definitions`             | workflow       | no      | T3   | L   | stamps: created_by_tenant_user_id, published_by_tenant_user_id, retired_by_tenant_user_id, deleted_by, restored_by [013:39] | severed            | kept while any instance references the version      | WF    | owner       |
+|    9 | `awcms_comments_threads`                 | comments       | no      | T4   | M   | none [066:38]                                                                                                               | retain             | follows the commentable resource                    | CMT   | bounded     |
+|   10 | `awcms_sync_aggregate_versions`          | sync_storage   | no      | T4   | M   | none [011:5]                                                                                                                | retain             | no age purge; one row per synced aggregate          | SYN   | bounded     |
+|   11 | `awcms_workflow_join_arrivals`           | workflow       | no      | T4   | M   | none [013:241]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
+|   12 | `awcms_workflow_tasks`                   | workflow       | no      | T4   | M   | none [013:148]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
+|   13 | `awcms_sync_nodes`                       | sync_storage   | no      | T4   | L   | none [010:6]                                                                                                                | retain             | no age purge; one row per registered node           | CFG   | bounded     |
 
 ### Tabel yang ditandai unknown
 
@@ -141,7 +139,7 @@ Isu #1397, keputusan pemilik 31 Desember 2026. Barisnya kini dihapus menurut umu
 | `awcms_theming_preview_sessions`      | 7 hari setelah kedaluwarsa          | `data-lifecycle:archive-purge` |
 | `awcms_visitor_daily_rollups`         | 730 hari (perilaku yang sudah ada)  | `analytics:purge`              |
 
-Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-lifecycle.id.md)): konten dan konfigurasi yang dihapus (180 hari, tidak termasuk kantor dan role), 50 revisi terbaru tiap post, secret penyedia SSO yang dihapus, dan health check modul (90 hari). Tiga riwayat hanya-tambah (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`) disimpan selamanya (keputusan pemilik 1 Januari 2027). Belum dibangun: kantor, role, revisi page, dan riwayat workflow (1.825 hari yang diputuskan berbeda dari 24 bulan ADR-0185).
+Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-lifecycle.id.md)): konten dan konfigurasi yang dihapus (180 hari), 50 revisi terbaru tiap post, secret penyedia SSO yang dihapus, dan health check modul (90 hari). Tiga riwayat hanya-tambah (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`) disimpan selamanya (keputusan pemilik 1 Januari 2027). Kantor dan role yang dihapus disimpan, demikian pula semua revisi page (keputusan pemilik 1 Januari 2027). Belum dibangun: riwayat workflow (diputuskan 1.825 hari pada 1 Januari 2027, perubahan berikutnya).
 
 ### Usulan bounded yang tetap di ledger
 
@@ -151,7 +149,6 @@ Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-life
 | `awcms_comments_threads`           | Komentar pertama pengunjung membuat thread. Thread unik per sumber daya dan locale, tetapi tidak punya foreign key ke sumber dayanya dan tidak ada kode yang menghapusnya, sehingga tetap ada setelah sumber daya itu dipurge. |
 | `awcms_sync_aggregate_versions`    | Satu baris per id agregat yang didorong node sync (`sql/011`): mesin yang menentukan jumlah id, dan tidak ada yang menghapus baris.                                                                                            |
 | `awcms_sync_nodes`                 | Request bertanda tangan dengan kode node yang belum dikenal mendaftarkan node `inactive` (`resolveOrRegisterSyncNode`), jadi barisnya bukan hanya node yang didaftarkan administrator. Tidak ada yang menghapus baris.         |
-| `awcms_offices`, `awcms_roles`     | Catatan lain merujuk kantor atau role yang dihapus, sebagian lebih lama dari 180 hari; mana yang ikut dihapus perlu keputusan.                                                                                                 |
 
 Tabel `awcms_workflow_*` juga tetap (Isu #1818).
 
@@ -159,15 +156,13 @@ Tabel `awcms_workflow_*` juga tetap (Isu #1818).
 
 Pemilik menyetujui retensi per grup modul. Peringkat merujuk ke tabel di bagian 5. Grup ber-PII didahulukan. Kolom terakhir memetakan ke sub-isu lanjutan #1397 dengan usulan ukuran.
 
-| Grup modul      | Tabel | PII yes atau unknown | Peringkat              | Sub-isu | Ukuran | Persetujuan                  |
-| --------------- | ----: | -------------------: | ---------------------- | ------- | ------ | ---------------------------- |
-| identity_access |     1 |                    0 | 9                      | (2)     | M      | menunggu persetujuan pemilik |
-| comments        |     2 |                    0 | 4, 11                  | (2)     | S      | menunggu persetujuan pemilik |
-| workflow        |     7 |                    3 | 1, 2, 3, 5, 10, 13, 14 | (2)     | M      | menunggu persetujuan pemilik |
-| sync_storage    |     2 |                    0 | 12, 15                 | (2)     | M      | menunggu persetujuan pemilik |
-| data_lifecycle  |     1 |                    0 | 7                      | (2)     | S      | menunggu persetujuan pemilik |
-| tenant_admin    |     1 |                    0 | 8                      | (2)     | S      | menunggu persetujuan pemilik |
-| theming         |     1 |                    0 | 6                      | (3)     | S      | menunggu persetujuan pemilik |
+| Grup modul     | Tabel | PII yes atau unknown | Peringkat             | Sub-isu | Ukuran | Persetujuan                  |
+| -------------- | ----: | -------------------: | --------------------- | ------- | ------ | ---------------------------- |
+| comments       |     2 |                    0 | 4, 9                  | (2)     | S      | menunggu persetujuan pemilik |
+| workflow       |     7 |                    3 | 1, 2, 3, 5, 8, 11, 12 | (2)     | M      | menunggu persetujuan pemilik |
+| sync_storage   |     2 |                    0 | 10, 13                | (2)     | M      | menunggu persetujuan pemilik |
+| data_lifecycle |     1 |                    0 | 7                     | (2)     | S      | menunggu persetujuan pemilik |
+| theming        |     1 |                    0 | 6                     | (3)     | S      | menunggu persetujuan pemilik |
 
 Sub-isu (2) adalah satu isu per grup modul yang memiliki tabel PII yes atau unknown; sub-isu (3) adalah satu isu per modul sisanya. S adalah perubahan kecil (beberapa descriptor dan teks README-nya); M menambah beberapa keputusan yang harus diambil pemilik lebih dulu atau jalur purge yang belum ada (sesi, challenge, dan payload event belum punya penghapusan berbasis umur; grep hitung ulang tidak menemukannya).
 

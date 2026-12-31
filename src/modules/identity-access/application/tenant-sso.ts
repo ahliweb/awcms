@@ -914,7 +914,8 @@ export async function completeTenantSsoCallback(
         tenantId,
         identityId,
         resolveChallengeTtlSec(env),
-        now
+        now,
+        "sso"
       );
 
       return {

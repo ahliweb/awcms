@@ -926,7 +926,8 @@ export const POST: APIRoute = async ({
           tenantId,
           identityRow!.id,
           resolveChallengeTtlSec(),
-          now
+          now,
+          "password"
         );
 
         await recordAuditEvent(tx, {

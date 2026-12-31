@@ -1641,6 +1641,16 @@ export const identityAccessModule = defineModule({
       ]
     }),
     keptForeverLifecycle({
+      key: "identity_access.roles",
+      tableName: "awcms_roles",
+      ownerModuleKey: "identity_access",
+      cursorColumn: "deleted_at",
+      approvedPeriodDays: 180,
+      indexColumns: ["tenant_id", "deleted_at"],
+      indexName: "awcms_roles_tenant_deleted_idx (sql/1450).",
+      what: "a removed role, which assignments and histories still name,"
+    }),
+    keptForeverLifecycle({
       key: "identity_access.business_scope_assignment_events",
       tableName: "awcms_business_scope_assignment_events",
       ownerModuleKey: "identity_access",
@@ -1649,7 +1659,7 @@ export const identityAccessModule = defineModule({
       indexColumns: ["tenant_id", "assignment_id", "occurred_at"],
       indexName:
         "awcms_business_scope_assignment_events_assignment_idx (sql/027).",
-      what: "the history of business scope assignments"
+      what: "the append-only history of business scope assignments"
     }),
     /**
      * `awcms_public_form_challenge_burns` (sql/470) — Issue #1524, the shared

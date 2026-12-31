@@ -3075,6 +3075,8 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_business_scope_assignment_events: {
     SELECT: ["id", "tenant_id", "occurred_at"]
   },
+  awcms_roles: { SELECT: ["id", "tenant_id", "deleted_at"] },
+  awcms_offices: { SELECT: ["id", "tenant_id", "deleted_at"] },
   awcms_tenant_status_transitions: {
     SELECT: ["id", "tenant_id", "created_at"]
   },

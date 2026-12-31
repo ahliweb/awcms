@@ -554,11 +554,13 @@ export const blogContentModule = defineModule({
           ]
         ],
         reason:
-          "A post keeps its 50 newest revisions. Revisions of pages are not covered by the decision and all stay."
+          "A post keeps its 50 newest revisions. Every revision of a page is kept (owner decision of 1 January 2027, Issue #1397)."
       }
     },
     softDeletedRowLifecycle({
       key: "blog_content.blog_ads",
+      keptNote:
+        "Owner decision of 1 January 2027 (Issue #1397): a removed ad that still has placements stays, as an exception to the 180 days.",
       tableName: "awcms_blog_ads",
       ownerModuleKey: "blog_content",
       indexName: "awcms_blog_ads_tenant_deleted_idx (sql/1450).",
@@ -568,6 +570,8 @@ export const blogContentModule = defineModule({
     }),
     softDeletedRowLifecycle({
       key: "blog_content.blog_menus",
+      keptNote:
+        "Owner decision of 1 January 2027 (Issue #1397): a removed menu that still has items stays, as an exception to the 180 days.",
       tableName: "awcms_blog_menus",
       ownerModuleKey: "blog_content",
       indexName: "awcms_blog_menus_tenant_deleted_idx (sql/1450).",

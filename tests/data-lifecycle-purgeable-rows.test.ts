@@ -264,7 +264,9 @@ describe("the decisions", () => {
     expect(keys("none")).toEqual([
       "domain_event_runtime.event_replays",
       "identity_access.business_scope_assignment_events",
+      "identity_access.roles",
       "omes_control.repository_progress_config",
+      "tenant_admin.offices",
       "tenant_admin.tenant_status_transitions"
     ]);
     expect(keys("only")).toEqual([
@@ -296,7 +298,7 @@ describe("the decisions", () => {
       "tax.snapshots",
       "tenant_domain.domains"
     ]);
-    expect(keys("all").length).toBe(generic.length - 31);
+    expect(keys("all").length).toBe(generic.length - 33);
   });
 });
 

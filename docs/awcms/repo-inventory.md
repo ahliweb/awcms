@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 515   |
+| Migrations                          | 516   |
 | `awcms_*` tables                    | 322   |
 | Tables with `FORCE` RLS             | 300   |
 | RLS-free tables (global, by design) | 22    |
@@ -580,7 +580,8 @@
 | 512 | `sql/1410_awcms_channel_provider_apps.sql`                                |
 | 513 | `sql/1420_awcms_principals_mfa_reenrollment.sql`                          |
 | 514 | `sql/1430_awcms_operational_history_retention.sql`                        |
-| 515 | `sql/1450_awcms_content_history_retention.sql`                            |
+| 515 | `sql/1440_awcms_mfa_challenge_origin_auth.sql`                            |
+| 516 | `sql/1450_awcms_content_history_retention.sql`                            |
 
 ### Tables & Row-Level Security
 

@@ -1,6 +1,6 @@
 /**
  * The two shapes Issue #1397 repeats across modules: a table whose soft-deleted
- * rows are purged, and a history that the owner keeps forever.
+ * rows are purged, and a table that the owner keeps forever.
  */
 import type {
   HighVolumeTableDescriptor,
@@ -22,6 +22,8 @@ export function softDeletedRowLifecycle(input: {
   ownerModuleKey: string;
   indexName: string;
   keptWhile?: readonly Extract<LifecycleRowCondition, { noRowIn: string }>[];
+  /** An owner decision about the rows `keptWhile` holds back. */
+  keptNote?: string;
   /** State-like columns, for a table with no `keptWhile`. */
   stateColumns?: readonly string[];
 }): HighVolumeTableDescriptor {
@@ -31,7 +33,12 @@ export function softDeletedRowLifecycle(input: {
     ? {
         rows: "only",
         anyOf: [input.keptWhile],
-        reason: `${reason} A removed row stays while another row still refers to it.`
+        reason: [
+          `${reason} A removed row stays while another row still refers to it.`,
+          input.keptNote
+        ]
+          .filter(Boolean)
+          .join(" ")
       }
     : {
         rows: "all",
@@ -77,7 +84,7 @@ export function softDeletedRowLifecycle(input: {
 }
 
 /**
- * A history that age never removes (owner decision of 1 January 2027, an
+ * A table that age never purges (owner decision of 1 January 2027, an
  * exception to the periods approved on 31 December 2026). The day counts only
  * satisfy the descriptor shape: `rows: "none"` selects no row, whatever they say.
  */
@@ -91,7 +98,7 @@ export function keptForeverLifecycle(input: {
   indexName: string;
   what: string;
 }): HighVolumeTableDescriptor {
-  const reason = `Owner decision of 1 January 2027 (Issue #1397): ${input.what} is append-only history and is kept forever, as an exception to the period of ${input.approvedPeriodDays} days.`;
+  const reason = `Owner decision of 1 January 2027 (Issue #1397): ${input.what} is kept forever, as an exception to the period of ${input.approvedPeriodDays} days.`;
 
   return {
     key: input.key,
@@ -106,7 +113,7 @@ export function keptForeverLifecycle(input: {
     partition: {
       eligible: false,
       rationale:
-        "One row per administrative act, not per request; no range needs to be dropped."
+        "Rows come from administrative acts, not from requests; no range needs to be dropped."
     },
     archive: {
       archivable: false,

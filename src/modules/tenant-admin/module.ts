@@ -46,6 +46,16 @@ export const tenantAdminModule = defineModule({
    */
   dataLifecycle: [
     keptForeverLifecycle({
+      key: "tenant_admin.offices",
+      tableName: "awcms_offices",
+      ownerModuleKey: "tenant_admin",
+      cursorColumn: "deleted_at",
+      approvedPeriodDays: 180,
+      indexColumns: ["tenant_id", "deleted_at"],
+      indexName: "awcms_offices_tenant_deleted_idx (sql/002).",
+      what: "a removed office, which ten-year records and business scopes still name,"
+    }),
+    keptForeverLifecycle({
       key: "tenant_admin.tenant_status_transitions",
       tableName: "awcms_tenant_status_transitions",
       ownerModuleKey: "tenant_admin",
@@ -54,7 +64,7 @@ export const tenantAdminModule = defineModule({
       indexColumns: ["tenant_id", "created_at"],
       indexName:
         "awcms_tenant_status_transitions_tenant_created_idx (sql/092).",
-      what: "the history of tenant status changes"
+      what: "the append-only history of tenant status changes"
     }),
     {
       key: "tenant_admin.tenants",

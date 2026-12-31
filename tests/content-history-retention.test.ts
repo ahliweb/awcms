@@ -31,7 +31,9 @@ const SOFT_DELETED = SOFT_DELETE_RETENTION_FLOOR_POLICIES.map(
 const KEPT_FOREVER = [
   "awcms_business_scope_assignment_events",
   "awcms_tenant_status_transitions",
-  "awcms_domain_event_replays"
+  "awcms_domain_event_replays",
+  "awcms_roles",
+  "awcms_offices"
 ];
 
 describe("soft-deleted rows", () => {
@@ -91,7 +93,7 @@ describe("the pinned revision floor", () => {
   });
 });
 
-describe("histories kept forever", () => {
+describe("tables kept forever", () => {
   test("select no row, and the worker has no DELETE on them", () => {
     for (const table of KEPT_FOREVER) {
       const descriptor = descriptorOf(table);

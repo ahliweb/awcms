@@ -398,8 +398,7 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_comments_moderation_events",
   "awcms_comments_threads",
   "awcms_data_lifecycle_archive_manifests",
-  "awcms_offices",
-  "awcms_roles",
+
   "awcms_sync_aggregate_versions",
   "awcms_sync_nodes",
   "awcms_theming_config_versions",

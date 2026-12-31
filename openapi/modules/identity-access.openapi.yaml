@@ -6645,7 +6645,7 @@ components:
           enum: [aal1, aal2]
         originAuth:
           type: string
-          enum: [password, sso, handoff]
+          enum: [password, sso, handoff, switch]
           description: How the session was issued. A step-up rotation carries the original value forward.
         clientIpHash:
           type: [string, "null"]
@@ -6681,7 +6681,7 @@ components:
           enum: [aal1, aal2]
         originAuth:
           type: string
-          enum: [password, sso, handoff]
+          enum: [password, sso, handoff, switch]
         clientIpHash:
           type: [string, "null"]
           description: Keyed, non-reversible pseudonym of the client IP. null when the deployment has no stable AUTH_IP_HASH_SECRET.

@@ -39,6 +39,8 @@ CREATE INDEX IF NOT EXISTS awcms_reporting_scheduled_exports_tenant_deleted_idx
   ON awcms_reporting_scheduled_exports (tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS awcms_auth_providers_tenant_deleted_idx
   ON awcms_auth_providers (tenant_id, deleted_at);
+CREATE INDEX IF NOT EXISTS awcms_roles_tenant_deleted_idx
+  ON awcms_roles (tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS awcms_blog_revisions_tenant_created_idx
   ON awcms_blog_revisions (tenant_id, created_at);
 CREATE INDEX IF NOT EXISTS awcms_domain_event_replays_tenant_created_idx
@@ -80,6 +82,9 @@ GRANT SELECT (provider_id) ON awcms_oidc_auth_requests TO awcms_worker;
 -- Kept forever: the dry run counts these (and finds nothing to delete).
 GRANT SELECT (id, tenant_id, occurred_at)
   ON awcms_business_scope_assignment_events TO awcms_worker;
+-- Removed roles and offices are kept: no DELETE.
+GRANT SELECT (id, tenant_id, deleted_at) ON awcms_roles TO awcms_worker;
+GRANT SELECT (id, tenant_id, deleted_at) ON awcms_offices TO awcms_worker;
 GRANT SELECT (id, tenant_id, created_at)
   ON awcms_tenant_status_transitions TO awcms_worker;
 
