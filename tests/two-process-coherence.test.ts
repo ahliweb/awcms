@@ -24,7 +24,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -33,34 +32,10 @@ import {
   captureStderr,
   WORKER_READY_DEADLINE_MS
 } from "./fixtures/app-coherence/worker-ready";
+import { pickPorts } from "./fixtures/app-coherence/ports";
 
 const REDIS_TEST_URL = process.env.REDIS_TEST_URL;
 const TTL_SECONDS = 2;
-
-async function portFree(port: number): Promise<boolean> {
-  return await new Promise((resolve) => {
-    const s = net
-      .createServer()
-      .once("error", () => resolve(false))
-      .listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
-  });
-}
-
-async function pickPorts(): Promise<{ shared: number; base: number }> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    // Below 32768, where Linux starts to give ports to outgoing connections:
-    // such a port passes the check on 127.0.0.1, but the shared listener, which
-    // uses all addresses, cannot have it.
-    const base = 20000 + Math.floor(Math.random() * 8000);
-    const ports = [base, base + 1, base + 2, base + 3];
-
-    if ((await Promise.all(ports.map(portFree))).every(Boolean)) {
-      return { shared: base + 3, base };
-    }
-  }
-
-  throw new Error("no free port range");
-}
 
 type Fixture = {
   shared: number;

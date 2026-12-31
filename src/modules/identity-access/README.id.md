@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3b7a141f06b6b5f27a8d90b49dcb355adf82563e8bc9c6ae46f246fe6b6711f2 -->
+<!-- i18n-source-hash: sha256:5ef296c162d6e4048acd9f0f3631a48310ed2d8f066e62e8d57e81b569a4bf70 -->
 
 # Identity & Access
 
@@ -400,6 +400,10 @@ Diadaptasi dari awcms-micro Issue #496. Dua endpoint publik + dua halaman:
   pada `identity_access`, jadi arah sebaliknya akan menutup siklus.
   Tenant tanpa template `auth.password_reset` aktif → `delivery_unavailable`
   (warning di log + audit), response tetap generik.
+- **Akun tanpa kotak surat** — operator mencetak tautan sekali pakai yang sama di
+  server dengan `bun run identity:reset-link --tenant=<kode> --user=<id pengguna tenant>`
+  (`issueOperatorResetLink`, ADR-0209). Penolakannya sama dengan rute publik, dan
+  peristiwa audit `critical` `password_reset_link_issued` ditulis tanpa tautannya.
 - **Link** — `${APP_URL}/reset-password?token=…&tenantId=…`, atau satu `?p=`
   opaque AES-256-GCM bila `AUTH_URL_PARAM_ENCRYPTION_KEY` diset
   (`lib/security/secure-url-params.ts`). Fallback plain bukan kelemahan: token

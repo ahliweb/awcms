@@ -5,7 +5,7 @@ description: BACAAN SAJA / HISTORIS (ADR-0034) — kontrak kesiapan ekstensi ERP
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:bff41cb4c38b519a949c8b47be64f6e831560fbe51848399dd9fd4bf264322b9 -->
+<!-- i18n-source-hash: sha256:06f8603efcc7890729c8c921b92da3adb1781d76e251df225f9c09ebc14d67fe -->
 
 # AWCMS — Kesiapan Ekstensi ERP
 
@@ -196,7 +196,8 @@ tests/unit/module-composition-fixture.test.ts` sebelum PR.
 tests/unit/module-composition-fixture.test.ts
 tests/unit/extension-check-fixtures.test.ts`
 - `bun run repo:inventory:check` (bila jumlah test/file berubah)
-- `bun run check` penuh sebelum PR (docs-only + kontrak TypeScript +
+- `bun run check` penuh sebelum PR, kecuali agent di server tempat ia bekerja
+  (`AGENTS.md` langkah 7) (docs-only + kontrak TypeScript +
   fixture, tanpa migration/endpoint baru — jangan asumsikan
   `db:migrate`/`api:spec:check` perlu berubah kecuali Anda benar-benar
   menambah tabel/rute baru di base).
