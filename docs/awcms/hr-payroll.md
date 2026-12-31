@@ -607,7 +607,9 @@ screen, and no run, payslip or payment reads an account yet.
 - **Keys.** `HR_PAYOUT_ENCRYPTION_KEYS` and `HR_PAYOUT_HASH_KEYS` are two rings that share no
   key. Without a usable pair, adding, revealing and re-keying answer
   `503 PAYOUT_ENCRYPTION_UNAVAILABLE` and store nothing; the masked list works.
-- **Rotation.** Put the new key first in the ring, deploy, then call
+- **Rotation.** Two steps. First add the new key as the **second** entry of the ring
+  (the first key still writes), deploy everywhere, so every process can read rows under
+  the new key. Then move the new key to the **first** place, deploy, and call
   `POST /payout-accounts/rekey` in **every tenant** until `next` is `null` and `remaining` is 0. `bun run security:readiness` counts the rows per key id over all tenants. Remove an old
   key only when no row and no retained backup needs it. A row that cannot be opened is
   left as it is and stays in the count.

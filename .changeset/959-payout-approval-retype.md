@@ -15,5 +15,5 @@ Approving a payout account now asks for the account number again (#959, owner de
 - A person who has revealed an account number, under any login, may not approve
   it (`403 PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`).
 - An approval is refused (`403 PAYOUT_ACCOUNT_NOT_INDEPENDENT`) when the
-  proposer or the approver is paid to the number and the account is for another
-  employee.
+  proposer or the approver is, or was, paid to the number and the account is for
+  another employee.

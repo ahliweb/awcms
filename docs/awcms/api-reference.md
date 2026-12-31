@@ -16916,7 +16916,7 @@ Gated by `hr_payroll.payout_accounts.update`. Nobody is paid to the account unti
 - **operationId**: `hrPayrollPayoutAccountApprove`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, and sends the account number again from the source document. It is compared as a keyed hash; a number that does not match is 409 `PAYOUT_ACCOUNT_NUMBER_MISMATCH`, audited without the number. One login gets 5 wrong numbers in 60 minutes; after that every approval of that login is 429 with `Retry-After` and nothing is compared. A person who has revealed the number, under any login of theirs, may not approve it: 403 `PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`. It is also refused when the proposer or the approver is paid to the number through an account of another employee: 403 `PAYOUT_ACCOUNT_NOT_INDEPENDENT`, which does not say which of the two, and no acknowledgement lifts it. A reveal of this proposal is answered before the number is compared; a reveal of the same number on another row, and the account of the proposer or approver, only after it matched. Each refusal is audited without the number. An account that another employee has is 409 `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED` until the request says `acknowledgeSharedAccount: true`; the answer does not say who the other employee is. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, and sends the account number again from the source document. It is compared as a keyed hash; a number that does not match is 409 `PAYOUT_ACCOUNT_NUMBER_MISMATCH`, audited without the number. One login gets 5 wrong numbers in 60 minutes; after that every approval of that login is 429 with `Retry-After` and nothing is compared. A person who has revealed the number, under any login of theirs, may not approve it: 403 `PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`. It is also refused when the proposer or the approver is paid, or was paid, to the number through an account of another employee: 403 `PAYOUT_ACCOUNT_NOT_INDEPENDENT`, which does not say which of the two, and no acknowledgement lifts it. A reveal of this proposal is answered before the number is compared; a reveal of the same number on another row, and the account of the proposer or approver, only after it matched. Each refusal is audited without the number. An account that another employee has, or had in force, is 409 `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED` until the request says `acknowledgeSharedAccount: true`; the answer does not say who the other employee is. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -18398,6 +18398,60 @@ Creates a single-use `state` (256 random bits, stored only as a SHA-256, bound t
 | 422    | `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `AUTH_MODE_INVALID`, `PROVIDER_ADAPTER_UNAVAILABLE`, `SCOPES_NOT_PERMITTED` or `SCOPE_UNRESOLVED`. A `businessScope` the caller does not hold (or an omitted one, for a scope-confined caller) is `403 ACCESS_DENIED`. | [`ApiError`](#standard-error-envelope) |
 | 429    | `TOO_MANY_PENDING`.                                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/channel-accounts/provider-apps/{provider}` — Store or replace the tenant's own provider app (WRITE-ONLY).
+
+- **operationId**: `writeChannelProviderApp`
+- **Security**: bearerAuth + tenantHeader
+
+Stores the public app id and, as envelope-encrypted ciphertext in the channel secret vault (purpose `provider_app_secret`), the app secret of the tenant's own app for Instagram, Facebook or TikTok (Issue #2358, ADR-0205). YouTube uses the app of the deployment and has no entry here. There is no GET: the secret is read by the token jobs only, and neither the response, the audit row, the stored idempotency response nor any log carries it. Storing an app switches no provider on, and no connector uses it yet.
+
+HIGH-RISK: `channel_accounts.provider_apps.configure` declares `requiresMfaEnrolment` (`403 MFA_ENROLMENT_REQUIRED` without a factor); a person with a factor must also present a fresh step-up (`403 STEP_UP_REQUIRED`); the app is tenant-wide, so the permission must come from a tenant-wide grant and the caller must not be confined to business scopes (`403 ACCESS_DENIED`); `Idempotency-Key` is required; the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Stored.                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                     | [`ApiError`](#standard-error-envelope) |
+
+### `DELETE /api/v1/channel-accounts/provider-apps/{provider}` — Remove the tenant's own provider app and erase its secret.
+
+- **operationId**: `removeChannelProviderApp`
+- **Security**: bearerAuth + tenantHeader
+
+Deletes the app of this provider and hard-deletes the ciphertext of its secret. It needs no key ring. Guarded like the write: `channel_accounts.provider_apps.configure` with MFA enrolment, a tenant-wide caller, a conditional step-up, `Idempotency-Key` and a `warning` audit row. `404` when the tenant has no app for the provider. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential. It also works while channel accounts are switched off for the deployment.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Removed.                                                                                                       | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/channel-accounts/providers` — The provider capability matrix v1, as the code enforces it.
 
@@ -25094,10 +25148,10 @@ _No properties declared._
 
 ### Schema: HrPayrollPayoutAccountApprovalInput
 
-| Field                      | Type    | Required | Nullable | Description                                                                                                       |
-| -------------------------- | ------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `accountNumber`            | string  | yes      | no       | The number typed again from the source document. 5 to 34 letters and digits after spaces and hyphens are removed. |
-| `acknowledgeSharedAccount` | boolean | no       | no       | Send true after `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`: the approver saw that another employee has this account.     |
+| Field                      | Type    | Required | Nullable | Description                                                                                                          |
+| -------------------------- | ------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
+| `accountNumber`            | string  | yes      | no       | The number typed again from the source document. 5 to 34 letters and digits after spaces and hyphens are removed.    |
+| `acknowledgeSharedAccount` | boolean | no       | no       | Send true after `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`: the approver saw that another employee has or had this account. |
 
 **Example**
 

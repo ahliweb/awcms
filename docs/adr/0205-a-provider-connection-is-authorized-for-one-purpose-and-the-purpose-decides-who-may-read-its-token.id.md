@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md)
 
-<!-- i18n-source-hash: sha256:41edca2d28e3514c96a79c1318407a01b6ff5a945a65d6eebdf8bff4ae31111b -->
+<!-- i18n-source-hash: sha256:98cfe200ee3a1c1c5b181a4ad173df9747a87b9b299e19aace4cde76ee644aaf -->
 
 # ADR-0205 — Koneksi penyedia diotorisasi untuk satu tujuan, dan tujuan itu menentukan siapa yang boleh membaca tokennya
 
@@ -35,7 +35,12 @@ orangnya, sehingga:
    tujuan saat didaftarkan, dan koneksi bertujuan lain ditolak.
 4. **App penyedia milik tenant** untuk Instagram, Facebook, dan TikTok, dan milik
    deployment untuk YouTube (pemilik). Ini menggantikan ADR-0174 Q4 untuk koneksi
-   percakapan. Kodenya datang di slice berikutnya.
+   percakapan. Pemilik memutuskan pada 31 Desember 2026 bahwa app secret
+   disimpan terenkripsi di database, diisi tenant di layar admin, dan hanya
+   dibaca job token. `sql/1410` menyimpannya di vault rahasia channel (purpose
+   `provider_app_secret`) dan `PUT`/`DELETE /provider-apps/{provider}` menulis
+   dan menghapusnya. Layar admin dan connector yang memakai app itu datang di
+   slice berikutnya.
 5. **Kapabilitas membutuhkan scope yang diberikan orangnya.** Pada koneksi
    percakapan, `reply`, `dm`, `comments`, dan `inbound` ditolak dengan
    `SCOPE_NOT_GRANTED` bila scope-nya tidak ada, saat dicatat dan sekali lagi pada

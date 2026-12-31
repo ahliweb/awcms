@@ -649,6 +649,9 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         ALL_PERMISSIONS.filter(
           (key) =>
             key !== "channel_accounts.credentials.manage" &&
+            // MFA enrolment, step-up and tenant-wide caller (Issue #2358):
+            // channel-provider-apps.integration.test.ts.
+            key !== "channel_accounts.provider_apps.configure" &&
             // PLATFORM + MFA enrolment (ADR-0170, audit L3): its own test below.
             key !== "channel_accounts.account_claims.revoke"
         ).sort()

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:7c6a7bf21ce1f4c13b735a668df48f00fe019c5a468de95ac1feb92b962baf6d -->
+<!-- i18n-source-hash: sha256:5f4ba030f0e3a27b5e1625b05584ca60d7214d6892a4b88ebbbf44d88d56b248 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -642,8 +642,10 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   berbagi kunci. Tanpa pasangan yang dapat dipakai, menambah, reveal, dan rekey menjawab
   `503 PAYOUT_ENCRYPTION_UNAVAILABLE` dan tidak menyimpan apa pun; daftar ber-mask tetap
   berfungsi.
-- **Rotasi.** Taruh kunci baru di urutan pertama ring, deploy, lalu panggil
-  `POST /payout-accounts/rekey` di **setiap tenant** sampai `next` bernilai `null` dan
+- **Rotasi.** Dua langkah. Pertama, tambahkan kunci baru sebagai entri **kedua** ring
+  (kunci pertama tetap menulis), deploy ke semua tempat, agar setiap proses dapat membaca
+  baris di bawah kunci baru. Lalu pindahkan kunci baru ke urutan **pertama**, deploy, dan
+  panggil `POST /payout-accounts/rekey` di **setiap tenant** sampai `next` bernilai `null` dan
   `remaining` 0. `bun run security:readiness` menghitung baris per id kunci di semua tenant.
   Hapus kunci lama hanya bila tidak ada baris dan tidak ada backup tersimpan yang
   membutuhkannya. Baris yang tidak dapat dibuka dibiarkan apa adanya dan tetap ikut

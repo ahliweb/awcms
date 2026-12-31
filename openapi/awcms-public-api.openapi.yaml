@@ -11806,6 +11806,166 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/channel-accounts/provider-apps/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - facebook
+            - instagram
+            - tiktok
+    put:
+      operationId: writeChannelProviderApp
+      tags:
+        - Channel Accounts
+      summary: Store or replace the tenant's own provider app (WRITE-ONLY).
+      description: |-
+        Stores the public app id and, as envelope-encrypted ciphertext in the channel secret vault (purpose `provider_app_secret`), the app secret of the tenant's own app for Instagram, Facebook or TikTok (Issue #2358, ADR-0205). YouTube uses the app of the deployment and has no entry here. There is no GET: the secret is read by the token jobs only, and neither the response, the audit row, the stored idempotency response nor any log carries it. Storing an app switches no provider on, and no connector uses it yet.
+
+        HIGH-RISK: `channel_accounts.provider_apps.configure` declares `requiresMfaEnrolment` (`403 MFA_ENROLMENT_REQUIRED` without a factor); a person with a factor must also present a fresh step-up (`403 STEP_UP_REQUIRED`); the app is tenant-wide, so the permission must come from a tenant-wide grant and the caller must not be confined to business scopes (`403 ACCESS_DENIED`); `Idempotency-Key` is required; the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - appId
+                - appSecret
+              additionalProperties: false
+              properties:
+                appId:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: The public app id. Digits only (at most 32) for Facebook and Instagram; letters and digits for TikTok.
+                appSecret:
+                  type: string
+                  minLength: 16
+                  maxLength: 128
+                  writeOnly: true
+                  description: The app secret. Letters and digits for Facebook and Instagram; printable ASCII without a space for TikTok. Never echoed, in a response or in an error message.
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  provider: instagram
+                  replaced: false
+                  cipherVersion: 1
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - provider
+                      - replaced
+                      - cipherVersion
+                    properties:
+                      provider:
+                        type: string
+                      replaced:
+                        type: boolean
+                      cipherVersion:
+                        type: integer
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: removeChannelProviderApp
+      tags:
+        - Channel Accounts
+      summary: Remove the tenant's own provider app and erase its secret.
+      description: "Deletes the app of this provider and hard-deletes the ciphertext of its secret. It needs no key ring. Guarded like the write: `channel_accounts.provider_apps.configure` with MFA enrolment, a tenant-wide caller, a conditional step-up, `Idempotency-Key` and a `warning` audit row. `404` when the tenant has no app for the provider. A support session is refused (`403 SUPPORT_SESSION_FORBIDDEN`), and so is a machine credential. It also works while channel accounts are switched off for the deployment."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  provider: instagram
+                  removed: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - provider
+                      - removed
+                    properties:
+                      provider:
+                        type: string
+                      removed:
+                        type: boolean
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/channel-accounts/providers:
     get:
       operationId: listChannelProviders
@@ -23891,7 +24051,7 @@ paths:
       tags:
         - HR Payroll
       summary: Approve a payout account
-      description: "Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, and sends the account number again from the source document. It is compared as a keyed hash; a number that does not match is 409 `PAYOUT_ACCOUNT_NUMBER_MISMATCH`, audited without the number. One login gets 5 wrong numbers in 60 minutes; after that every approval of that login is 429 with `Retry-After` and nothing is compared. A person who has revealed the number, under any login of theirs, may not approve it: 403 `PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`. It is also refused when the proposer or the approver is paid to the number through an account of another employee: 403 `PAYOUT_ACCOUNT_NOT_INDEPENDENT`, which does not say which of the two, and no acknowledgement lifts it. A reveal of this proposal is answered before the number is compared; a reveal of the same number on another row, and the account of the proposer or approver, only after it matched. Each refusal is audited without the number. An account that another employee has is 409 `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED` until the request says `acknowledgeSharedAccount: true`; the answer does not say who the other employee is. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, and sends the account number again from the source document. It is compared as a keyed hash; a number that does not match is 409 `PAYOUT_ACCOUNT_NUMBER_MISMATCH`, audited without the number. One login gets 5 wrong numbers in 60 minutes; after that every approval of that login is 429 with `Retry-After` and nothing is compared. A person who has revealed the number, under any login of theirs, may not approve it: 403 `PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`. It is also refused when the proposer or the approver is paid, or was paid, to the number through an account of another employee: 403 `PAYOUT_ACCOUNT_NOT_INDEPENDENT`, which does not say which of the two, and no acknowledgement lifts it. A reveal of this proposal is answered before the number is compared; a reveal of the same number on another row, and the account of the proposer or approver, only after it matched. Each refusal is audited without the number. An account that another employee has, or had in force, is 409 `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED` until the request says `acknowledgeSharedAccount: true`; the answer does not say who the other employee is. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -57960,7 +58120,7 @@ components:
         acknowledgeSharedAccount:
           type: boolean
           default: false
-          description: "Send true after `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`: the approver saw that another employee has this account."
+          description: "Send true after `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`: the approver saw that another employee has or had this account."
     HrPayrollPayoutAccountInput:
       type: object
       additionalProperties: false
