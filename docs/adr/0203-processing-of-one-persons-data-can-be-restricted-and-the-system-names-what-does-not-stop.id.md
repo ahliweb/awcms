@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:dca4ad0f657614c179c604666454e162a23e543182b5687f995d940fd4086b2e -->
+<!-- i18n-source-hash: sha256:75448d5ea67dd4b9e9314ae0aebe812532cf821def1f086622264f534a8e7c6f -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -368,23 +368,30 @@ Pemilik memilih satu jawaban lagi pada 2 Januari 2027, lewat dialog pilihan, unt
 [#1397](https://github.com/ahliweb/awcms/issues/1397):
 
 12. **Pembatasan juga menahan tiga riwayat yang diarsipkan:** event penugasan business scope,
-    transisi status tenant, dan replay event. Untuk sekarang berkas arsipnya disimpan tanpa
+    transisi status tenant, dan replay event. Setiap akun yang disebut sebuah baris
+    menahannya, termasuk yang hanya bertindak. Untuk sekarang berkas arsipnya disimpan tanpa
     batas waktu.
 
-    Cara butir 12 dibangun (tafsiran atas keputusan itu, bukan keputusan pemilik tambahan):
-    - Baris-baris ini umumnya menyebut orang sebagai yang bertindak, dan dua tabelnya tidak
-      menyebut orang lain. Jadi setiap akun yang disebut sebuah baris menahannya:
-      `actor_tenant_user_id`, `requested_by`, dan pemegang penugasan di balik sebuah event.
-      Ini berbeda dari butir 10 hanya untuk ketiga tabel ini. Registry data subjek sudah
-      mengklasifikasikan kolom-kolom itu sebagai milik orangnya (`subject`).
+    Dua jawaban pemilik lagi pada 2 Januari 2027, lewat dialog pilihan:
+    - **Kolom pelaku ikut menahan** (`actor_tenant_user_id`, `requested_by`), bersama pemegang
+      penugasan di balik sebuah event. Ini berbeda dari butir 10, hanya untuk ketiga tabel
+      ini. Tanpa itu dua tabelnya, yang tidak menyebut orang lain, tidak akan pernah ditahan.
+    - **Diterima:** lewat dry run, admin tenant mungkin dapat mengenali bahwa seorang operator
+      platform tertentu punya permintaan pembatasan yang terbuka. Catatan dan alasannya tidak
+      ditampilkan.
+
+    Cara butir 12 dibangun:
+    - Registry data subjek sudah mengklasifikasikan kolom pelaku sebagai milik orangnya
+      (`subject`).
     - Baris yang ditahan tidak disalin ke arsip dan tidak dihapus, dan dry run menghitungnya
       sebagai ditahan. Syaratnya bagian dari setiap pernyataan, sebelum `LIMIT`-nya. Bila tidak
       dapat dijawab, tidak ada baris tabel itu yang diarsipkan atau dihapus. Tidak ada lantai
       database untuk syarat ini.
+    - Permintaan yang dicatat saat sebuah pass arsip sedang berjalan masih mungkin mendapati
+      barisnya sudah disalin ke arsip. Barisnya tidak dihapus.
     - Operator yang mengubah status tenant adalah akun tenant platform, dan pembatasannya
       dicatat di sana. Job membacanya dengan konteks dan kunci retensi tenant itu, hanya untuk
-      akun yang disebut barisnya. Karena itu sebuah tenant dapat melihat bahwa sebagian baris
-      transisinya ditahan.
+      akun yang disebut barisnya.
     - Akun yang tidak ditemukan mempertahankan barisnya. Akun yang penghapusannya sudah selesai
       tidak.
 

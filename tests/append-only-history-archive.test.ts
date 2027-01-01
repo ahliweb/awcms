@@ -30,6 +30,7 @@ import {
   WORKER_ROLE_GRANTS
 } from "../scripts/security-readiness";
 import { resetDatabaseCircuitBreakerForTests } from "../src/lib/database/circuit-breaker";
+import { TENANT_RETENTION_LOCK_NAMESPACE } from "../src/lib/database/tenant-retention-lock";
 import { listModules } from "../src/modules";
 import type {
   HighVolumeTableDescriptor,
@@ -278,9 +279,9 @@ function harness(
 
     return [];
   };
-  const tx = ((first: unknown) => {
+  const tx = ((first: unknown, ...values: unknown[]) => {
     if (Array.isArray(first) && "raw" in first) {
-      return Promise.resolve(answer((first as string[]).join("?")));
+      return Promise.resolve(answer((first as string[]).join("?"), values));
     }
 
     return first;
@@ -295,7 +296,12 @@ function harness(
     ((first: TemplateStringsArray) =>
       Promise.resolve(answer(first.join("?")))) as unknown as Bun.SQL,
     {
-      begin: async (callback: (t: Bun.SQL) => Promise<unknown>) => callback(tx)
+      begin: async (callback: (t: Bun.SQL) => Promise<unknown>) => {
+        // Marks where a transaction starts, for the order within one.
+        bound.push({ text: "BEGIN", values: [] });
+
+        return callback(tx);
+      }
     }
   );
   /** Statements that read, mark or delete rows of one of the three tables. */
@@ -693,6 +699,49 @@ describe("a processing restriction holds the row (ADR-0203)", () => {
 
     expect(removal.values).toContain(`${PLATFORM}:free`);
     expect(removal.values.join()).not.toContain("restricted");
+  });
+
+  test("the copy and the delete lock the platform tenant before they ask about it", async () => {
+    const { sql, bound } = harness({ operators: ["free"], free: ["free"] });
+
+    await run(sql, fakePort().port, { archiveStoreConfigured: true });
+
+    const transactions: (typeof bound)[] = [];
+
+    for (const statement of bound) {
+      if (statement.text === "BEGIN") transactions.push([]);
+      else transactions.at(-1)?.push(statement);
+    }
+
+    const table = HISTORIES[1].table;
+
+    for (const start of [
+      `SELECT r.* FROM ${table} `,
+      `DELETE FROM ${table} `
+    ]) {
+      const writing = transactions.filter((statements) =>
+        statements.some(({ text }) => text.startsWith(start))
+      );
+
+      expect(writing.length).toBeGreaterThan(0);
+      for (const statements of writing) {
+        const locked = statements.findIndex(
+          ({ text, values }) =>
+            text.includes("pg_advisory_xact_lock_shared") &&
+            values.includes(PLATFORM)
+        );
+        const asked = statements.findIndex(({ text }) =>
+          text.startsWith("SELECT u.id FROM awcms_tenant_users")
+        );
+
+        expect(locked).toBeGreaterThanOrEqual(0);
+        expect(statements[locked]!.values).toEqual([
+          TENANT_RETENTION_LOCK_NAMESPACE,
+          PLATFORM
+        ]);
+        expect(locked).toBeLessThan(asked);
+      }
+    }
   });
 
   test("the dry run counts the held rows apart, and a wholly held table raises no store alarm", async () => {

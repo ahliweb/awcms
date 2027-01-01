@@ -305,10 +305,14 @@ was acted on:
   statements only; the database policies of `sql/1590` do not ask.
 - An operator belongs to the platform tenant. The job reads that tenant's
   restrictions under its own context and retention lock, for the accounts the
-  rows name only.
+  rows name only. Accepted by the owner: through the dry run a tenant admin may
+  be able to identify that a named platform operator has an open restriction
+  request. No note and no reason is shown.
 - An account that cannot be found keeps its row. An account whose erasure has
   completed does not.
-- Archive files written before the request are not changed.
+- Archive files written before the request are not changed. A request recorded
+  while an archive pass is running may still find the row copied; the row is not
+  deleted.
 
 **Deploy step for `sql/1590`.**
 

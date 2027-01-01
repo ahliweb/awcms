@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:d42830da8300610e59b60cb492d1a8640a746d4b906aacd9bff13ccd14bebed8 -->
+<!-- i18n-source-hash: sha256:089eaf4dbcf51a83dd804657903a111000a17f883e0fba2ed45b1573a8bcc14b -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -313,10 +313,14 @@ yang bertindak maupun yang dikenai tindakan:
   pernyataan job; kebijakan database `sql/1590` tidak bertanya.
 - Operator adalah akun tenant platform. Job membaca pembatasan tenant itu dengan
   konteks dan kunci retensi tenant itu sendiri, hanya untuk akun yang disebut
-  barisnya.
+  barisnya. Diterima pemilik: lewat dry run, admin tenant mungkin dapat
+  mengenali bahwa seorang operator platform tertentu punya permintaan pembatasan
+  yang terbuka. Catatan dan alasannya tidak ditampilkan.
 - Akun yang tidak ditemukan mempertahankan barisnya. Akun yang penghapusannya
   sudah selesai tidak.
-- Berkas arsip yang ditulis sebelum permintaan tidak diubah.
+- Berkas arsip yang ditulis sebelum permintaan tidak diubah. Permintaan yang
+  dicatat saat sebuah pass arsip sedang berjalan masih mungkin mendapati barisnya
+  sudah disalin; barisnya tidak dihapus.
 
 **Langkah deploy untuk `sql/1590`.**
 

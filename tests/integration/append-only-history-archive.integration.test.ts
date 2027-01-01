@@ -37,6 +37,7 @@ import {
   pinTriggerFunction
 } from "../../scripts/security-readiness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { lockTenantRetentionExclusive } from "../../src/lib/database/tenant-retention-lock";
 import { listModules } from "../../src/modules";
 import {
   runDataLifecycleArchivePurge,
@@ -202,6 +203,23 @@ const plan = (entry: History) =>
   withTenantOrThrow(getWorkerRoleSql(), TENANT, (tx) =>
     planLifecycleDryRun(tx, descriptorOf(entry), TENANT, [], new Date())
   );
+
+/** Until a session of this database waits for an advisory lock. */
+async function lockWaiter(): Promise<void> {
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    const [row] = (await getAdminSql()`
+      SELECT count(*)::int AS waiting FROM pg_locks
+      WHERE locktype = 'advisory' AND NOT granted
+        AND database = (SELECT oid FROM pg_database
+                        WHERE datname = current_database())
+    `) as { waiting: number }[];
+
+    if (row!.waiting > 0) return;
+    await Bun.sleep(20);
+  }
+
+  throw new Error("nothing waited for a lock");
+}
 
 async function present(table: string, ids: string[]): Promise<string[]> {
   const rows = (await getAdminSql().unsafe(`SELECT id FROM ${table}`)) as {
@@ -618,6 +636,53 @@ suite("archive, then delete, of the append-only histories (#1397)", () => {
       await withdraw(restriction);
     }
   });
+
+  workerTest(
+    "a copy waits for a restriction being recorded in the platform tenant",
+    async () => {
+      const transitions = HISTORIES[1]!;
+      const operator = await person(PLATFORM);
+      const held = await history(transitions, transitions.days + 1, TENANT, {
+        actor_tenant_id: `'${PLATFORM}'`,
+        actor_tenant_user_id: `'${operator.userId}'`
+      });
+      const inserted = Promise.withResolvers<void>();
+      const commit = Promise.withResolvers<void>();
+      const recorder = getAdminSql().begin(async (tx) => {
+        await lockTenantRetentionExclusive(tx, PLATFORM);
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`
+          INSERT INTO awcms_processing_restrictions
+            (tenant_id, profile_id, received_at, request_note, recorded_by)
+          VALUES (${PLATFORM}, ${operator.profileId}, now(),
+                  'Asked by letter.', gen_random_uuid())
+        `;
+        inserted.resolve();
+        await commit.promise;
+      });
+      await Promise.race([inserted.promise, recorder]);
+
+      const pass = runGenericArchivePass(
+        getWorkerRoleSql(),
+        descriptorOf(transitions),
+        TENANT,
+        new Date(Date.now() - transitions.days * 86_400_000),
+        createLocalArchiveAdapter(archiveRoot),
+        "test-1397"
+      );
+
+      try {
+        await lockWaiter();
+      } finally {
+        commit.resolve();
+        await Promise.allSettled([recorder, pass]);
+      }
+
+      expect((await pass).count).toBe(0);
+      expect(await marked(transitions.table)).toBe(0);
+      expect(await present(transitions.table, [held])).toEqual([held]);
+    }
+  );
 
   workerTest(
     "an account whose person cannot be found keeps the row",

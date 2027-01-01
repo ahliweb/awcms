@@ -347,23 +347,29 @@ The owner chose one more answer on 2 January 2027, in a choice dialogue, for
 [#1397](https://github.com/ahliweb/awcms/issues/1397):
 
 12. **A restriction also holds the three archived histories:** business scope assignment
-    events, tenant status transitions and event replays. Their archive files stay with no time
-    limit for now.
+    events, tenant status transitions and event replays. Every account a row names holds it,
+    the one who only acted included. Their archive files stay with no time limit for now.
 
-    How point 12 is built (a reading of the decision, not a further decision of the owner):
-    - A row names people mostly as the one who acted, and two of the tables name nobody else.
-      So every account a row names holds it: `actor_tenant_user_id`, `requested_by`, and the
-      holder of the assignment behind an event. This differs from point 10 for these three
-      tables only. The subject-data registry already classifies these columns as the person's
-      own (`subject`).
+    Two further answers of the owner on 2 January 2027, in a choice dialogue:
+    - **The actor columns hold too** (`actor_tenant_user_id`, `requested_by`), together with
+      the holder of the assignment behind an event. This differs from point 10, for these
+      three tables only. Without it two of the tables, which name nobody else, would never be
+      held.
+    - **Accepted:** through the dry run a tenant admin may be able to identify that a named
+      platform operator has an open restriction request. No note and no reason is shown.
+
+    How point 12 is built:
+    - The subject-data registry already classifies the actor columns as the person's own
+      (`subject`).
     - A held row is neither copied to the archive nor deleted, and the dry run counts it as
       held. The condition is part of each statement, before its `LIMIT`. When it cannot be
       answered, nothing of that table is archived or deleted. There is no database floor for
       this condition.
+    - A request recorded while an archive pass is running may still find the row copied to the
+      archive. The row is not deleted.
     - The operator of a tenant status change belongs to the platform tenant, and the
       restriction is recorded there. The job reads it under that tenant's context and
-      retention lock, for the accounts the rows name only. A tenant can therefore see that
-      some of its transition rows are held.
+      retention lock, for the accounts the rows name only.
     - An account that cannot be found keeps its row. An account whose erasure has completed
       does not.
 
