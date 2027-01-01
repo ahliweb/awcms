@@ -8,6 +8,7 @@
  * Gated on `DATABASE_URL`, `psql`, `pg_dump` and `pg_restore`.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -102,7 +103,7 @@ function replayAs(actor: string, ...args: string[]) {
         ERASURE_REPLAY_OWNER_DATABASE_URL: liveUrl(),
         BACKUP_ALLOW_PLAINTEXT: "1",
         // Invented: a repeated removal of a suppressed address is keyed with it.
-        EMAIL_RECIPIENT_HASH_KEYS: `k1:${Buffer.alloc(32, 7).toString("base64")}`
+        EMAIL_RECIPIENT_HASH_KEYS: `k1:${randomBytes(32).toString("base64")}`
       }
     }
   );
