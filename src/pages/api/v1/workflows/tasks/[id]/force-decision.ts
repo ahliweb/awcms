@@ -21,6 +21,7 @@ import {
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../../../../../modules/_shared/idempotency";
+import { checkRouteRateLimit } from "../../../../../../modules/_shared/route-rate-limit";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import { recordCounter } from "../../../../../../lib/observability/metrics-port";
 import {
@@ -59,7 +60,14 @@ type ForceDecisionRequestBody = { decision?: unknown; reason?: unknown };
  * own instance and also holds `workflow.recovery.force_decide` could
  * force-approve their own request, structurally bypassing quorum.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
+export const POST: APIRoute = async ({
+  request,
+  params,
+  cookies,
+  locals,
+  clientAddress,
+  routePattern
+}) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
   const taskId = params.id;
 
@@ -120,6 +128,21 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
         guardRequest
       );
       if (!auth.allowed) return auth.denied;
+
+      // ADR-0193 step 4: the guard reads the task row in this transaction (the
+      // self-approval denial needs the requester), which the route factory
+      // cannot express, so the limiter is charged here: after ALLOW, before the
+      // input refusals and the idempotency lookup.
+      const limited = await checkRouteRateLimit({
+        rateLimit: { class: "sensitive_write" },
+        request,
+        routePattern,
+        clientAddress,
+        tenantId,
+        auth,
+        tx
+      });
+      if (limited) return limited;
 
       // Allowed — so the caller is entitled to hear what is actually wrong, and
       // the decision log now carries the row saying they were here.

@@ -248,20 +248,8 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/tenant/domains/[id]/verify.ts",
   "src/pages/api/v1/tenant/domains/index.ts",
   "src/pages/api/v1/tenant/modules/index.ts",
-  "src/pages/api/v1/workflows/definitions/[id].ts",
-  "src/pages/api/v1/workflows/definitions/[id]/new-version.ts",
-  "src/pages/api/v1/workflows/definitions/[id]/publish.ts",
-  "src/pages/api/v1/workflows/definitions/[id]/retire.ts",
-  "src/pages/api/v1/workflows/definitions/[id]/validate.ts",
-  "src/pages/api/v1/workflows/definitions/index.ts",
-  "src/pages/api/v1/workflows/delegations/[id]/revoke.ts",
-  "src/pages/api/v1/workflows/delegations/index.ts",
-  "src/pages/api/v1/workflows/instances/[id].ts",
-  "src/pages/api/v1/workflows/instances/[id]/cancel.ts",
   "src/pages/api/v1/workflows/tasks/[id]/decisions.ts",
-  "src/pages/api/v1/workflows/tasks/[id]/force-decision.ts",
-  "src/pages/api/v1/workflows/tasks/[id]/reassign.ts",
-  "src/pages/api/v1/workflows/tasks/index.ts"
+  "src/pages/api/v1/workflows/tasks/[id]/force-decision.ts"
 ];
 
 async function* walk(

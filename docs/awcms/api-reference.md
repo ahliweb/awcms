@@ -4190,12 +4190,13 @@ Creates a draft version 1 (or the next draft version if the workflowKey already 
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Draft definition created.   | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Draft definition created.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/workflows/definitions/{id}` — Get a workflow definition and its full version history.
 
@@ -4236,14 +4237,15 @@ Creates a draft version 1 (or the next draft version if the workflowKey already 
 
 **Responses**
 
-| Status | Description                    | Schema                                 |
-| ------ | ------------------------------ | -------------------------------------- |
-| 200    | Draft definition updated.      | object                                 |
-| 400    | Validation error.              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.            | [`ApiError`](#standard-error-envelope) |
-| 409    | The definition is not a draft. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Draft definition updated.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The definition is not a draft.                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/workflows/definitions/{id}` — Soft-delete a draft workflow definition (idempotent, audited).
 
@@ -4264,13 +4266,14 @@ High-risk — requires Idempotency-Key. 409 for any non-draft (published/retired
 
 **Responses**
 
-| Status | Description                                                                        | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Draft definition soft-deleted.                                                     | object                                 |
-| 401    | Missing or invalid session.                                                        | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                        | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request, or the definition is not a draft. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Draft definition soft-deleted.                                                                                 | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request, or the definition is not a draft.                             | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/workflows/definitions/{id}/new-version` — Fork a new draft version from an existing definition.
 
@@ -4286,12 +4289,13 @@ High-risk — requires Idempotency-Key. 409 for any non-draft (published/retired
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | New draft version created.  | object                                 |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | New draft version created.                                                                                     | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/workflows/definitions/{id}/publish` — Publish/activate a draft workflow definition version (idempotent, audited).
 
@@ -4310,14 +4314,15 @@ Transitions draft to active, retiring any previously-active version of the same 
 
 **Responses**
 
-| Status | Description                                                                        | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Definition published.                                                              | object                                 |
-| 400    | Validation error.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                        | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                        | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request, or the definition is not a draft. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Definition published.                                                                                          | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request, or the definition is not a draft.                             | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/workflows/definitions/{id}/retire` — Voluntarily retire an active workflow definition version (idempotent, audited).
 
@@ -4334,13 +4339,14 @@ Transitions draft to active, retiring any previously-active version of the same 
 
 **Responses**
 
-| Status | Description                                                                       | Schema                                 |
-| ------ | --------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Definition retired.                                                               | object                                 |
-| 401    | Missing or invalid session.                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request, or the definition is not active. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Definition retired.                                                                                            | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request, or the definition is not active.                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/workflows/definitions/{id}/validate` — Dry-run validate a workflow definition graph (stored, or a candidate in the body).
 
@@ -4360,12 +4366,13 @@ Read-only, non-persisting. Never fails the HTTP call for an invalid graph — re
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Validation result.          | object                                 |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Validation result.                                                                                             | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/workflows/delegations` — List workflow delegations.
 
@@ -4405,13 +4412,14 @@ A tenant user can only delegate their OWN standing. High-risk — requires Idemp
 
 **Responses**
 
-| Status | Description                                      | Schema                                 |
-| ------ | ------------------------------------------------ | -------------------------------------- |
-| 200    | Delegation created.                              | object                                 |
-| 400    | Validation error.                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                      | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Delegation created.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request.                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/workflows/delegations/{id}/revoke` — Revoke a workflow delegation (delegator only, idempotent, audited).
 
@@ -4430,13 +4438,14 @@ A tenant user can only delegate their OWN standing. High-risk — requires Idemp
 
 **Responses**
 
-| Status | Description                                      | Schema                                 |
-| ------ | ------------------------------------------------ | -------------------------------------- |
-| 200    | Delegation revoked.                              | object                                 |
-| 401    | Missing or invalid session.                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                      | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                              | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Delegation revoked.                                                                                            | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request.                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/workflows/instances/{id}` — Get a workflow instance's detail and immutable action history.
 
@@ -4476,13 +4485,14 @@ A tenant user can only delegate their OWN standing. High-risk — requires Idemp
 
 **Responses**
 
-| Status | Description                                                                      | Schema                                 |
-| ------ | -------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Instance cancelled, along with every one of its pending tasks.                   | object                                 |
-| 400    | Validation error.                                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                      | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request, or the instance is not pending. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Instance cancelled, along with every one of its pending tasks.                                                 | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request, or the instance is not pending.                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/workflows/tasks` — Consolidated approval inbox — keyset-paginated, filterable task list.
 
@@ -4529,14 +4539,15 @@ The task completes only once its quorum rule is satisfied; the instance advances
 
 **Responses**
 
-| Status | Description                                                                                        | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Decision recorded.                                                                                 | object                                 |
-| 400    | Validation error.                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC/self-approval, or the caller is not an eligible decider for this task.  | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request, or the task's decision has already been recorded. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Decision recorded.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC/self-approval, or the caller is not an eligible decider for this task.              | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request, or the task's decision has already been recorded.             | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/workflows/tasks/{id}/force-decision` — Administrative recovery — force-approve/force-reject a pending task, bypassing quorum (idempotent, audited).
 
@@ -4555,14 +4566,15 @@ The task completes only once its quorum rule is satisfied; the instance advances
 
 **Responses**
 
-| Status | Description                                                                  | Schema                                 |
-| ------ | ---------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Task force-decided and the instance advanced accordingly.                    | object                                 |
-| 400    | Validation error.                                                            | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                  | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                  | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                          | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request, or the task is not pending. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Task force-decided and the instance advanced accordingly.                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request, or the task is not pending.                                   | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/workflows/tasks/{id}/reassign` — Administrative recovery — reassign a pending task to another tenant user (idempotent, audited).
 
@@ -4589,6 +4601,7 @@ The task completes only once its quorum rule is satisfied; the instance advances
 | 403    | Access denied by RBAC/ABAC.                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 409    | Idempotency-Key reused with a different request, the task is not pending, or the target has already decided this task (reassigning to them would let one person's authority count twice toward quorum). | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                          | [`ApiError`](#standard-error-envelope) |
 
 ## Email
 

@@ -679,12 +679,32 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/roles/{id}":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/workflows/definitions/{id}/new-version":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/definitions/{id}/publish":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/definitions/{id}/retire":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/definitions/{id}/validate":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/delegations":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/delegations/{id}/revoke":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/instances/{id}/cancel":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/tasks/{id}/decisions":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/tasks/{id}/force-decision":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/workflows/tasks/{id}/reassign":
+          "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/offices/{id}/restore":
           "ADR-0193 step 4 wave 5 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/workflows/definitions":
-          "Issue #2430 documented the optional `factsSchema[].description` (additive)",
+          "Issue #2430 documented the optional `factsSchema[].description` (additive); ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/workflows/definitions/{id}":
-          "Issue #2430 documented the optional `factsSchema[].description` (additive)"
+          "Issue #2430 documented the optional `factsSchema[].description` (additive); ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)"
       };
 
       // Per-operation contract: every pre-migration path is byte-identical now,

@@ -1,16 +1,9 @@
-import type { APIRoute } from "astro";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -40,6 +33,12 @@ const UUID_PATTERN =
 
 type ReassignRequestBody = { toTenantUserId?: unknown; reason?: unknown };
 
+type ReassignPrepared = {
+  taskId: string;
+  toTenantUserId: unknown;
+  reason: string;
+};
+
 /**
  * `POST /api/v1/workflows/tasks/{id}/reassign` (Issue #747) —
  * administrative recovery: reassigns every currently-`pending` assignment
@@ -48,155 +47,137 @@ type ReassignRequestBody = { toTenantUserId?: unknown; reason?: unknown };
  * (high-risk), fully audited. Never deletes the prior assignment rows —
  * marks them `reassigned` and appends a new `pending` one.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const taskId = params.id;
+export const POST = defineTenantRoute<ReassignPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  rateLimit: { class: "sensitive_write" },
+  authorize: REASSIGN_GUARD,
+  prepare: async ({ request, params }) => {
+    const taskId = params.id;
+    if (!taskId) return fail(400, "VALIDATION_ERROR", "Task id is required.");
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!taskId) return fail(400, "VALIDATION_ERROR", "Task id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    const bodyRead = await readJsonBody<ReassignRequestBody>(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const idempotencyKey = request.headers.get("idempotency-key");
+    const toTenantUserId = bodyRead.value?.toTenantUserId;
+    const reason =
+      typeof bodyRead.value?.reason === "string"
+        ? bodyRead.value.reason.trim()
+        : "";
 
-  const bodyRead = await readJsonBody<ReassignRequestBody>(request);
+    return { taskId, toTenantUserId, reason };
+  },
+  handler: async ({ tx, tenantId, auth, request, locals, prepared }) => {
+    const { taskId, toTenantUserId, reason } = prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const correlationId = locals.correlationId;
 
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const toTenantUserId = bodyRead.value?.toTenantUserId;
-  const reason =
-    typeof bodyRead.value?.reason === "string"
-      ? bodyRead.value.reason.trim()
-      : "";
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        REASSIGN_GUARD
+    // Allowed — so the caller is entitled to hear what is actually wrong, and
+    // the decision log now carries the row saying they were here.
+    if (!idempotencyKey) {
+      return fail(
+        400,
+        "IDEMPOTENCY_REQUIRED",
+        "Idempotency-Key header is required."
       );
-      if (!auth.allowed) return auth.denied;
+    }
 
-      // Allowed — so the caller is entitled to hear what is actually wrong, and
-      // the decision log now carries the row saying they were here.
-      if (!idempotencyKey) {
+    if (reason.length === 0 || reason.length > MAX_REASON_LENGTH) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        `reason is required (1-${MAX_REASON_LENGTH} characters).`
+      );
+    }
+
+    if (
+      typeof toTenantUserId !== "string" ||
+      !UUID_PATTERN.test(toTenantUserId)
+    ) {
+      return fail(400, "VALIDATION_ERROR", "toTenantUserId must be a UUID.");
+    }
+
+    const requestHash = computeRequestHash({
+      taskId,
+      toTenantUserId,
+      reason
+    });
+
+    const existingIdempotency = await findIdempotencyRecord(
+      tx,
+      tenantId,
+      IDEMPOTENCY_SCOPE,
+      idempotencyKey,
+      userIdempotencyActor(auth.context.tenantUserId)
+    );
+
+    if (existingIdempotency) {
+      if (existingIdempotency.requestHash !== requestHash) {
         return fail(
-          400,
-          "IDEMPOTENCY_REQUIRED",
-          "Idempotency-Key header is required."
+          409,
+          "IDEMPOTENCY_CONFLICT",
+          "Idempotency-Key was already used with a different request."
         );
       }
+      return jsonResponse(existingIdempotency.responseBody, {
+        status: existingIdempotency.responseStatus
+      });
+    }
 
-      if (reason.length === 0 || reason.length > MAX_REASON_LENGTH) {
-        return fail(
-          400,
-          "VALIDATION_ERROR",
-          `reason is required (1-${MAX_REASON_LENGTH} characters).`
-        );
-      }
-
-      if (
-        typeof toTenantUserId !== "string" ||
-        !UUID_PATTERN.test(toTenantUserId)
-      ) {
-        return fail(400, "VALIDATION_ERROR", "toTenantUserId must be a UUID.");
-      }
-
-      const requestHash = computeRequestHash({
+    try {
+      const result = await reassignWorkflowTask(tx, {
+        tenantId,
         taskId,
         toTenantUserId,
+        reassignedByTenantUserId: auth.context.tenantUserId,
         reason
       });
 
-      const existingIdempotency = await findIdempotencyRecord(
+      await recordAuditEvent(tx, {
+        tenantId,
+        actorTenantUserId: auth.context.tenantUserId,
+        moduleKey: "workflow",
+        action: "reassign",
+        resourceType: "workflow_task",
+        resourceId: taskId,
+        severity: "warning",
+        message: `Workflow task reassigned to ${toTenantUserId}.`,
+        attributes: { toTenantUserId, reason },
+        correlationId
+      });
+
+      recordCounter("workflow_recovery_action_total", { action: "reassign" });
+
+      const successResponse = ok(
+        { taskId, assignmentId: result.assignmentId },
+        { correlationId }
+      );
+      const successBody = await successResponse.clone().json();
+
+      await saveIdempotencyRecord(
         tx,
         tenantId,
         IDEMPOTENCY_SCOPE,
         idempotencyKey,
-        userIdempotencyActor(auth.context.tenantUserId)
+        userIdempotencyActor(auth.context.tenantUserId),
+        requestHash,
+        200,
+        successBody
       );
 
-      if (existingIdempotency) {
-        if (existingIdempotency.requestHash !== requestHash) {
-          return fail(
-            409,
-            "IDEMPOTENCY_CONFLICT",
-            "Idempotency-Key was already used with a different request."
-          );
+      return successResponse;
+    } catch (error) {
+      // tx-swallow-ok: The workflow module raises this domain error from
+      // application code on a healthy transaction (it never catches a
+      // database error beneath it), so returning here commits a valid
+      // transaction.
+      if (error instanceof WorkflowRecoveryError) {
+        if (error.message.includes("not found")) {
+          return fail(404, "RESOURCE_NOT_FOUND", error.message);
         }
-        return jsonResponse(existingIdempotency.responseBody, {
-          status: existingIdempotency.responseStatus
-        });
+        return fail(409, "INVALID_STATUS_TRANSITION", error.message);
       }
-
-      try {
-        const result = await reassignWorkflowTask(tx, {
-          tenantId,
-          taskId,
-          toTenantUserId,
-          reassignedByTenantUserId: auth.context.tenantUserId,
-          reason
-        });
-
-        await recordAuditEvent(tx, {
-          tenantId,
-          actorTenantUserId: auth.context.tenantUserId,
-          moduleKey: "workflow",
-          action: "reassign",
-          resourceType: "workflow_task",
-          resourceId: taskId,
-          severity: "warning",
-          message: `Workflow task reassigned to ${toTenantUserId}.`,
-          attributes: { toTenantUserId, reason },
-          correlationId
-        });
-
-        recordCounter("workflow_recovery_action_total", { action: "reassign" });
-
-        const successResponse = ok(
-          { taskId, assignmentId: result.assignmentId },
-          { correlationId }
-        );
-        const successBody = await successResponse.clone().json();
-
-        await saveIdempotencyRecord(
-          tx,
-          tenantId,
-          IDEMPOTENCY_SCOPE,
-          idempotencyKey,
-          userIdempotencyActor(auth.context.tenantUserId),
-          requestHash,
-          200,
-          successBody
-        );
-
-        return successResponse;
-      } catch (error) {
-        // tx-swallow-ok: The workflow module raises this domain error from
-        // application code on a healthy transaction (it never catches a
-        // database error beneath it), so returning here commits a valid
-        // transaction.
-        if (error instanceof WorkflowRecoveryError) {
-          if (error.message.includes("not found")) {
-            return fail(404, "RESOURCE_NOT_FOUND", error.message);
-          }
-          return fail(409, "INVALID_STATUS_TRANSITION", error.message);
-        }
-        throw error;
-      }
-    },
-    { workClass: "interactive" }
-  );
-};
+      throw error;
+    }
+  }
+});
