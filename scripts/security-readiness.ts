@@ -1064,7 +1064,13 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // claim) and DELETE (the seam's bounded sweep, which a trigger confines to
   // rows past their expiry) are kept; UPDATE is forbidden, so a burn is
   // immutable once written and a writer cannot extend or shorten its window.
-  awcms_public_form_challenge_burns: ["UPDATE"]
+  awcms_public_form_challenge_burns: ["UPDATE"],
+  // Inbox sources the worker may record a reply event for (Issue #2561,
+  // sql/1520). Global and written only by migrations: a row widens what the
+  // worker role may put into the event log, and `awcms_app` holds no privilege
+  // on the table. `awcms_worker` keeps SELECT for the guard trigger and is
+  // keyed in `WORKER_ROLE_GRANTS`.
+  awcms_inbox_worker_reply_sources: ["INSERT", "UPDATE", "DELETE"]
 };
 
 /**
@@ -2357,6 +2363,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // `sql/410` (ADR-0164): the guard trigger of `awcms_email_messages` reads the
   // category allow-list as the inserting role. SELECT only, never a write verb.
   awcms_email_worker_categories: ["SELECT"],
+  // `sql/1520` (Issue #2561): the guard trigger of `awcms_domain_events` reads
+  // the registered reply sources as the inserting role. SELECT only.
+  awcms_inbox_worker_reply_sources: ["SELECT"],
   // `sql/379` (Issue #1161) for `bun run email:queue:purge`: the quarantine of
   // provider-reported events, under a RESTRICTIVE delete floor on
   // `received_at` (a column only the table's trigger writes).

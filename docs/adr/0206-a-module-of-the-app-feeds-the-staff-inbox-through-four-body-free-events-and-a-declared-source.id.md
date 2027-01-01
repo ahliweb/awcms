@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:372aca13edfb825408960bde6ed09da376f8afcfd2c0109c54cba4163e766608 -->
+<!-- i18n-source-hash: sha256:593cca284fc36cf899ae5d85d49b109581069f848bffdf15bd11d51b727a28bc -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
@@ -140,3 +140,11 @@ atau diubah pemilik bersama ADR ini.
 - **Rollback.** Menghapus deklarasi menghentikan sumbernya. Kolom dan grant
   `sql/1232` dan `sql/1360` dapat ditarik oleh migrasi maju setelah tidak ada
   baris netral.
+
+## Amandemen — role worker dan event balasan (Issue #2561)
+
+`awcms_worker` menambahkan `awcms.inbox_source.reply.recorded` hanya untuk
+pasangan (kunci sumber, modul) yang terdaftar di
+`awcms_inbox_worker_reply_sources` (`sql/1520`). Tabel itu hanya ditulis
+migration dan masih kosong. Ini menambah satu langkah pada butir 1 bagi sumber
+yang mencatat balasan dari job worker, dan hanya bagi sumber semacam itu.

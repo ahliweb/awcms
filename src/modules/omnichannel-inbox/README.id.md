@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:217ed0818827c950b18f99c8d94482be2b4e80971de350fe851c47294ced3c2b -->
+<!-- i18n-source-hash: sha256:977bfc092eb1da7df893dfb9ca7f05b16208a9fcafd56678389696d9373bde06 -->
 
 # `omnichannel_inbox`
 
@@ -202,11 +202,15 @@ pernah dibuat tenant).
   dari yang asli butuh event-nya sendiri, yang tidak dapat dilihat grant maupun
   trigger baris tanpa menjalankan ulang proyektor di SQL. Diterima sebagai
   sisa risiko; kredensial worker adalah rahasia operator.
-- Untuk percakapan dari sumber milik modul lain, kredensial yang sama juga
-  dapat membuatnya tampak sudah dijawab: role itu boleh menambah baris ke log
-  event, dan guard `sql/1360` memeriksa bahwa event balasan tersimpan, bukan
-  siapa yang menyimpannya. Event itu tetap ada di log. Percakapan `telegram`
-  dan `website` tidak terdampak.
+- Event balasan dari sumber milik modul lain hanya dapat ditambahkan
+  `awcms_worker` untuk pasangan (kunci sumber, modul) yang terdaftar di
+  `awcms_inbox_worker_reply_sources` (`sql/1520`, Issue #2561). Tabel itu hanya
+  ditulis migration dan masih kosong, sehingga guard `sql/1360` tidak mendapat
+  event balasan dari role itu. Untuk pasangan yang terdaftar, guard tetap hanya
+  memeriksa bahwa event balasan tersimpan, bukan siapa yang menyimpannya:
+  daftarkan hanya sumber yang job worker-nya memang mencatat balasan. Event
+  consent, penghapusan, dan interaksi dari sumber netral tidak dibatasi tabel
+  ini. Percakapan `telegram` dan `website` tidak terdampak.
 
 ## Layar (Issue #1164, UP-14)
 
@@ -299,6 +303,7 @@ Modul aplikasi mendeklarasikan sumber di `module.ts` miliknya (`inboxConversatio
 
 Payload-nya tertutup: outbox menolak field lain. Waktu ditulis persis seperti keluaran `Date.toISOString()`. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; `sql/1360` memberi proyektor `contact_ref` dan cap respons, yang dipindahkan trigger penjaganya hanya dengan event balasan nyata. `sql/1371` menyimpan modul yang mendeklarasikan sumbernya di `source_module`: sapuan status pelanggan di job SLA hanya menerapkan event dari modul itu.
 
+- **Balasan dari job worker.** Sumber yang mencatat balasan sebagai `awcms_worker` mendaftarkan `sourceKey` dan kunci modulnya di `awcms_inbox_worker_reply_sources` lewat migration miliknya (`sql/1520`); tanpa baris itu insert ditolak. Sumber yang mencatatnya di jalur permintaan tidak memerlukan baris.
 - **Akun kanal.** Interaksi boleh menyebutnya hanya dari penyedia yang tercantum di `channelProviders` sumber; selain itu ia tidak diproyeksikan. Tanpa akun, percakapan bersifat seluruh tenant.
 - **Balasan.** Ia memindahkan cap respons dan mengakhiri masa tunggu yang dimulai pada atau sebelum balasan itu. Ia tidak menulis entri riwayat.
 - **Consent dan penghapusan** menjangkau semua percakapan kontak itu dan diterapkan walaupun modul sumber mati; interaksi dan balasan tidak.
