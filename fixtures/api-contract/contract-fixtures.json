@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "2b1c94b9649dd01970e25b99cc0e478aa4d86e81d1b670d1ee2f8bd3cc2329fd",
-  "contentSha256": "403e52e561ab8cd171c7f8ce8f0e276ae3c00b88ed8ec9723c6b72e950868c0d",
+  "contractSha256": "b34ef90dbe5cd76c7c361f28a78b4251e55e9fda7e2da9c7e642fc4ae68522aa",
+  "contentSha256": "9bbf7f6e84e580cf620e0aa44ca75e3fb016447c6e41749e732d490897fb76c2",
   "summary": {
     "operations": 856,
     "fixtures": 2237,
@@ -52876,6 +52876,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsCreateDefinition",
@@ -52953,6 +52956,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsUpdateDefinition",
@@ -53004,6 +53010,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsDeleteDefinition",
@@ -53033,6 +53042,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsCreateDefinitionNewVersion"
@@ -53073,6 +53085,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsPublishDefinition"
@@ -53110,6 +53125,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsRetireDefinition"
@@ -53132,6 +53150,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsValidateDefinition",
@@ -53193,6 +53214,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsCreateDelegation",
@@ -53242,6 +53266,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsRevokeDelegation",
@@ -53308,6 +53335,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsCancelInstance",
@@ -53389,6 +53419,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsRecordTaskDecision",
@@ -53437,6 +53470,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsForceTaskDecision",
@@ -53485,6 +53521,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "workflowsReassignTask",

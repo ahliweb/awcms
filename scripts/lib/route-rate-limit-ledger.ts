@@ -64,5 +64,15 @@ export const ROUTE_RATE_LIMIT_HELPER_LEDGER: Readonly<
     issue: 1993,
     reason:
       "The export file is written outside any database transaction, between two separate tenant transactions (pre-check, then audit and idempotency save), a shape defineTenantRoute does not express; the helper charges the same costly_write budget inside the first transaction, after the permission decision and before the idempotency lookup."
+  },
+  "src/pages/api/v1/workflows/tasks/[id]/decisions.ts#POST": {
+    issue: 1993,
+    reason:
+      "The guard reads the task row inside the tenant transaction before it decides (the self-approval denial needs the requester id), which defineTenantRoute does not express; the helper charges the write budget after the permission decision and before the idempotency lookup."
+  },
+  "src/pages/api/v1/workflows/tasks/[id]/force-decision.ts#POST": {
+    issue: 1993,
+    reason:
+      "The guard reads the task row inside the tenant transaction before it decides (the self-approval denial needs the requester id), which defineTenantRoute does not express; the helper charges the sensitive_write budget after the permission decision and before the idempotency lookup."
   }
 };

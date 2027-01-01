@@ -1,12 +1,5 @@
-import type { APIRoute } from "astro";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
 import {
   createNewDraftVersion,
   WorkflowDefinitionLifecycleError
@@ -26,60 +19,45 @@ const CREATE_GUARD = {
  * changes nothing live) — no Idempotency-Key required, matching
  * `POST .../definitions` (plain create).
  */
-export const POST: APIRoute = async ({ params, request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
+export const POST = defineTenantRoute<{ id: string }>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CREATE_GUARD,
+  prepare: ({ params }) => {
+    const id = params.id;
+    if (!id) return fail(400, "VALIDATION_ERROR", "Definition id is required.");
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!id) return fail(400, "VALIDATION_ERROR", "Definition id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { id };
+  },
+  handler: async ({ tx, tenantId, auth, locals, prepared }) => {
+    const { id } = prepared;
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
+    try {
+      const created = await createNewDraftVersion(
         tx,
         tenantId,
-        tokenHash,
-        now,
-        CREATE_GUARD
+        id,
+        auth.context.tenantUserId
       );
-      if (!auth.allowed) return auth.denied;
 
-      try {
-        const created = await createNewDraftVersion(
-          tx,
-          tenantId,
-          id,
-          auth.context.tenantUserId
-        );
-
-        return ok(
-          {
-            id: created.id,
-            workflowKey: created.workflow_key,
-            version: created.version,
-            lifecycleStatus: created.lifecycle_status
-          },
-          { correlationId: locals.correlationId }
-        );
-      } catch (error) {
-        // tx-swallow-ok: The workflow module raises this domain error from
-        // application code on a healthy transaction (it never catches a
-        // database error beneath it), so returning here commits a valid
-        // transaction.
-        if (error instanceof WorkflowDefinitionLifecycleError) {
-          return fail(404, "RESOURCE_NOT_FOUND", error.message);
-        }
-        throw error;
+      return ok(
+        {
+          id: created.id,
+          workflowKey: created.workflow_key,
+          version: created.version,
+          lifecycleStatus: created.lifecycle_status
+        },
+        { correlationId: locals.correlationId }
+      );
+    } catch (error) {
+      // tx-swallow-ok: The workflow module raises this domain error from
+      // application code on a healthy transaction (it never catches a
+      // database error beneath it), so returning here commits a valid
+      // transaction.
+      if (error instanceof WorkflowDefinitionLifecycleError) {
+        return fail(404, "RESOURCE_NOT_FOUND", error.message);
       }
-    },
-    { workClass: "interactive" }
-  );
-};
+      throw error;
+    }
+  }
+});

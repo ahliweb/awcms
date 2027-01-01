@@ -1,12 +1,5 @@
-import type { APIRoute } from "astro";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -59,69 +52,52 @@ function serializeDefinition(row: {
   };
 }
 
+type ListPrepared = { lifecycleStatus: string | null };
+
 /**
  * `GET /api/v1/workflows/definitions` (Issue #747) — one row per distinct
  * `workflowKey` (latest version, or latest matching `lifecycleStatus`
  * filter). See `GET /api/v1/workflows/definitions/{id}` for full version
  * history.
  */
-export const GET: APIRoute = async ({ request, url, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute<ListPrepared>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: ({ url }) => {
+    const lifecycleStatus = url.searchParams.get("lifecycleStatus");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
+    if (
+      lifecycleStatus &&
+      lifecycleStatus !== "draft" &&
+      lifecycleStatus !== "active" &&
+      lifecycleStatus !== "retired"
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "lifecycleStatus must be draft, active, or retired."
+      );
+    }
 
-  const lifecycleStatus = url.searchParams.get("lifecycleStatus");
+    return { lifecycleStatus };
+  },
+  handler: async ({ tx, tenantId, locals, prepared }) => {
+    const { lifecycleStatus } = prepared;
 
-  if (
-    lifecycleStatus &&
-    lifecycleStatus !== "draft" &&
-    lifecycleStatus !== "active" &&
-    lifecycleStatus !== "retired"
-  ) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "lifecycleStatus must be draft, active, or retired."
+    const rows = await listWorkflowDefinitions(tx, tenantId, {
+      lifecycleStatus: (lifecycleStatus ?? undefined) as
+        "draft" | "active" | "retired" | undefined
+    });
+
+    return ok(
+      { definitions: rows.map(serializeDefinition) },
+      { correlationId: locals.correlationId }
     );
   }
+});
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        READ_GUARD
-      );
-
-      if (!auth.allowed) {
-        return auth.denied;
-      }
-
-      const rows = await listWorkflowDefinitions(tx, tenantId, {
-        lifecycleStatus: (lifecycleStatus ?? undefined) as
-          "draft" | "active" | "retired" | undefined
-      });
-
-      return ok(
-        { definitions: rows.map(serializeDefinition) },
-        { correlationId: locals.correlationId }
-      );
-    },
-    { workClass: "interactive" }
-  );
+type CreatePrepared = {
+  validation: ReturnType<typeof validateCreateWorkflowDefinitionRequestBody>;
 };
 
 /**
@@ -129,82 +105,55 @@ export const GET: APIRoute = async ({ request, url, cookies, locals }) => {
  * `draft` version 1 definition (or, if `workflowKey` already has version
  * history, the next draft version). Guarded by `workflow.definition.create`.
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CREATE_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
+    return {
+      validation: validateCreateWorkflowDefinitionRequestBody(bodyRead.value)
+    };
+  },
+  handler: async ({ tx, tenantId, auth, locals, prepared }) => {
+    const { validation } = prepared;
 
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateCreateWorkflowDefinitionRequestBody(
-    bodyRead.value
-  );
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        CREATE_GUARD
+    if (!validation.valid) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Definition input is invalid.",
+        {},
+        validation.errors
       );
+    }
 
-      if (!auth.allowed) {
-        return auth.denied;
+    try {
+      const created = await createWorkflowDefinition(tx, {
+        tenantId,
+        workflowKey: validation.value.workflowKey,
+        name: validation.value.name,
+        description: validation.value.description,
+        graph: validation.value.graph,
+        factsSchema: validation.value.factsSchema,
+        createdByTenantUserId: auth.context.tenantUserId
+      });
+
+      return ok(
+        { definition: serializeDefinition(created) },
+        { correlationId: locals.correlationId }
+      );
+    } catch (error) {
+      // tx-swallow-ok: The workflow module raises this domain error from
+      // application code on a healthy transaction (it never catches a
+      // database error beneath it), so returning here commits a valid
+      // transaction.
+      if (error instanceof InvalidWorkflowGraphError) {
+        return fail(400, "VALIDATION_ERROR", error.message, {}, error.errors);
       }
-
-      if (!validation.valid) {
-        return fail(
-          400,
-          "VALIDATION_ERROR",
-          "Definition input is invalid.",
-          {},
-          validation.errors
-        );
-      }
-
-      try {
-        const created = await createWorkflowDefinition(tx, {
-          tenantId,
-          workflowKey: validation.value.workflowKey,
-          name: validation.value.name,
-          description: validation.value.description,
-          graph: validation.value.graph,
-          factsSchema: validation.value.factsSchema,
-          createdByTenantUserId: auth.context.tenantUserId
-        });
-
-        return ok(
-          { definition: serializeDefinition(created) },
-          { correlationId: locals.correlationId }
-        );
-      } catch (error) {
-        // tx-swallow-ok: The workflow module raises this domain error from
-        // application code on a healthy transaction (it never catches a
-        // database error beneath it), so returning here commits a valid
-        // transaction.
-        if (error instanceof InvalidWorkflowGraphError) {
-          return fail(400, "VALIDATION_ERROR", error.message, {}, error.errors);
-        }
-        throw error;
-      }
-    },
-    { workClass: "interactive" }
-  );
-};
+      throw error;
+    }
+  }
+});

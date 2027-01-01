@@ -1,17 +1,10 @@
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { textFieldProblem } from "../../../../../../modules/_shared/body-fields";
-import type { APIRoute } from "astro";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -53,142 +46,122 @@ const REVOKE_IDEMPOTENCY_SCOPE = "workflow_delegation_revoke";
 
 type RevokeRequestBody = { reason?: unknown };
 
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
+type RevokePrepared = { id: string; body: RevokeRequestBody | null };
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!id) return fail(400, "VALIDATION_ERROR", "Delegation id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const POST = defineTenantRoute<RevokePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: REVOKE_GUARD,
+  prepare: async ({ request, params }) => {
+    const id = params.id;
+    if (!id) return fail(400, "VALIDATION_ERROR", "Delegation id is required.");
 
-  const idempotencyKey = request.headers.get("idempotency-key");
+    const bodyRead = await readJsonBody<RevokeRequestBody>(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const bodyRead = await readJsonBody<RevokeRequestBody>(request);
+    return { id, body: bodyRead.value };
+  },
+  handler: async ({ tx, tenantId, auth, request, locals, prepared }) => {
+    const { id, body } = prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const reason =
+      typeof body?.reason === "string" ? body.reason.trim() : undefined;
+    const requestHash = computeRequestHash({ id, reason });
 
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const reason =
-    typeof bodyRead.value?.reason === "string"
-      ? bodyRead.value.reason.trim()
-      : undefined;
-
-  const requestHash = computeRequestHash({ id, reason });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        REVOKE_GUARD
+    // Allowed — so the caller is entitled to hear what is actually wrong, and
+    // the decision log now carries the row saying they were here.
+    if (!idempotencyKey) {
+      return fail(
+        400,
+        "IDEMPOTENCY_REQUIRED",
+        "Idempotency-Key header is required."
       );
-      if (!auth.allowed) return auth.denied;
+    }
 
-      // Allowed — so the caller is entitled to hear what is actually wrong, and
-      // the decision log now carries the row saying they were here.
-      if (!idempotencyKey) {
+    const problem = textFieldProblem(body, ["reason"]);
+    if (problem) return fail(400, "VALIDATION_ERROR", problem);
+
+    if (reason !== undefined && reason.length > MAX_REASON_LENGTH) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        `reason must be at most ${MAX_REASON_LENGTH} characters.`
+      );
+    }
+
+    const existingIdempotency = await findIdempotencyRecord(
+      tx,
+      tenantId,
+      REVOKE_IDEMPOTENCY_SCOPE,
+      idempotencyKey,
+      userIdempotencyActor(auth.context.tenantUserId)
+    );
+
+    if (existingIdempotency) {
+      if (existingIdempotency.requestHash !== requestHash) {
         return fail(
-          400,
-          "IDEMPOTENCY_REQUIRED",
-          "Idempotency-Key header is required."
+          409,
+          "IDEMPOTENCY_CONFLICT",
+          "Idempotency-Key was already used with a different request."
         );
       }
+      return jsonResponse(existingIdempotency.responseBody, {
+        status: existingIdempotency.responseStatus
+      });
+    }
 
-      const problem = textFieldProblem(bodyRead.value, ["reason"]);
-      if (problem) return fail(400, "VALIDATION_ERROR", problem);
+    try {
+      const revoked = await revokeWorkflowDelegation(tx, {
+        tenantId,
+        delegationId: id,
+        revokedByTenantUserId: auth.context.tenantUserId,
+        revokeReason: reason,
+        correlationId: locals.correlationId
+      });
 
-      if (reason !== undefined && reason.length > MAX_REASON_LENGTH) {
-        return fail(
-          400,
-          "VALIDATION_ERROR",
-          `reason must be at most ${MAX_REASON_LENGTH} characters.`
-        );
-      }
+      await recordAuditEvent(tx, {
+        tenantId,
+        actorTenantUserId: auth.context.tenantUserId,
+        moduleKey: "workflow",
+        action: "revoke",
+        resourceType: "workflow_delegation",
+        resourceId: revoked.id,
+        severity: "warning",
+        message: `Workflow delegation revoked.`,
+        attributes: { reason },
+        correlationId: locals.correlationId
+      });
 
-      const existingIdempotency = await findIdempotencyRecord(
+      const successResponse = ok(
+        { id: revoked.id, status: revoked.status },
+        { correlationId: locals.correlationId }
+      );
+      const successBody = await successResponse.clone().json();
+
+      await saveIdempotencyRecord(
         tx,
         tenantId,
         REVOKE_IDEMPOTENCY_SCOPE,
         idempotencyKey,
-        userIdempotencyActor(auth.context.tenantUserId)
+        userIdempotencyActor(auth.context.tenantUserId),
+        requestHash,
+        200,
+        successBody
       );
 
-      if (existingIdempotency) {
-        if (existingIdempotency.requestHash !== requestHash) {
-          return fail(
-            409,
-            "IDEMPOTENCY_CONFLICT",
-            "Idempotency-Key was already used with a different request."
-          );
-        }
-        return jsonResponse(existingIdempotency.responseBody, {
-          status: existingIdempotency.responseStatus
-        });
+      return successResponse;
+    } catch (error) {
+      // tx-swallow-ok: The workflow module raises this domain error from
+      // application code on a healthy transaction (it never catches a
+      // database error beneath it), so returning here commits a valid
+      // transaction.
+      if (error instanceof WorkflowDelegationNotFoundError) {
+        return fail(404, "RESOURCE_NOT_FOUND", error.message);
       }
-
-      try {
-        const revoked = await revokeWorkflowDelegation(tx, {
-          tenantId,
-          delegationId: id,
-          revokedByTenantUserId: auth.context.tenantUserId,
-          revokeReason: reason,
-          correlationId: locals.correlationId
-        });
-
-        await recordAuditEvent(tx, {
-          tenantId,
-          actorTenantUserId: auth.context.tenantUserId,
-          moduleKey: "workflow",
-          action: "revoke",
-          resourceType: "workflow_delegation",
-          resourceId: revoked.id,
-          severity: "warning",
-          message: `Workflow delegation revoked.`,
-          attributes: { reason },
-          correlationId: locals.correlationId
-        });
-
-        const successResponse = ok(
-          { id: revoked.id, status: revoked.status },
-          { correlationId: locals.correlationId }
-        );
-        const successBody = await successResponse.clone().json();
-
-        await saveIdempotencyRecord(
-          tx,
-          tenantId,
-          REVOKE_IDEMPOTENCY_SCOPE,
-          idempotencyKey,
-          userIdempotencyActor(auth.context.tenantUserId),
-          requestHash,
-          200,
-          successBody
-        );
-
-        return successResponse;
-      } catch (error) {
-        // tx-swallow-ok: The workflow module raises this domain error from
-        // application code on a healthy transaction (it never catches a
-        // database error beneath it), so returning here commits a valid
-        // transaction.
-        if (error instanceof WorkflowDelegationNotFoundError) {
-          return fail(404, "RESOURCE_NOT_FOUND", error.message);
-        }
-        if (error instanceof WorkflowDelegationForbiddenError) {
-          return fail(403, "ACCESS_DENIED", error.message);
-        }
-        throw error;
+      if (error instanceof WorkflowDelegationForbiddenError) {
+        return fail(403, "ACCESS_DENIED", error.message);
       }
-    },
-    { workClass: "interactive" }
-  );
-};
+      throw error;
+    }
+  }
+});

@@ -1,12 +1,5 @@
-import type { APIRoute } from "astro";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import { listWorkflowInstanceHistory } from "../../../../../modules/workflow-approval/application/workflow-inbox-directory";
 
 const READ_GUARD = {
@@ -36,33 +29,19 @@ type InstanceRow = {
  * (pinned definition version, facts, status) plus its immutable action
  * history (decisions + audit events, `listWorkflowInstanceHistory`).
  */
-export const GET: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
+export const GET = defineTenantRoute<{ id: string }>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: ({ params }) => {
+    const id = params.id;
+    if (!id) return fail(400, "VALIDATION_ERROR", "Instance id is required.");
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!id) return fail(400, "VALIDATION_ERROR", "Instance id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { id };
+  },
+  handler: async ({ tx, tenantId, locals, prepared }) => {
+    const { id } = prepared;
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        READ_GUARD
-      );
-      if (!auth.allowed) return auth.denied;
-
-      const rows = (await tx`
+    const rows = (await tx`
         SELECT i.id, i.workflow_definition_id, i.workflow_definition_version,
                d.workflow_key, d.name AS workflow_name,
                i.resource_type, i.resource_id, i.status,
@@ -72,42 +51,40 @@ export const GET: APIRoute = async ({ request, params, cookies, locals }) => {
         JOIN awcms_workflow_definitions d ON d.id = i.workflow_definition_id
         WHERE i.tenant_id = ${tenantId} AND i.id = ${id}
       `) as InstanceRow[];
-      const instance = rows[0];
+    const instance = rows[0];
 
-      if (!instance) {
-        return fail(404, "RESOURCE_NOT_FOUND", "Workflow instance not found.");
-      }
+    if (!instance) {
+      return fail(404, "RESOURCE_NOT_FOUND", "Workflow instance not found.");
+    }
 
-      const history = await listWorkflowInstanceHistory(tx, tenantId, id);
+    const history = await listWorkflowInstanceHistory(tx, tenantId, id);
 
-      return ok(
-        {
-          instance: {
-            id: instance.id,
-            workflowDefinitionId: instance.workflow_definition_id,
-            workflowDefinitionVersion: instance.workflow_definition_version,
-            workflowKey: instance.workflow_key,
-            workflowName: instance.workflow_name,
-            resourceType: instance.resource_type,
-            resourceId: instance.resource_id,
-            status: instance.status,
-            requestedByTenantUserId: instance.requested_by_tenant_user_id,
-            facts: instance.facts,
-            cancelReason: instance.cancel_reason ?? undefined,
-            createdAt: instance.created_at.toISOString(),
-            updatedAt: instance.updated_at.toISOString()
-          },
-          history: history.map((entry) => ({
-            kind: entry.kind,
-            createdAt: entry.createdAt.toISOString(),
-            actorTenantUserId: entry.actorTenantUserId ?? undefined,
-            action: entry.action,
-            detail: entry.detail
-          }))
+    return ok(
+      {
+        instance: {
+          id: instance.id,
+          workflowDefinitionId: instance.workflow_definition_id,
+          workflowDefinitionVersion: instance.workflow_definition_version,
+          workflowKey: instance.workflow_key,
+          workflowName: instance.workflow_name,
+          resourceType: instance.resource_type,
+          resourceId: instance.resource_id,
+          status: instance.status,
+          requestedByTenantUserId: instance.requested_by_tenant_user_id,
+          facts: instance.facts,
+          cancelReason: instance.cancel_reason ?? undefined,
+          createdAt: instance.created_at.toISOString(),
+          updatedAt: instance.updated_at.toISOString()
         },
-        { correlationId: locals.correlationId }
-      );
-    },
-    { workClass: "interactive" }
-  );
-};
+        history: history.map((entry) => ({
+          kind: entry.kind,
+          createdAt: entry.createdAt.toISOString(),
+          actorTenantUserId: entry.actorTenantUserId ?? undefined,
+          action: entry.action,
+          detail: entry.detail
+        }))
+      },
+      { correlationId: locals.correlationId }
+    );
+  }
+});

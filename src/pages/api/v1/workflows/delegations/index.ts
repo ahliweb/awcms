@@ -1,16 +1,9 @@
-import type { APIRoute } from "astro";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -64,46 +57,27 @@ function serializeDelegation(row: WorkflowDelegationRow) {
  * restrict by caller — this permission is the same "operator-level read"
  * scope every other admin list endpoint in this base uses).
  */
-export const GET: APIRoute = async ({ request, url, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, url, locals }) => {
+    const delegatorTenantUserId =
+      url.searchParams.get("delegatorTenantUserId") ?? undefined;
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    const rows = await listWorkflowDelegations(
+      tx,
+      tenantId,
+      delegatorTenantUserId
+    );
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const delegatorTenantUserId =
-    url.searchParams.get("delegatorTenantUserId") ?? undefined;
+    return ok(
+      { delegations: rows.map(serializeDelegation) },
+      { correlationId: locals.correlationId }
+    );
+  }
+});
 
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        READ_GUARD
-      );
-      if (!auth.allowed) return auth.denied;
-
-      const rows = await listWorkflowDelegations(
-        tx,
-        tenantId,
-        delegatorTenantUserId
-      );
-
-      return ok(
-        { delegations: rows.map(serializeDelegation) },
-        { correlationId: locals.correlationId }
-      );
-    },
-    { workClass: "interactive" }
-  );
-};
+type CreatePrepared = { body: unknown };
 
 /**
  * `POST /api/v1/workflows/delegations` (Issue #747) — creates a
@@ -115,137 +89,118 @@ export const GET: APIRoute = async ({ request, url, cookies, locals }) => {
  * on the delegator's behalf, so both are added here, matching the
  * pattern every other high-risk workflow mutation in this module uses.
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  rateLimit: { class: "sensitive_write" },
+  authorize: CREATE_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { body: bodyRead.value };
+  },
+  handler: async ({ tx, tenantId, auth, request, locals, prepared }) => {
+    const { body } = prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
 
-  const idempotencyKey = request.headers.get("idempotency-key");
+    // Allowed — so the caller is entitled to hear what is actually wrong, and
+    // the decision log now carries the row saying they were here.
+    if (!idempotencyKey) {
+      return fail(
+        400,
+        "IDEMPOTENCY_REQUIRED",
+        "Idempotency-Key header is required."
+      );
+    }
 
-  const bodyRead = await readJsonBody(request);
+    const validation = validateCreateDelegationRequestBody(
+      body,
+      auth.context.tenantUserId
+    );
 
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
+    if (!validation.valid) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Delegation input is invalid.",
+        {},
+        validation.errors
+      );
+    }
+
+    const requestHash = computeRequestHash({
+      tenantUserId: auth.context.tenantUserId,
+      ...validation.value
+    });
+
+    const existingIdempotency = await findIdempotencyRecord(
+      tx,
+      tenantId,
+      CREATE_IDEMPOTENCY_SCOPE,
+      idempotencyKey,
+      userIdempotencyActor(auth.context.tenantUserId)
+    );
+
+    if (existingIdempotency) {
+      if (existingIdempotency.requestHash !== requestHash) {
+        return fail(
+          409,
+          "IDEMPOTENCY_CONFLICT",
+          "Idempotency-Key was already used with a different request."
+        );
+      }
+      return jsonResponse(existingIdempotency.responseBody, {
+        status: existingIdempotency.responseStatus
+      });
+    }
+
+    const created = await createWorkflowDelegation(tx, {
+      tenantId,
+      delegatorTenantUserId: auth.context.tenantUserId,
+      delegateTenantUserId: validation.value.delegateTenantUserId,
+      workflowKey: validation.value.workflowKey,
+      resourceType: validation.value.resourceType,
+      effectiveFrom: validation.value.effectiveFrom,
+      effectiveTo: validation.value.effectiveTo,
+      reason: validation.value.reason,
+      correlationId: locals.correlationId
+    });
+
+    await recordAuditEvent(tx, {
+      tenantId,
+      actorTenantUserId: auth.context.tenantUserId,
+      moduleKey: "workflow",
+      action: "create",
+      resourceType: "workflow_delegation",
+      resourceId: created.id,
+      severity: "info",
+      message: `Workflow delegation created (delegate ${created.delegate_tenant_user_id}).`,
+      attributes: {
+        delegateTenantUserId: created.delegate_tenant_user_id,
+        workflowKey: created.workflow_key ?? undefined,
+        resourceType: created.resource_type ?? undefined
+      },
+      correlationId: locals.correlationId
+    });
+
+    const successResponse = ok(
+      { delegation: serializeDelegation(created) },
+      { correlationId: locals.correlationId }
+    );
+    const successBody = await successResponse.clone().json();
+
+    await saveIdempotencyRecord(
+      tx,
+      tenantId,
+      CREATE_IDEMPOTENCY_SCOPE,
+      idempotencyKey,
+      userIdempotencyActor(auth.context.tenantUserId),
+      requestHash,
+      200,
+      successBody
+    );
+
+    return successResponse;
   }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        CREATE_GUARD
-      );
-      if (!auth.allowed) return auth.denied;
-
-      // Allowed — so the caller is entitled to hear what is actually wrong, and
-      // the decision log now carries the row saying they were here.
-      if (!idempotencyKey) {
-        return fail(
-          400,
-          "IDEMPOTENCY_REQUIRED",
-          "Idempotency-Key header is required."
-        );
-      }
-
-      const validation = validateCreateDelegationRequestBody(
-        bodyRead.value,
-        auth.context.tenantUserId
-      );
-
-      if (!validation.valid) {
-        return fail(
-          400,
-          "VALIDATION_ERROR",
-          "Delegation input is invalid.",
-          {},
-          validation.errors
-        );
-      }
-
-      const requestHash = computeRequestHash({
-        tenantUserId: auth.context.tenantUserId,
-        ...validation.value
-      });
-
-      const existingIdempotency = await findIdempotencyRecord(
-        tx,
-        tenantId,
-        CREATE_IDEMPOTENCY_SCOPE,
-        idempotencyKey,
-        userIdempotencyActor(auth.context.tenantUserId)
-      );
-
-      if (existingIdempotency) {
-        if (existingIdempotency.requestHash !== requestHash) {
-          return fail(
-            409,
-            "IDEMPOTENCY_CONFLICT",
-            "Idempotency-Key was already used with a different request."
-          );
-        }
-        return jsonResponse(existingIdempotency.responseBody, {
-          status: existingIdempotency.responseStatus
-        });
-      }
-
-      const created = await createWorkflowDelegation(tx, {
-        tenantId,
-        delegatorTenantUserId: auth.context.tenantUserId,
-        delegateTenantUserId: validation.value.delegateTenantUserId,
-        workflowKey: validation.value.workflowKey,
-        resourceType: validation.value.resourceType,
-        effectiveFrom: validation.value.effectiveFrom,
-        effectiveTo: validation.value.effectiveTo,
-        reason: validation.value.reason,
-        correlationId: locals.correlationId
-      });
-
-      await recordAuditEvent(tx, {
-        tenantId,
-        actorTenantUserId: auth.context.tenantUserId,
-        moduleKey: "workflow",
-        action: "create",
-        resourceType: "workflow_delegation",
-        resourceId: created.id,
-        severity: "info",
-        message: `Workflow delegation created (delegate ${created.delegate_tenant_user_id}).`,
-        attributes: {
-          delegateTenantUserId: created.delegate_tenant_user_id,
-          workflowKey: created.workflow_key ?? undefined,
-          resourceType: created.resource_type ?? undefined
-        },
-        correlationId: locals.correlationId
-      });
-
-      const successResponse = ok(
-        { delegation: serializeDelegation(created) },
-        { correlationId: locals.correlationId }
-      );
-      const successBody = await successResponse.clone().json();
-
-      await saveIdempotencyRecord(
-        tx,
-        tenantId,
-        CREATE_IDEMPOTENCY_SCOPE,
-        idempotencyKey,
-        userIdempotencyActor(auth.context.tenantUserId),
-        requestHash,
-        200,
-        successBody
-      );
-
-      return successResponse;
-    },
-    { workClass: "interactive" }
-  );
-};
+});
