@@ -1143,7 +1143,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_run_lines_rule_guard",
         type: 7,
         functionSha256:
-          "50502a1fd2599f94b27a695dd1f61e14791973a625088adbcb45c164b45b16e0"
+          "53d9bce9f4776a0ca6cecb8f98ed1af939f342160fc10f4dd5e196e1e6c783e2"
       },
       {
         name: "awcms_hr_payroll_run_lines_no_truncate",

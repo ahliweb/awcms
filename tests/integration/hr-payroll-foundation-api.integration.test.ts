@@ -580,8 +580,10 @@ async function seedRule(
   return await admin().begin(async (tx) => {
     await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${author}, true)`;
     const sets = (await tx`
-      INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-      VALUES (${tenantId}, ${`seeded-${(counter += 1)}`}, 'work_period')
+      INSERT INTO awcms_hr_pay_rule_sets
+        (tenant_id, code, selection_basis, element_kind, element_code)
+      VALUES (${tenantId}, ${`seeded-${(counter += 1)}`}, 'work_period',
+              'earning', 'base_pay')
       RETURNING id`) as { id: string }[];
     const versions = (await tx`
       INSERT INTO awcms_hr_pay_rule_versions
@@ -896,7 +898,13 @@ const createRuleSet = (
 ) =>
   call(createRuleSetRoute, "POST", "pay-rule-sets", token, {
     key,
-    body: { code: "sample-levy", selectionBasis: "work_period", ...extra }
+    body: {
+      code: "sample-levy",
+      selectionBasis: "work_period",
+      elementKind: "earning",
+      elementCode: "sample-allowance",
+      ...extra
+    }
   });
 const ruleVersions = (token: string | null, id: string, query?: string) =>
   call(listRuleVersions, "GET", `pay-rule-sets/${id}/versions`, token, {
@@ -4248,6 +4256,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(set.body.data).toMatchObject({
         code: "sample-levy",
         selectionBasis: "work_period",
+        elementKind: "earning",
+        elementCode: "sample-allowance",
         createdBy: hr.userId
       });
       expect((await createRuleSet(hr.token, {}, key)).body).toEqual(set.body);
@@ -4530,6 +4540,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
 
       for (const answer of [
         await createRuleSet(hr.token, { selectionBasis: "pay_date" }),
+        await createRuleSet(hr.token, { elementKind: "deduction" }),
+        await createRuleSet(hr.token, { elementCode: "Sample allowance" }),
         await createRuleSet(hr.token, { createdBy: hr.userId }),
         await draftRule(hr.token, rule.setId, { parameters: { rate: 0.5 } }),
         await draftRule(hr.token, rule.setId, { parameters: {} }),
@@ -4566,8 +4578,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       await admin().begin(async (tx) => {
         await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${hr.userId}, true)`;
         await tx`
-          INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-          SELECT ${tenantId}::uuid, 'filler-' || n, 'due_date'
+          INSERT INTO awcms_hr_pay_rule_sets
+            (tenant_id, code, selection_basis, element_kind, element_code)
+          SELECT ${tenantId}::uuid, 'filler-' || n, 'due_date', 'earning',
+                 'base_pay'
           FROM generate_series(1, 199) AS n`;
         await tx`
           INSERT INTO awcms_hr_pay_rule_versions

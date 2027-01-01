@@ -52,8 +52,9 @@ export const GET = defineTenantRoute<{
 });
 
 /**
- * `POST /api/v1/hr-payroll/pay-rule-sets` — create a set: a code and the date that
- * picks a version. Neither ever changes, and a tenant has at most 200 sets.
+ * `POST /api/v1/hr-payroll/pay-rule-sets` — create a set: a code, the date that
+ * picks a version, and the element kind and code of the run line it produces. None
+ * of them ever changes, and a tenant has at most 200 sets.
  * `Idempotency-Key` required. Audited.
  */
 export const POST = defineTenantRoute<{

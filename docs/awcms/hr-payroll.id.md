@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:1cfcf4751c506011d3a16e3f24e5f00f28c7e594e9548abfe278b2c206ac199e -->
+<!-- i18n-source-hash: sha256:54e480ba24693be18234ecac1d66996a1c12929cd6f7e1df3331add1f8bd8a4a -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -962,6 +962,52 @@ sekali lagi saat penerbitan.
 - Berapa lama set, draf, versi yang tidak dipakai run mana pun, penerbitan, dan keputusan
   disimpan: ADR-0201 tidak mencantumkannya. Tidak ada yang menghapusnya (§10).
 
+**Sudah dibangun (#960, irisan keempat, `sql/1490`): set aturan menyatakan elemennya
+(keputusan pemilik, 1 Januari 2027).** Set baru menyebut `elementKind` (`earning`,
+`withholding`, atau `employer_contribution`) dan `elementCode` di samping kode dan
+`selection_basis`. Database mewajibkan keduanya, tidak pernah mengubahnya, dan menolak baris
+run yang menyebut versi set itu dengan jenis atau kode lain. Set yang dibuat sebelum
+`sql/1490` tidak punya keduanya dan tidak dapat diberi. `deduction` belum diterima. **Tidak
+ada run reguler atau off-cycle yang dihitung:** tidak ada yang menerapkan set dengan
+sendirinya.
+
+**Terbuka, harus diputuskan sebelum run reguler dapat dihitung** (opsi pertama adalah
+rekomendasi):
+
+1. **Dasar `percent`, `progressive_bracket`, dan `lookup`.** (a) tiap set menyatakan satu dari
+   daftar dasar tertutup, mula-mula hanya `base_pay`; (b) set menyatakan kode elemen yang
+   jumlahnya menjadi dasar; (c) gaji bruto dan dasar kena pajak yang tetap, dengan penanda
+   pada tiap set pendapatan.
+2. **Gaji pokok itu sendiri.** (a) untuk `monthly`, run menulis `base_amount` sebagai
+   `earning` / `base_pay` dan tidak ada set yang boleh memakai kode itu; (b) tenant
+   menyatakannya sebagai set berjenis perhitungan baru.
+3. **Gaji `daily` dan `hourly`.** (a) kepegawaian seperti itu tidak dihitung dan menjadi
+   temuan sampai port kehadiran ada; (b) port dibangun lebih dulu; (c) unit diisi manual.
+4. **Kepegawaian yang baru, berakhir, atau berubah di dalam periode (prorata).** (a) temuan
+   yang menghentikan run; (b) hari kalender; (c) hari kerja dari kalender yang ditulis tenant;
+   (d) tanpa prorata, memakai versi yang berlaku pada hari terakhir.
+5. **Urutan elemen.** (a) pendapatan, lalu pemotongan pajak dan iuran pemberi kerja, masing-
+   masing hanya dari dasar, sehingga tidak ada set yang membaca set lain; (b) nomor urut pada
+   tiap set.
+6. **Untuk siapa sebuah set berlaku.** (a) setiap kepegawaian yang dibayar di periode itu;
+   (b) tenant menetapkan set pada kepegawaian, berlaku-efektif. Aturan `lookup` juga perlu
+   kategori per kepegawaian, yang belum dicatat.
+7. **Memensiunkan set.** Set tidak dapat diubah, dan `effectiveTo` membuat periode sesudahnya
+   tanpa versi, yang menghentikan perhitungan. (a) `rules.retire`: pemensiunan bertanggal oleh
+   dua orang; (b) set yang sudah berakhir dilewati.
+8. **Mata uang.** (a) mata uang run harus sama dengan mata uang versi gaji, dan satu set
+   dipakai untuk satu mata uang; (b) tiap set menyatakan mata uangnya. Jumlah tetap saat ini
+   tidak punya mata uang.
+9. **Run `off_cycle`.** (a) tidak dihitung dari set, baris diisi lewat rute; (b) pemanggil
+   menyebut set yang dipakai.
+10. **Potongan.** (a) `elementCode` adalah kode jenis potongan, dipakai versi terbit yang
+    berlaku, dan hanya jenis dengan `evidenceScope` `type`; (b) potongan tidak pernah dibuat
+    aturan, hanya ditetapkan pada orang.
+11. **Dua set dengan satu elemen.** (a) diizinkan, dua baris; (b) ditolak. Saat ini tidak
+    ditolak, karena set tidak pernah dapat dihapus.
+12. **Set terbit tanpa pernyataan** (dibuat sebelum `sql/1490`). (a) tidak diterapkan;
+    (b) menghentikan perhitungan.
+
 **Belum dibangun:** baris mana yang wajib menyebut versi; tanggal pemilihan yang dicatat pada
 run; pemetaan aturan ke komponen run dan elemen baris; penarikan versi terbit
 (`rules.retire`); peninjau bernama untuk sebuah versi, terpisah dari penerbitnya; dan layar
@@ -1315,7 +1361,7 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_payslips`                   | slip gaji turunan immutable                                       | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                                   | **sensitif** |
 | `awcms_hr_payroll_run_events`         | log event run append-only                                         | SELECT, INSERT (oleh trigger run)                                                                                                           | rahasia      |
 | `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana         | SELECT; irisan #960 berikutnya menambah INSERT                                                                                              | **sensitif** |
-| `awcms_hr_pay_rule_sets`              | identitas set aturan                                              | SELECT, INSERT                                                                                                                              | internal     |
+| `awcms_hr_pay_rule_sets`              | identitas set aturan dan elemennya                                | SELECT, INSERT                                                                                                                              | internal     |
 | `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                        | SELECT, INSERT, UPDATE (hanya draft)                                                                                                        | internal     |
 | `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                                | SELECT, INSERT                                                                                                                              | internal     |
 | `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final                | SELECT, INSERT (hanya dari trigger, bagian 7.3)                                                                                             | internal     |

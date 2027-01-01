@@ -54,8 +54,13 @@ function refused(result: Validated<unknown>): string[] {
 }
 
 describe("a pay rule set", () => {
-  test("is a code and a selection basis, and nothing else", () => {
-    const value = { code: "sample-levy", selectionBasis: "work_period" };
+  test("is a code, a selection basis and an element, and nothing else", () => {
+    const value = {
+      code: "sample-levy",
+      selectionBasis: "work_period",
+      elementKind: "withholding",
+      elementCode: "sample-levy"
+    };
 
     expect(validatePayRuleSet(value)).toEqual({ valid: true, value } as never);
 
@@ -69,6 +74,21 @@ describe("a pay rule set", () => {
       expect(refused(validatePayRuleSet({ ...value, selectionBasis }))).toEqual(
         ["selectionBasis"]
       );
+    }
+    for (const elementKind of ["earning", "employer_contribution"]) {
+      expect(refused(validatePayRuleSet({ ...value, elementKind }))).toEqual(
+        []
+      );
+    }
+    for (const elementKind of ["deduction", "recovery", "", null, undefined]) {
+      expect(refused(validatePayRuleSet({ ...value, elementKind }))).toEqual([
+        "elementKind"
+      ]);
+    }
+    for (const elementCode of ["", "Levy", "x".repeat(41), "a b", null, 5]) {
+      expect(refused(validatePayRuleSet({ ...value, elementCode }))).toEqual([
+        "elementCode"
+      ]);
     }
     expect(
       refused(validatePayRuleSet({ ...value, createdBy: "somebody" }))

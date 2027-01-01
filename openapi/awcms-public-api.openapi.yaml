@@ -23310,6 +23310,8 @@ paths:
                     - id: 3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60
                       code: sample-levy
                       selectionBasis: work_period
+                      elementKind: earning
+                      elementCode: sample-allowance
                       createdAt: 2027-01-10T02:00:00.000Z
                       createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
                   nextCursor: null
@@ -23356,7 +23358,7 @@ paths:
       tags:
         - HR Payroll
       summary: Create a pay rule set
-      description: "Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. Neither the code nor the selection basis ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. The set declares the element kind and code of the run line it produces; `deduction` is not accepted yet. No route calculates a regular run yet, so nothing applies a set by itself. Nothing of a set ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -23377,6 +23379,8 @@ paths:
                   id: 3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60
                   code: sample-levy
                   selectionBasis: work_period
+                  elementKind: earning
+                  elementCode: sample-allowance
                   createdAt: 2027-01-10T02:00:00.000Z
                   createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
                 meta: {}
@@ -58694,6 +58698,8 @@ components:
         - id
         - code
         - selectionBasis
+        - elementKind
+        - elementCode
         - createdAt
         - createdBy
       properties:
@@ -58711,6 +58717,22 @@ components:
             - work_period
             - contribution_month
           description: The date of a run that picks the version in force.
+        elementKind:
+          type:
+            - string
+            - "null"
+          enum:
+            - earning
+            - withholding
+            - employer_contribution
+            - null
+          description: The element kind of the run line the set produces. Null only for a set created before sets declared it.
+        elementCode:
+          type:
+            - string
+            - "null"
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: The element code of that line. Null with `elementKind`.
         createdAt:
           type: string
           format: date-time
@@ -58723,6 +58745,8 @@ components:
       required:
         - code
         - selectionBasis
+        - elementKind
+        - elementCode
       properties:
         code:
           type: string
@@ -58735,6 +58759,17 @@ components:
             - work_period
             - contribution_month
           description: The date of a run that picks the version in force.
+        elementKind:
+          type: string
+          enum:
+            - earning
+            - withholding
+            - employer_contribution
+          description: The element kind of the run line the set produces. It never changes.
+        elementCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: The element code of that line. It never changes. A code, not free text.
     HrPayrollPayRuleVersion:
       type: object
       description: A version with its parameters. A published one never changes.

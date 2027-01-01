@@ -105,8 +105,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
   ): Promise<string> {
     return asActor(TENANT_A, author.userId, async (tx) => {
       const rows = (await tx`
-        INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-        VALUES (${TENANT_A}, ${code}, ${basis}) RETURNING id
+        INSERT INTO awcms_hr_pay_rule_sets
+          (tenant_id, code, selection_basis, element_kind, element_code)
+        VALUES (${TENANT_A}, ${code}, ${basis}, 'earning', 'base_pay')
+        RETURNING id
       `) as { id: string }[];
 
       return rows[0]!.id;
@@ -387,8 +389,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     const second = await seedLogin(TENANT_B);
     const foreign = await asActor(TENANT_B, theirs.userId, async (tx) => {
       const sets = (await tx`
-        INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-        VALUES (${TENANT_B}, 'sample-levy', 'due_date') RETURNING id
+        INSERT INTO awcms_hr_pay_rule_sets
+          (tenant_id, code, selection_basis, element_kind, element_code)
+        VALUES (${TENANT_B}, 'sample-levy', 'due_date', 'earning', 'base_pay')
+        RETURNING id
       `) as { id: string }[];
       const rows = (await tx`
         INSERT INTO awcms_hr_pay_rule_versions
@@ -454,6 +458,51 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       addLine(TENANT_A, author.userId, run, employee, { ruleVersionId: id }),
       /do not match its digest/
     );
+  });
+
+  test("a new set declares an element of the accepted form", async () => {
+    const insert = (kind: string | null, code: string | null) =>
+      asActor(
+        TENANT_A,
+        author.userId,
+        async (tx) =>
+          await tx`
+            INSERT INTO awcms_hr_pay_rule_sets
+              (tenant_id, code, selection_basis, element_kind, element_code)
+            VALUES (${TENANT_A}, 'sample-typed', 'due_date', ${kind}, ${code})
+          `
+      );
+
+    for (const [kind, code] of [
+      [null, null],
+      ["earning", null],
+      [null, "base_pay"],
+      ["deduction", "base_pay"],
+      ["recovery", "base_pay"],
+      ["earning", "Base pay"]
+    ] as const) {
+      await assertRejected(insert(kind, code), /violates check/);
+    }
+    await insert("employer_contribution", "sample-share");
+  });
+
+  test("a line of a rule carries the element its set declares", async () => {
+    const used = await published(await createSet());
+    const { run, employee } = await openRun();
+
+    for (const line of [{ element: "levy" }, { kind: "withholding" }]) {
+      await assertRejected(
+        addLine(TENANT_A, author.userId, run, employee, {
+          ...line,
+          ruleVersionId: used
+        }),
+        /the element its set declares/
+      );
+    }
+    await addLine(TENANT_A, author.userId, run, employee, {
+      ruleVersionId: used
+    });
+    expect(await lineVersions(run)).toEqual([used]);
   });
 
   /** A paid run of one line that names `used`, and a draft reversal of it. */
@@ -1190,8 +1239,9 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
         author.userId,
         async (tx) =>
           await tx`
-            INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-            SELECT ${TENANT_A}::uuid, 'set-' || n, 'due_date'
+            INSERT INTO awcms_hr_pay_rule_sets
+              (tenant_id, code, selection_basis, element_kind, element_code)
+            SELECT ${TENANT_A}::uuid, 'set-' || n, 'due_date', 'earning', 'base_pay'
             FROM generate_series(${from}::int, ${to}::int) AS n
           `
       );

@@ -31,6 +31,7 @@ import {
   isPayRuleRounding,
   parsePayRuleTerms,
   type PayRuleCalculationKind,
+  type PayRuleElementKind,
   type PayRuleRounding,
   type PayRuleRoundingMode,
   type PayRuleSelectionBasis
@@ -43,6 +44,9 @@ export type PayRuleSet = {
   id: string;
   code: string;
   selectionBasis: PayRuleSelectionBasis;
+  /** `null` for a set created before `sql/1490`. */
+  elementKind: PayRuleElementKind | null;
+  elementCode: string | null;
   createdAt: string;
   createdBy: string;
 };
@@ -82,6 +86,8 @@ type SetRow = {
   id: string;
   code: string;
   selection_basis: PayRuleSelectionBasis;
+  element_kind: PayRuleElementKind | null;
+  element_code: string | null;
   created_at: Date;
   created_by: string;
 };
@@ -111,7 +117,8 @@ type VersionRow = {
   published_by: string | null;
 };
 
-const SET_COLUMNS = "id, code, selection_basis, created_at, created_by";
+const SET_COLUMNS = `id, code, selection_basis, element_kind, element_code,
+  created_at, created_by`;
 
 // A unit is stored with four decimals and answered without the trailing zeros.
 const SUMMARY_COLUMNS = `id, rule_set_id, version, revision, calculation_kind,
@@ -128,6 +135,8 @@ function toSet(row: SetRow): PayRuleSet {
     id: row.id,
     code: row.code,
     selectionBasis: row.selection_basis,
+    elementKind: row.element_kind,
+    elementCode: row.element_code,
     createdAt: row.created_at.toISOString(),
     createdBy: row.created_by
   };
@@ -312,8 +321,10 @@ export async function createPayRuleSet(
     // A savepoint: a refusal must not abort the transaction of the request.
     rows = (await tx.savepoint(
       (sp) => sp`
-        INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-        VALUES (${tenantId}, ${input.code}, ${input.selectionBasis})
+        INSERT INTO awcms_hr_pay_rule_sets
+          (tenant_id, code, selection_basis, element_kind, element_code)
+        VALUES (${tenantId}, ${input.code}, ${input.selectionBasis},
+                ${input.elementKind}, ${input.elementCode})
         RETURNING ${sp.unsafe(SET_COLUMNS)}
       `
     )) as SetRow[];
@@ -328,7 +339,9 @@ export async function createPayRuleSet(
 
   const ruleSet = toSet(rows[0]!);
   await audit(tx, tenantId, actor, "set.created", ruleSet.id, {
-    code: ruleSet.code
+    code: ruleSet.code,
+    elementKind: input.elementKind,
+    elementCode: input.elementCode
   });
 
   return { outcome: "ok", ruleSet };

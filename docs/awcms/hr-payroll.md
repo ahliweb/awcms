@@ -915,6 +915,48 @@ draft and again on the publication.
 - How long a set, a draft, a version no run used, a publication and a decision are kept:
   ADR-0201 lists none of them. Nothing removes them (§10).
 
+**Built (#960, fourth slice, `sql/1490`): a rule set declares its element (owner decision,
+1 January 2027).** A new set names `elementKind` (`earning`, `withholding` or
+`employer_contribution`) and `elementCode` besides its code and `selection_basis`. The
+database requires both, never changes them, and refuses a run line that names a version of
+the set with another kind or code. A set created before `sql/1490` has neither and cannot
+get one. `deduction` is not accepted yet. **No regular or off-cycle run is calculated:**
+nothing applies a set by itself.
+
+**Open, to be decided before a regular run can be calculated** (the first option is the
+recommendation):
+
+1. **Base of `percent`, `progressive_bracket` and `lookup`.** (a) each set declares one of a
+   closed list of bases, at first only `base_pay`; (b) it declares the element codes whose
+   sum is the base; (c) a fixed gross and taxable base with a flag on each earning set.
+2. **Base pay itself.** (a) for `monthly`, the run writes `base_amount` as `earning` /
+   `base_pay` and no set may use that code; (b) the tenant declares it as a set of a new
+   calculation kind.
+3. **`daily` and `hourly` pay.** (a) leave such an employment out of the calculation with a
+   finding until the attendance port exists; (b) build the port first; (c) enter units by hand.
+4. **A new, ending or changed employment inside a period (proration).** (a) a finding that
+   stops the run; (b) calendar days; (c) working days of a calendar the tenant writes;
+   (d) no proration, the version in force on the last day.
+5. **Order of the elements.** (a) earnings, then withholding and employer contributions, each
+   from the base only, so no set reads another set; (b) a number on each set.
+6. **Who a set applies to.** (a) every employment paid in the period; (b) the tenant assigns
+   sets to employments, effective-dated. A `lookup` rule also needs a category per
+   employment, which is not recorded.
+7. **Retiring a set.** A set cannot be changed, and `effectiveTo` leaves later periods
+   without a version, which stops the calculation. (a) `rules.retire`: a retirement with a
+   date, by two people; (b) an ended set is skipped.
+8. **Currency.** (a) the currency of the run must equal that of the pay version, and a set is
+   used for one currency; (b) each set declares its currency. A fixed amount has none today.
+9. **`off_cycle` runs.** (a) not calculated from sets, lines are entered by route; (b) the
+   caller names the sets.
+10. **Deductions.** (a) `elementCode` is the code of a deduction type, the published version
+    in force is used, and only types with `evidenceScope` `type`; (b) deductions are never
+    made by rules, only assigned to a person.
+11. **Two sets with one element.** (a) allowed, two lines; (b) refused. Not refused today,
+    because a set can never be removed.
+12. **A published set with no declaration** (created before `sql/1490`). (a) it is not
+    applied; (b) it stops the calculation.
+
 **Not built:** which lines must name a version; the selection date recorded on the run; the
 mapping of a rule to a run component and a line element; withdrawing a published version
 (`rules.retire`); a named reviewer of a version, apart from its publisher; and the screen
@@ -1260,7 +1302,7 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_payslips`                   | derived immutable payslip                                         | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                   | **sensitive**  |
 | `awcms_hr_payroll_run_events`         | append-only run event log                                         | SELECT, INSERT (by the trigger of a run)                                                                                    | confidential   |
 | `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause              | SELECT; a later slice of #960 adds INSERT                                                                                   | **sensitive**  |
-| `awcms_hr_pay_rule_sets`              | rule set identity                                                 | SELECT, INSERT                                                                                                              | internal       |
+| `awcms_hr_pay_rule_sets`              | rule set identity and declared element                            | SELECT, INSERT                                                                                                              | internal       |
 | `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation                        | SELECT, INSERT, UPDATE (draft only)                                                                                         | internal       |
 | `awcms_hr_payroll_rule_publications`  | which revision of a version was published                         | SELECT, INSERT                                                                                                              | internal       |
 | `awcms_hr_payroll_rule_run_decisions` | the decision on each affected run finalized by then               | SELECT, INSERT (only from a trigger, section 7.3)                                                                           | internal       |

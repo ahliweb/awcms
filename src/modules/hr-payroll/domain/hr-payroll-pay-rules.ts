@@ -28,6 +28,18 @@ export const PAY_RULE_SELECTION_BASES = [
 ] as const;
 export type PayRuleSelectionBasis = (typeof PAY_RULE_SELECTION_BASES)[number];
 
+/**
+ * The element kinds a rule set can declare (`sql/1490`). A deduction line names a
+ * published deduction type, and how a set names one is not decided; `recovery`
+ * belongs to reversals.
+ */
+export const PAY_RULE_ELEMENT_KINDS = [
+  "earning",
+  "withholding",
+  "employer_contribution"
+] as const;
+export type PayRuleElementKind = (typeof PAY_RULE_ELEMENT_KINDS)[number];
+
 export const PAY_RULE_CALCULATION_KINDS = [
   "fixed",
   "percent",

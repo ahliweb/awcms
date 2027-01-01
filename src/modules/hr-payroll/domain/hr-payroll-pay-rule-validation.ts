@@ -7,8 +7,10 @@
 import {
   isPayRuleRounding,
   parsePayRuleTerms,
+  PAY_RULE_ELEMENT_KINDS,
   PAY_RULE_ROUNDING_MODES,
   PAY_RULE_SELECTION_BASES,
+  type PayRuleElementKind,
   type PayRuleRounding,
   type PayRuleSelectionBasis,
   type PayRuleTerms
@@ -51,6 +53,9 @@ export type PayRuleRunDecisionKind = (typeof PAY_RULE_RUN_DECISIONS)[number];
 export type PayRuleSetInput = {
   code: string;
   selectionBasis: PayRuleSelectionBasis;
+  /** The kind and the code of the run line that the set produces. */
+  elementKind: PayRuleElementKind;
+  elementCode: string;
 };
 
 export type PayRuleDraftInput = PayRuleTerms & {
@@ -150,7 +155,11 @@ function roundingOf(
 
 export function validatePayRuleSet(raw: unknown): Validated<PayRuleSetInput> {
   const errors: ValidationError[] = [];
-  const body = asBody(raw, ["code", "selectionBasis"], errors);
+  const body = asBody(
+    raw,
+    ["code", "selectionBasis", "elementKind", "elementCode"],
+    errors
+  );
 
   return finish(errors, {
     code: text(
@@ -167,7 +176,21 @@ export function validatePayRuleSet(raw: unknown): Validated<PayRuleSetInput> {
         (PAY_RULE_SELECTION_BASES as readonly string[]).includes(value),
       `must be one of ${PAY_RULE_SELECTION_BASES.join(", ")}.`,
       errors
-    ) as PayRuleSelectionBasis
+    ) as PayRuleSelectionBasis,
+    elementKind: text(
+      body,
+      "elementKind",
+      (value) => (PAY_RULE_ELEMENT_KINDS as readonly string[]).includes(value),
+      `must be one of ${PAY_RULE_ELEMENT_KINDS.join(", ")}.`,
+      errors
+    ) as PayRuleElementKind,
+    elementCode: text(
+      body,
+      "elementCode",
+      (value) => REASON_CODE_PATTERN.test(value),
+      "must be a code of at most 40 characters: lower-case letters, digits, '_', '.' or '-', starting with a letter.",
+      errors
+    )
   });
 }
 
