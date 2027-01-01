@@ -104,7 +104,8 @@ CREATE TRIGGER awcms_newsletter_subscribers_record_suppression
 
 -- A removed subscriber comes back with a restore. A `pending`, `active` or
 -- `unsubscribed` row is deleted, a `suppressed` one is emptied. The purge by age
--- deletes rows too: repeating that deletes only what the purge would.
+-- deletes rows too, so a replay removes those again, also where the restored
+-- copy of a row is not yet old enough to be purged.
 CREATE TRIGGER awcms_newsletter_subscribers_record_removal
   AFTER DELETE ON awcms_newsletter_subscribers
   FOR EACH ROW

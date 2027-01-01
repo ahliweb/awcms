@@ -359,7 +359,9 @@ pg_class WHERE relrowsecurity` for FORCE.
      processing restrictions requested or applied after the backup are on the list too
      (ADR-0210) and are counted as `stopped`, a removal as `erased`. To remove a suppressed
      address again, add `EMAIL_RECIPIENT_HASH_KEYS` of the application to the environment
-     file. A repeated restriction covers all processing; where less is wanted, lift it and
+     file. A removal under a legal hold is left open as `held`, or as `held_withdrawn` where
+     a pending or active address was unsubscribed; run again when the hold ends. A repeated
+     restriction covers all processing; where less is wanted, lift it and
      record a new one.
      Nothing is resubscribed or lifted: where a person took a stop back after the backup,
      do that again by hand. A restriction counted as `manual` is an older, narrower one in

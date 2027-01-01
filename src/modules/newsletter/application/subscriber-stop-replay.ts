@@ -6,17 +6,25 @@
  * of the row does not start again.
  */
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
+import { cancelQueuedDirectAddressEmail } from "../../email/application/direct-address-notification";
+import { NEWSLETTER_CONFIRMATION_TEMPLATE_KEY } from "../domain/newsletter-mail";
 import { removeSubscriber } from "./subscriber-directory";
 
-/** A removal again, through the same steps: a legal hold wins. */
+/**
+ * A removal again, through the same steps. A legal hold forbids the deletion,
+ * not the stop: a `pending` or `active` row is unsubscribed all the same.
+ */
 export async function replayNewsletterRemoval(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string,
   subscriberId: string,
   legalHold: LegalHoldGuardPort,
-  correlationId: string
-): Promise<"stopped" | "already" | "missing" | "held" | "manual"> {
+  correlationId: string,
+  removedAt: string
+): Promise<
+  "stopped" | "already" | "missing" | "held" | "held_withdrawn" | "manual"
+> {
   const { outcome } = await removeSubscriber(
     tx,
     tenantId,
@@ -34,10 +42,44 @@ export async function replayNewsletterRemoval(
     case "already_removed":
       return "already";
     case "held":
-      return "held";
+      return (await unsubscribeHeld(tx, tenantId, subscriberId, removedAt))
+        ? "held_withdrawn"
+        : "held";
     case "ring_unavailable":
       return "manual";
   }
+}
+
+/** True when a row that could still get mail was unsubscribed. */
+async function unsubscribeHeld(
+  tx: Bun.SQL,
+  tenantId: string,
+  subscriberId: string,
+  stoppedAt: string
+): Promise<boolean> {
+  const [row] = (await tx`
+    SELECT status, email_normalized FROM awcms_newsletter_subscribers
+    WHERE tenant_id = ${tenantId} AND id = ${subscriberId}
+    FOR UPDATE
+  `) as { status: string; email_normalized: string }[];
+
+  if (row?.status !== "pending" && row?.status !== "active") return false;
+
+  await replayNewsletterStop(
+    tx,
+    tenantId,
+    "newsletter_unsubscribed",
+    subscriberId,
+    stoppedAt
+  );
+  await cancelQueuedDirectAddressEmail(
+    tx,
+    tenantId,
+    NEWSLETTER_CONFIRMATION_TEMPLATE_KEY,
+    row.email_normalized
+  );
+
+  return true;
 }
 
 export async function replayNewsletterStop(

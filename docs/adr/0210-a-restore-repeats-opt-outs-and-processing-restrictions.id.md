@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:01ae8662590ace2248f5f0507941e1e8eb51496cca1ce582dc8e27b5946ae739 -->
+<!-- i18n-source-hash: sha256:9d54077b5de632377efa71056dd9e1afb001378ee8d45f75b68a7f7506367dc0 -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -40,10 +40,13 @@ lagi.
    tidak mengubah apa pun dan menghitungnya `manual`.
 4. Pelanggan yang disingkirkan adalah penghapusan, jadi replay menyingkirkannya
    lagi lewat langkah yang sama seperti pertama kali. Penahanan hukum di basis
-   data hasil pemulihan menang (`held`, dibiarkan terbuka). Alamat yang disupresi
+   data hasil pemulihan menang (`held`, dibiarkan terbuka); baris `pending` atau
+   `active` tetap dihentikan langganannya (`held_withdrawn`), karena penahanan
+   melarang penghapusan, bukan penghentian surel. Alamat yang disupresi
    memerlukan `EMAIL_RECIPIENT_HASH_KEYS`, tanpa itu entrinya dihitung `manual`.
    Purge menurut umur juga menghapus baris dan dicatat dengan cara yang sama:
-   mengulanginya hanya menghapus apa yang akan dihapus purge.
+   replay menyingkirkan lagi baris seperti itu, juga
+   bila salinan hasil pemulihannya belum cukup tua untuk di-purge.
 5. Berhenti berlangganan atau supresi yang diulang memakai waktu yang pertama,
    jadi retensi barisnya tidak mulai dari awal.
 6. Baris atau profil yang tidak ada di basis data hasil pemulihan dihitung

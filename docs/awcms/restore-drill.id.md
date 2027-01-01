@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:7ebf99f8d38fbfb56b88949adf53065351380ed0182dde45d76af23d9e3fa976 -->
+<!-- i18n-source-hash: sha256:682876840e9e0d249ac6e1049f95408ec8c4c2560bc9b0ab3bf8cf8d5050d406 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -370,7 +370,9 @@ WHERE relrowsecurity` untuk FORCE.
      ditarik, serta pembatasan pemrosesan yang diminta atau diterapkan sesudah backup juga
      ada di daftar (ADR-0210) dan dihitung `stopped`, penyingkiran sebagai `erased`. Untuk
      menyingkirkan lagi alamat yang disupresi, tambahkan `EMAIL_RECIPIENT_HASH_KEYS`
-     aplikasi ke berkas lingkungan. Pembatasan yang diulang mencakup semua pemrosesan; bila
+     aplikasi ke berkas lingkungan. Penyingkiran di bawah penahanan hukum dibiarkan terbuka
+     sebagai `held`, atau `held_withdrawn` bila alamat `pending` atau `active` dihentikan
+     langganannya; jalankan lagi setelah penahanan berakhir. Pembatasan yang diulang mencakup semua pemrosesan; bila
      yang diinginkan lebih sempit, cabut lalu catat yang baru. Tidak ada yang dilanggankan lagi atau dicabut pembatasannya: bila orang
      mencabut penghentian sesudah backup, lakukan lagi dengan tangan. Pembatasan yang
      dihitung `manual` adalah pembatasan lama yang lebih sempit di basis data hasil

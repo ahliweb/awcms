@@ -423,7 +423,8 @@ async function replayStop(
 ): Promise<ReplayOutcome> {
   const { tenantId } = entry;
   const id = entry.id!;
-  let outcome: "stopped" | "already" | "missing" | "held" | "manual";
+  let outcome:
+    "stopped" | "already" | "missing" | "held" | "held_withdrawn" | "manual";
 
   switch (kind) {
     case "newsletter_unsubscribed":
@@ -443,7 +444,8 @@ async function replayStop(
         actor,
         id,
         legalHoldGuardPortAdapter,
-        correlationId
+        correlationId,
+        entry.executedAt
       );
       break;
     case "whatsapp_consent_withdrawn":
@@ -463,6 +465,22 @@ async function replayStop(
         new Date(entry.executedAt)
       );
       break;
+  }
+
+  if (outcome === "held_withdrawn") {
+    await recordAuditEvent(tx, {
+      tenantId,
+      actorTenantUserId: actor,
+      moduleKey: "data_lifecycle",
+      action: "erasure.replay_held",
+      resourceType: kind,
+      resourceId: id,
+      severity: "warning",
+      message:
+        "A legal hold stopped the replay of a removal. The subscriber was unsubscribed.",
+      attributes: { replay: true, firstExecutedAt: entry.executedAt },
+      correlationId
+    });
   }
 
   if (outcome !== "stopped") return outcome;

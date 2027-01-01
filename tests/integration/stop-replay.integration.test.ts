@@ -291,6 +291,27 @@ async function listedStops(tenantId: string): Promise<string[]> {
   return rows.map((row) => row.stop);
 }
 
+/** A legal hold on the subscribers of the copy; the result releases it. */
+async function holdSubscribers(): Promise<() => Promise<void>> {
+  const [hold] = (await live`
+    INSERT INTO awcms_data_lifecycle_legal_holds
+      (tenant_id, descriptor_key, scope_description, reason,
+       authority_reference, requested_by)
+    VALUES (${world.tenantId}, 'newsletter.subscribers', 'invented',
+            'invented hold', 'TEST-1', ${world.owner.tenantUserId})
+    RETURNING id
+  `) as { id: string }[];
+
+  return async () => {
+    await live`
+      UPDATE awcms_data_lifecycle_legal_holds
+      SET status = 'released', released_by = ${world.owner.tenantUserId},
+          released_at = now(), release_reason = 'invented release'
+      WHERE id = ${hold!.id}
+    `;
+  };
+}
+
 const RESTORED = {
   leaver: "active",
   blocked: "active",
@@ -391,28 +412,14 @@ suite("erasures:replay repeats opt-outs and restrictions (Issue #2437)", () => {
     expect(await state()).toEqual(RESTORED);
   });
 
-  test("a legal hold keeps a removed subscriber", async () => {
-    const [hold] = (await live`
-      INSERT INTO awcms_data_lifecycle_legal_holds
-        (tenant_id, descriptor_key, scope_description, reason,
-         authority_reference, requested_by)
-      VALUES (${world.tenantId}, 'newsletter.subscribers', 'invented',
-              'invented hold', 'TEST-1', ${world.owner.tenantUserId})
-      RETURNING id
-    `) as { id: string }[];
-
+  test("a dry run under a legal hold changes nothing", async () => {
+    const release = await holdSubscribers();
     const run = replay();
 
-    expect(run.output).toContain("newsletter_removed: held=2");
+    expect(run.output).toContain("newsletter_removed: held=1 held_withdrawn=1");
     expect(run.exitCode).toBe(2);
     expect(await state()).toEqual(RESTORED);
-
-    await live`
-      UPDATE awcms_data_lifecycle_legal_holds
-      SET status = 'released', released_by = ${world.owner.tenantUserId},
-          released_at = now(), release_reason = 'invented release'
-      WHERE id = ${hold!.id}
-    `;
+    await release();
   }, 60_000);
 
   test("a dry run counts and changes nothing", async () => {
@@ -434,20 +441,38 @@ suite("erasures:replay repeats opt-outs and restrictions (Issue #2437)", () => {
   }, 60_000);
 
   test("apply stops everything again, and a second run changes nothing", async () => {
-    const first = replay("--apply");
+    // A hold keeps the rows. It does not keep the mail going.
+    const release = await holdSubscribers();
+    const held = replay("--apply");
 
-    expect(first.output).toContain(
+    expect(held.output).toContain(
+      "newsletter_removed: held=1 held_withdrawn=1"
+    );
+    expect(held.exitCode).toBe(2);
+    expect(await state()).toEqual({
+      ...STOPPED,
+      removed: "unsubscribed",
+      emptied: "suppressed"
+    });
+    expect(held.output).toContain(
       "newsletter_unsubscribed: stopped=1 already=1"
     );
-    expect(first.output).toContain("newsletter_removed: erased=2");
     // A newer request does not vanish behind an older, narrower restriction,
     // and a merged profile is for a person to decide.
-    expect(first.output).toContain(
+    expect(held.output).toContain(
       "processing_restriction_requested: stopped=1 already=2 manual=2"
     );
-    expect(first.output).toContain(
+    expect(held.output).toContain(
       "processing_restriction_applied: stopped=2 already=1 manual=1"
     );
+    expect(held.output).toContain("open: 5");
+
+    await release();
+
+    const first = replay("--apply");
+
+    // The hold is over: both removals are done now.
+    expect(first.output).toContain("newsletter_removed: erased=2");
     expect(first.output).toContain("open: 3");
     expect(first.exitCode).toBe(2);
     expect(await state()).toEqual(STOPPED);

@@ -33,9 +33,12 @@ Mail and messages go out again, and processing that was restricted resumes.
    profile was merged, the replay changes nothing and counts `manual`.
 4. A removed subscriber is an erasure, so the replay removes it again through
    the same removal as the first time. A legal hold in the restored database wins
-   (`held`, left open). A suppressed address needs `EMAIL_RECIPIENT_HASH_KEYS`,
+   (`held`, left open); a `pending` or `active` row is
+   unsubscribed all the same (`held_withdrawn`), because a hold forbids deletion,
+   not stopping mail. A suppressed address needs `EMAIL_RECIPIENT_HASH_KEYS`,
    without it the entry is counted `manual`. The purge by age deletes rows too
-   and is recorded the same way: repeating it removes only what the purge would.
+   and is recorded the same way: a replay removes such a row again, also where the
+   restored copy is not yet old enough to be purged.
 5. A repeated unsubscribe or suppression keeps the time of the first one, so the
    retention of the row does not start again.
 6. A row or profile the restored database does not have counts as `missing`: it
