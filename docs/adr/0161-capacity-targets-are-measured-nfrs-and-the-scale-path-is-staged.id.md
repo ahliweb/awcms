@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:6ab8d88e6ae1a8045fcf5ff16ec72888d0dfdee3b586abbb926563748f29c79e -->
+<!-- i18n-source-hash: sha256:6dcf3dbde49b9765ad3b44aef48a0267c4e48720e6bff8bf5608eae1b0b4efbf -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -92,9 +92,12 @@ Ini catatan bertanggal. Teks Keputusan di atas tidak ditulis ulang. Catatan ini 
 - **Tidak ada invarian yang dilonggarkan.** Cacheability tetap daftar izin fail-closed per permukaan (§6, ADR-0042). Menaikkan `APP_PROCESS_COUNT` di atas 1 tetap digerbangi ADR-0172 dan bukan pengganti rasio hit maupun penurunan CPU per request.
 - **Tempat perbandingan didokumentasikan.** [`load-testing.id.md`](../awcms/load-testing.id.md) (tabel "Membandingkan dengan ADR-0161") memuat kalimat yang sepadan.
 
-## Amandemen 2026-12-30 (Proposed): baca mana yang boleh memakai replika pada S2
+## Amandemen 2026-12-30 (Diterima 2027-01-02): baca mana yang boleh memakai replika pada S2
 
-**Amandemen ini berstatus Proposed. Ia tidak mengikat siapa pun sampai pemilik menerimanya.** Isinya rancangan aturan rute baca, bagian dari "keputusan topologi replika" yang diminta §4 sebelum S2 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)). Ia tidak menambah replika maupun kode, dan tidak memulai S2.
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan baku tanggal 2027-01-02 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)): "Terima (Disarankan)".
+- **Diterima:** amandemen seperti diusulkan pada 2026-12-30, dengan batas 5 detik tidak berubah. Penerimaan ini tidak menambah replika dan tidak menambah kode.
+
+**Amandemen ini berstatus Diterima (2027-01-02).** Isinya rancangan aturan rute baca, bagian dari "keputusan topologi replika" yang diminta §4 sebelum S2 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)). Ia tidak menambah replika maupun kode, dan tidak memulai S2.
 
 **Mengapa perlu aturan.** Replikasi streaming PostgreSQL secara bawaan asinkron. Permintaan yang menulis lalu membaca dari standby bisa mendapat nilai lama: catatan yang baru disimpan, atau izin yang baru dicabut.
 
@@ -160,6 +163,6 @@ Bagian A harus selesai dalam 30 detik jeda itu. Lewat dari itu, langkah 3 gagal;
 
 ### Terbuka untuk pemilik
 
-- Menerima, mengubah, atau menolak amandemen ini.
-- Batas 5 detik.
+- Diterima 2027-01-02 seperti diusulkan (lihat catatan keputusan di atas).
+- Batas 5 detik: diterima bersama amandemen pada 2027-01-02.
 - Topologinya sendiri (berapa standby, di mana, dan failover) tetap terbuka dan menunggu baseline terukur (#1283).
