@@ -48,6 +48,8 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `GET`, `PUT /sod-policy`                                         | `sod_policy.read`, `sod_policy.configure`                 |
 | `GET`, `POST /deduction-types`                                   | `deduction_types.read`, `deduction_types.create`          |
 | `POST /deduction-types/{id}/publish`, `/retire`                  | `deduction_types.publish`                                 |
+| `POST /pay-rule-sets/{id}/retirement`, `/confirm`, `/withdraw`   | `rules.retire`                                            |
+| `GET`, `PUT /pay-calculation-settings`                           | `rules.read`, `rules.publish`                             |
 | `GET`, `POST /pay-rule-sets`                                     | `rules.read`, `rules.create`                              |
 | `GET`, `POST /pay-rule-sets/{id}/versions`                       | `rules.read`, `rules.create`                              |
 | `GET`, `PUT /pay-rule-sets/{id}/versions/{versionId}`            | `rules.read`, `rules.create` (its author only)            |
@@ -67,6 +69,8 @@ and stops when it cannot be certain (section 7.3 of the design). A run line can 
 published version it used (`sql/1350`); publishing writes a digest of the terms, checked
 when a line names the version. A set declares the element kind and code of its line, and such
 a line has to carry them (`sql/1490`).
+
+An `earning` set states whether its line counts in the gross and the taxable base; another set can name the base its rules use. The tenant states the same for base pay and the unit of a prorated amount, and a set is retired from a date by two people (`sql/1510`). Nothing reads these yet.
 
 Whoever publishes names the revision that was read and decides, with a reason, on every
 affected run that is finalized by then: `no_correction` or `correct_by_reversal`. Which

@@ -127,6 +127,11 @@ export const HR_PAYROLL_GUARDS = {
       moduleKey: "hr_payroll",
       activityCode: "rules",
       action: "publish" as const
+    },
+    retire: {
+      moduleKey: "hr_payroll",
+      activityCode: "rules",
+      action: "retire" as const
     }
   },
   payoutAccounts: {

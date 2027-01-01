@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:58af65e11350276fe9334bcde8eee67f786d41547d0e0c409258445c6056c8bb -->
+<!-- i18n-source-hash: sha256:26b1ec14fb21a432766ed93cbca9d6a451f91ea6946bf32076c41db01c549207 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -964,61 +964,66 @@ sekali lagi saat penerbitan.
 
 **Sudah dibangun (#960, irisan keempat, `sql/1490`): set aturan menyatakan elemennya
 (keputusan pemilik, 1 Januari 2027).** Set baru menyebut `elementKind` (`earning`,
-`withholding`, atau `employer_contribution`) dan `elementCode` di samping kode dan
-`selection_basis`. Database mewajibkan keduanya, mencadangkan kode `base_pay`, tidak pernah mengubahnya, dan menolak baris
-run yang menyebut versi set itu dengan jenis atau kode lain. Set yang dibuat sebelum
-`sql/1490` tidak punya keduanya dan tidak dapat diberi. `deduction` belum diterima. **Tidak
-ada run reguler atau off-cycle yang dihitung:** tidak ada yang menerapkan set dengan
-sendirinya.
+`deduction`, `withholding`, atau `employer_contribution`; `deduction` sejak `sql/1510`) dan
+`elementCode` di samping kode dan `selection_basis`. Database mewajibkan keduanya,
+mencadangkan kode `base_pay`, tidak pernah mengubahnya, dan menolak baris run yang menyebut
+versi set itu dengan jenis atau kode lain. Set yang dibuat sebelum `sql/1490` tidak punya
+keduanya dan tidak dapat diberi. **Tidak ada run reguler atau off-cycle yang dihitung:**
+tidak ada yang menerapkan set dengan sendirinya.
 
-**Sudah diputuskan (pemilik, 1 Januari 2027), belum dibangun:**
+**Sudah dibangun (#960, irisan kelima, `sql/1510`, `sql/1511`): hal yang harus diberitahukan
+kepada perhitungan.** Belum ada yang membacanya.
 
-- **Dasar.** `percent`, `progressive_bracket`, dan `lookup` dihitung dari dasar bruto yang
-  tetap atau dasar kena pajak yang tetap; tiap elemen membawa penanda apakah ia masuk.
-- **Gaji pokok** ditulis perhitungan dari `base_amount` sebagai `earning` / `base_pay`.
-  Kodenya dicadangkan: set tidak dapat menyatakannya (sudah dibangun, `sql/1490`).
-- **Prorata** kepegawaian yang baru, berakhir, atau berubah di dalam periode memakai hari
-  kalender.
-- **Gaji `daily` dan `hourly`** menjadi temuan yang menahan karyawan itu.
+- **Dasar.** Set `earning` baru menyatakan `countsInGross` dan `countsInTaxable`. Set lain
+  boleh menyatakan `ruleBase` (`gross` atau `taxable`), dan wajib sebelum menerima aturan
+  selain `fixed` (409 `PAY_RULE_BASE_REQUIRED`, dan sebuah trigger). Set tidak pernah diubah,
+  jadi set yang dibuat tanpa pernyataan ini harus dipensiunkan dan diganti.
+- **Potongan.** Set `deduction` memakai kode jenis potongan terbit dengan `evidenceScope`
+  `type`. Ini diperiksa rute saat set dibuat, bukan oleh database, dan perhitungan harus
+  menanyakannya lagi.
+- **Setelan perhitungan.** `GET`, `PUT /pay-calculation-settings` (`rules.read`,
+  `rules.publish` dengan step-up): apakah `base_pay` masuk dasar bruto dan dasar kena pajak,
+  serta satuan pembulatan half up gaji pokok prorata. Tidak ada nilai bawaan. Sesi dukungan
+  tidak dapat mengaturnya.
+- **Pemensiunan.** `rules.retire` (berisiko tinggi, faktor terdaftar, step-up baru):
+  `POST /pay-rule-sets/{id}/retirement` mengusulkan hari pertama set tidak lagi berlaku;
+  `.../confirm` dan `.../withdraw` memutuskannya. Orang lain yang mengonfirmasi, juga di balik
+  login lain, dan bukan sesi dukungan. Pemensiunan terkonfirmasi tidak pernah berubah. Satu
+  set punya paling banyak satu usulan terbuka atau terkonfirmasi, dan 20 usulan seluruhnya.
+  Tanggalnya boleh di masa lalu, tetapi tidak bila run final atau terbayar, yang tidak
+  dibalik, dari periode mulai tanggal itu memakai set tersebut (409
+  `PAY_RULE_SET_USED_AFTER_DATE`; diperiksa rute di bawah lock payroll tenant, bukan oleh
+  trigger). Pemegang `rules.retire` tidak boleh menyetujui run.
 
-**Terbuka, harus diputuskan sebelum run reguler dapat dihitung** (opsi pertama adalah
-rekomendasi):
+**Sudah diputuskan (pemilik, 1 Januari 2027), belum dibangun:** perhitungan run reguler.
 
-1. **Penanda kedua dasar.** (a) tiap set `earning` menyatakan kedua penanda, dan `base_pay`
-   selalu masuk keduanya; (b) tenant juga mengatur penanda `base_pay`.
-2. **Dasar mana yang dipakai aturan.** (a) tiap set berjenis `percent`,
-   `progressive_bracket`, atau `lookup` menyatakan bruto atau kena pajak; (b) jenis elemen
-   yang menentukan (pemotongan dari kena pajak, iuran pemberi kerja dari bruto).
-3. **Urutan elemen.** (a) pendapatan lebih dulu, lalu pemotongan dan iuran pemberi kerja
-   hanya dari dasar, sehingga tidak ada set yang membaca set lain di antaranya; (b) nomor
-   urut pada tiap set.
-4. **Cakupan prorata.** (a) hanya gaji pokok, dibulatkan half up ke satuan mata uang yang
-   dinyatakan tenant; (b) juga set berjumlah tetap. Pembulatan jumlah prorata belum ditetapkan.
-5. **Karyawan yang ditahan.** (a) run dihitung tanpa dia, mencantumkan temuan, dan dapat
-   disetujui; (b) run tidak dapat disetujui selama ada temuan terbuka.
-6. **Untuk siapa sebuah set berlaku.** (a) setiap kepegawaian yang dibayar di periode itu;
-   (b) tenant menetapkan set pada kepegawaian, berlaku-efektif. Aturan `lookup` juga perlu
-   kategori per kepegawaian, yang belum dicatat.
-7. **Memensiunkan set.** Set tidak dapat diubah, dan `effectiveTo` membuat periode sesudahnya
-   tanpa versi, yang menghentikan perhitungan. (a) `rules.retire`: pemensiunan bertanggal oleh
-   dua orang; (b) set yang sudah berakhir dilewati.
-8. **Mata uang.** (a) mata uang run harus sama dengan mata uang versi gaji, dan satu set
-   dipakai untuk satu mata uang; (b) tiap set menyatakan mata uangnya. Jumlah tetap saat ini
-   tidak punya mata uang.
-9. **Run `off_cycle`.** (a) tidak dihitung dari set, baris diisi lewat rute; (b) pemanggil
-   menyebut set yang dipakai.
-10. **Potongan.** (a) `elementCode` adalah kode jenis potongan, dipakai versi terbit yang
-    berlaku, dan hanya jenis dengan `evidenceScope` `type`; (b) potongan tidak pernah dibuat
-    aturan, hanya ditetapkan pada orang.
-11. **Dua set dengan satu elemen.** (a) diizinkan, dua baris; (b) ditolak. Saat ini tidak
-    ditolak, karena set tidak pernah dapat dihapus.
-12. **Set terbit tanpa pernyataan** (dibuat sebelum `sql/1490`). (a) tidak diterapkan;
-    (b) menghentikan perhitungan.
+- `base_pay` ditulis dari `base_amount` sebagai `earning` / `base_pay`.
+- Pendapatan dihitung lebih dulu, lalu elemen lain hanya dari dasar bruto atau kena pajak.
+- Setiap set berlaku untuk semua orang yang dibayar di periode itu. Aturan `lookup` yang
+  memerlukan kategori, yang belum dicatat, menjadi temuan.
+- Hanya gaji pokok yang diprorata, dengan hari kalender, untuk kepegawaian yang baru,
+  berakhir, atau berubah di dalam periode.
+- Gaji `daily` dan `hourly` menjadi temuan yang menahan karyawan itu.
+- Run tidak dapat disetujui selama ada temuan terbuka.
+- Jumlah tetap memakai mata uang run, yang harus sama dengan mata uang versi gaji; bila
+  tidak, menjadi temuan.
+- Set terbit tanpa pernyataan, dan set yang berakhir tanpa pemensiunan, menghentikan run.
 
-**Belum dibangun:** baris mana yang wajib menyebut versi; tanggal pemilihan yang dicatat pada
-run; pemetaan aturan ke komponen run dan elemen baris; penarikan versi terbit
-(`rules.retire`); peninjau bernama untuk sebuah versi, terpisah dari penerbitnya; dan layar
-dengan pernyataan tanggung jawabnya.
+**Terbuka, belum diputuskan:**
+
+1. **Run `off_cycle`.** (a) tidak dihitung dari set, baris diisi lewat rute (rekomendasi);
+   (b) pemanggil menyebut set yang dipakai.
+2. **Dua set dengan satu elemen.** (a) diizinkan, dua baris (rekomendasi); (b) ditolak. Saat
+   ini tidak ditolak.
+3. **Aturan selain `fixed` pada set `earning`.** Diterima, padahal belum ada dasar saat
+   pendapatan dihitung. Perhitungan harus menolaknya atau melaporkan temuan.
+4. **Run yang sudah dihitung atau disetujui saat pemensiunan dikonfirmasi** tidak diperiksa.
+   Finalisasi harus memeriksanya.
+5. **Setelan perhitungan diubah oleh satu orang.** Menerbitkan aturan butuh dua orang.
+
+**Belum dibangun:** perhitungan itu sendiri, temuannya, dan penahanan persetujuan; baris mana
+yang wajib menyebut versi; tanggal pemilihan yang dicatat pada run; peninjau bernama untuk
+sebuah versi, terpisah dari penerbitnya; dan layar dengan pernyataan tanggung jawabnya.
 
 ### 7.4 Finalisasi, imutabilitas, dan koreksi
 
@@ -1112,6 +1117,7 @@ Tugas adalah izin terpisah: **C** hitung (`runs.calculate`), **A** setujui
 | A × F (setujui dan finalisasi)                           | **boleh**            | **boleh**    | tingkat tugas sama, F membekukan apa yang disetujui A                                   |
 | K × A (ubah gaji dan setujui run)                        | dilarang             | **dilarang** | aturan SoD, `critical`, tanpa pengecualian                                              |
 | U × A (terbitkan aturan dan setujui run)                 | dilarang             | **dilarang** | aturan SoD, `high`                                                                      |
+| `rules.retire` × A (pensiunkan aturan dan setujui run)   | dilarang             | **dilarang** | aturan SoD, `high`                                                                      |
 | R × P (reverse dan bayar)                                | dilarang             | **dilarang** | aturan SoD, `high`                                                                      |
 | R × C (reverse dan hitung run pembalikan)                | dilarang             | **dilarang** | CHECK database per-instance (temuan PS-02(a), Amendemen A1)                             |
 | R × A (reverse dan setujui run pembalikan)               | dilarang             | **dilarang** | CHECK database per-instance (temuan PS-02(a), Amendemen A1)                             |

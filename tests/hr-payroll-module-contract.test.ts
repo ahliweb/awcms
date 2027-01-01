@@ -108,7 +108,8 @@ describe("permissions", () => {
       "1380_awcms_hr_pay_rule_permissions.sql",
       "1390_awcms_hr_payout_account_permissions.sql",
       "1400_awcms_hr_payroll_run_lifecycle.sql",
-      "1460_awcms_hr_payroll_reversal_calculation.sql"
+      "1460_awcms_hr_payroll_reversal_calculation.sql",
+      "1511_awcms_hr_pay_rule_retire_permission.sql"
     ]
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
       .join("\n");
@@ -137,6 +138,7 @@ describe("permissions", () => {
       "runs.reverse",
       "deduction_types.publish",
       "rules.publish",
+      "rules.retire",
       "sod_policy.configure"
     ]);
   });
@@ -248,7 +250,7 @@ describe("permissions", () => {
       }
     }
 
-    expect(handlers).toBeGreaterThanOrEqual(31);
+    expect(handlers).toBeGreaterThanOrEqual(36);
   });
 
   test("every guard of the module refuses a support session", () => {
@@ -286,6 +288,7 @@ describe("permissions", () => {
         "critical runs.finalise x sod_policy.configure",
         "critical runs.pay x sod_policy.configure",
         "high rules.publish x runs.approve",
+        "high rules.retire x runs.approve",
         "high runs.pay x runs.reverse"
       ].sort()
     );
@@ -428,13 +431,23 @@ describe("retention", () => {
     expect(entries.map((entry) => entry.table)).toEqual([
       "awcms_hr_pay_rule_sets",
       "awcms_hr_pay_rule_versions",
+      "awcms_hr_pay_rule_set_retirements",
+      "awcms_hr_pay_calculation_settings",
       "awcms_hr_payroll_rule_publications"
     ]);
     expect(entries[0]!.reason).toContain("at most 200 per tenant");
     expect(sql).toContain("s.tenant_id = NEW.tenant_id) >= 200 THEN");
     expect(entries[1]!.reason).toContain("at most 500 per set");
     expect(sql).toContain("NEW.version > 500 THEN");
-    expect(entries[2]!.reason).toContain("At most one row per version");
+    expect(entries[2]!.reason).toContain("at most 20 per set");
+    expect(
+      readFileSync(
+        `${REPO_ROOT}/sql/1510_awcms_hr_pay_calculation_declarations.sql`,
+        "utf8"
+      )
+    ).toContain("r.rule_set_id = NEW.rule_set_id) >= 20 THEN");
+    expect(entries[3]!.reason).toContain("One live row per tenant");
+    expect(entries[4]!.reason).toContain("At most one row per version");
     expect(sql).toContain("UNIQUE (tenant_id, rule_version_id)");
 
     for (const entry of entries) {

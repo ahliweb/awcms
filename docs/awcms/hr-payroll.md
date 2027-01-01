@@ -916,59 +916,65 @@ draft and again on the publication.
   ADR-0201 lists none of them. Nothing removes them (§10).
 
 **Built (#960, fourth slice, `sql/1490`): a rule set declares its element (owner decision,
-1 January 2027).** A new set names `elementKind` (`earning`, `withholding` or
-`employer_contribution`) and `elementCode` besides its code and `selection_basis`. The
-database requires both, reserves the code `base_pay`, never changes them, and refuses a run line that names a version of
-the set with another kind or code. A set created before `sql/1490` has neither and cannot
-get one. `deduction` is not accepted yet. **No regular or off-cycle run is calculated:**
-nothing applies a set by itself.
+1 January 2027).** A new set names `elementKind` (`earning`, `deduction`, `withholding` or
+`employer_contribution`; `deduction` since `sql/1510`) and `elementCode` besides its code and
+`selection_basis`. The database requires both, reserves the code `base_pay`, never changes
+them, and refuses a run line that names a version of the set with another kind or code. A set
+created before `sql/1490` has neither and cannot get one. **No regular or off-cycle run is
+calculated:** nothing applies a set by itself.
 
-**Decided (owner, 1 January 2027), not built yet:**
+**Built (#960, fifth slice, `sql/1510`, `sql/1511`): what a calculation has to be told.**
+Nothing reads any of it yet.
 
-- **Bases.** `percent`, `progressive_bracket` and `lookup` are computed from a fixed gross
-  base or a fixed taxable base; each element carries flags that say whether it counts in them.
-- **Base pay** is written by the calculation from `base_amount` as `earning` / `base_pay`.
-  The code is reserved: a set cannot declare it (built, `sql/1490`).
-- **Proration** of a new, ending or changed employment inside a period is by calendar days.
-- **`daily` and `hourly` pay** is a finding that holds that employee.
+- **Bases.** A new `earning` set states `countsInGross` and `countsInTaxable`. Another set
+  may state `ruleBase` (`gross` or `taxable`), and has to before it takes a rule other than
+  `fixed` (409 `PAY_RULE_BASE_REQUIRED`, and a trigger). A set is never changed, so one
+  created without these has to be retired and replaced.
+- **Deductions.** A `deduction` set takes the code of a published deduction type with
+  `evidenceScope` `type`. This is checked by the route when the set is created, not by the
+  database, and a calculation has to ask again.
+- **Calculation settings.** `GET`, `PUT /pay-calculation-settings` (`rules.read`,
+  `rules.publish` with a step-up): whether `base_pay` counts in the gross and the taxable
+  base, and the unit a prorated base pay is rounded to, half up. There is no default. A
+  support session cannot set them.
+- **Retirement.** `rules.retire` (high-risk, enrolled factor, recent step-up):
+  `POST /pay-rule-sets/{id}/retirement` proposes the first day on which the set no longer
+  applies; `.../confirm` and `.../withdraw` decide on it. Another person confirms, also
+  behind other logins, and not a support session. A confirmed retirement never changes. A
+  set has at most one open or confirmed one, and 20 proposals in all. The date may be in the
+  past, but not so that a finalized or paid run, not reversed, of a period from that date
+  used the set (409 `PAY_RULE_SET_USED_AFTER_DATE`; checked by the route under the payroll
+  lock of the tenant, not by a trigger). Nobody who holds `rules.retire` may approve a run.
 
-**Open, to be decided before a regular run can be calculated** (the first option is the
-recommendation):
+**Decided (owner, 1 January 2027), not built yet:** the calculation of a regular run.
 
-1. **Flags of the two bases.** (a) each `earning` set declares both flags, and `base_pay`
-   always counts in both; (b) the tenant sets the flags of `base_pay` too.
-2. **Which base a rule uses.** (a) each set of kind `percent`, `progressive_bracket` or
-   `lookup` declares gross or taxable; (b) the element kind decides (withholding from
-   taxable, employer contribution from gross).
-3. **Order of the elements.** (a) earnings first, then withholding and employer
-   contributions from the bases only, so no set reads another of them; (b) a number on each
-   set.
-4. **What proration covers.** (a) base pay only, rounded half up to the currency unit the
-   tenant states; (b) fixed-amount sets as well. The rounding of a prorated amount is not set.
-5. **A held employee.** (a) the run is calculated without them, lists the finding and can be
-   approved; (b) the run cannot be approved while a finding is open.
-6. **Who a set applies to.** (a) every employment paid in the period; (b) the tenant assigns
-   sets to employments, effective-dated. A `lookup` rule also needs a category per
-   employment, which is not recorded.
-7. **Retiring a set.** A set cannot be changed, and `effectiveTo` leaves later periods
-   without a version, which stops the calculation. (a) `rules.retire`: a retirement with a
-   date, by two people; (b) an ended set is skipped.
-8. **Currency.** (a) the currency of the run must equal that of the pay version, and a set is
-   used for one currency; (b) each set declares its currency. A fixed amount has none today.
-9. **`off_cycle` runs.** (a) not calculated from sets, lines are entered by route; (b) the
-   caller names the sets.
-10. **Deductions.** (a) `elementCode` is the code of a deduction type, the published version
-    in force is used, and only types with `evidenceScope` `type`; (b) deductions are never
-    made by rules, only assigned to a person.
-11. **Two sets with one element.** (a) allowed, two lines; (b) refused. Not refused today,
-    because a set can never be removed.
-12. **A published set with no declaration** (created before `sql/1490`). (a) it is not
-    applied; (b) it stops the calculation.
+- `base_pay` is written from `base_amount` as `earning` / `base_pay`.
+- Earnings are computed first, then the other elements from the gross or taxable base only.
+- Every set applies to everyone paid in the period. A `lookup` rule that needs a category,
+  which is not recorded, is a finding.
+- Only base pay is prorated, by calendar days, for an employment that is new, ending or
+  changed inside the period.
+- `daily` and `hourly` pay is a finding that holds that employee.
+- A run cannot be approved while a finding is open.
+- A fixed amount is in the currency of the run, which has to equal that of the pay version;
+  otherwise it is a finding.
+- A published set without a declaration, and an ended set without a retirement, stop the run.
 
-**Not built:** which lines must name a version; the selection date recorded on the run; the
-mapping of a rule to a run component and a line element; withdrawing a published version
-(`rules.retire`); a named reviewer of a version, apart from its publisher; and the screen
-with its statement of responsibility.
+**Open, not decided:**
+
+1. **`off_cycle` runs.** (a) not calculated from sets, lines are entered by route
+   (recommended); (b) the caller names the sets.
+2. **Two sets with one element.** (a) allowed, two lines (recommended); (b) refused. Not
+   refused today.
+3. **A rule other than `fixed` on an `earning` set.** It is accepted, and no base exists
+   while the earnings are computed. The calculation has to refuse it or report a finding.
+4. **A run that is calculated or approved when a retirement is confirmed** is not looked at.
+   The finalization has to check it.
+5. **The calculation settings are changed by one person.** Publishing a rule takes two.
+
+**Not built:** the calculation itself, its findings and the hold on approval; which lines must
+name a version; the selection date recorded on the run; a named reviewer of a version, apart
+from its publisher; and the screen with its statement of responsibility.
 
 ### 7.4 Finalization, immutability and correction
 
@@ -1059,6 +1065,7 @@ Duties are separate permissions: **C**alculate (`runs.calculate`), **A**pprove
 | A × F (approve and finalize)                        | **allowed**           | **allowed**   | same duty tier, F freezes what A approved                                       |
 | K × A (change salary and approve a run)             | forbidden             | **forbidden** | SoD rule, `critical`, no exception                                              |
 | U × A (publish rules and approve a run)             | forbidden             | **forbidden** | SoD rule, `high`                                                                |
+| `rules.retire` × A (retire rules and approve a run) | forbidden             | **forbidden** | SoD rule, `high`                                                                |
 | R × P (reverse and pay)                             | forbidden             | **forbidden** | SoD rule, `high`                                                                |
 | R × C (reverse and calculate the reversal run)      | forbidden             | **forbidden** | per-instance database CHECK (finding PS-02(a), Amendment A1)                    |
 | R × A (reverse and approve the reversal run)        | forbidden             | **forbidden** | per-instance database CHECK (finding PS-02(a), Amendment A1)                    |

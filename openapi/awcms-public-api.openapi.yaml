@@ -23284,6 +23284,119 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-calculation-settings:
+    get:
+      operationId: hrPayrollPayCalculationSettingsRead
+      tags:
+        - HR Payroll
+      summary: Read the calculation settings
+      description: "Gated by `hr_payroll.rules.read`. What the tenant states for the calculation of a run. Every field is null while it was never stated. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  basePayCountsInGross: true
+                  basePayCountsInTaxable: true
+                  prorationRoundingUnit: "0.01"
+                  updatedAt: 2027-01-10T02:00:00.000Z
+                  updatedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayCalculationSettings"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      operationId: hrPayrollPayCalculationSettingsSet
+      tags:
+        - HR Payroll
+      summary: State the calculation settings
+      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). States whether base pay counts in the gross and the taxable base, and the unit a prorated base pay is rounded to. No route calculates a regular run yet, so nothing reads them. The same values again change nothing. Requires an Idempotency-Key. Audited without the unit. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayCalculationSettingsInput"
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  changed: true
+                  basePayCountsInGross: true
+                  basePayCountsInTaxable: true
+                  prorationRoundingUnit: "0.01"
+                  updatedAt: 2027-01-10T02:00:00.000Z
+                  updatedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayCalculationSettings"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-payroll/pay-rule-sets:
     get:
       operationId: hrPayrollPayRuleSetsList
@@ -23312,8 +23425,12 @@ paths:
                       selectionBasis: work_period
                       elementKind: earning
                       elementCode: sample-allowance
+                      countsInGross: true
+                      countsInTaxable: true
+                      ruleBase: null
                       createdAt: 2027-01-10T02:00:00.000Z
                       createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                      retirement: null
                   nextCursor: null
                 meta: {}
               schema:
@@ -23358,7 +23475,7 @@ paths:
       tags:
         - HR Payroll
       summary: Create a pay rule set
-      description: "Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. The set declares the element kind and code of the run line it produces; `deduction` is not accepted yet. No route calculates a regular run yet, so nothing applies a set by itself. Nothing of a set ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. The set declares the element kind and code of the run line it produces; An `earning` set states `countsInGross` and `countsInTaxable`; another set may state `ruleBase`, and has to before it takes a rule other than `fixed`. A `deduction` set takes the code of a published deduction type whose evidence is on the type. No route calculates a regular run yet, so nothing applies a set by itself. Nothing of a set ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -23381,8 +23498,12 @@ paths:
                   selectionBasis: work_period
                   elementKind: earning
                   elementCode: sample-allowance
+                  countsInGross: true
+                  countsInTaxable: true
+                  ruleBase: null
                   createdAt: 2027-01-10T02:00:00.000Z
                   createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  retirement: null
                 meta: {}
               schema:
                 type: object
@@ -23410,7 +23531,241 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, PAY_RULE_SET_CODE_TAKEN or PAY_RULE_LIMIT_REACHED.
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_SET_CODE_TAKEN, PAY_RULE_DEDUCTION_TYPE_UNUSABLE or PAY_RULE_LIMIT_REACHED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-rule-sets/{id}/retirement:
+    post:
+      operationId: hrPayrollPayRuleSetRetirementPropose
+      tags:
+        - HR Payroll
+      summary: Propose the retirement of a pay rule set
+      description: "Gated by `hr_payroll.rules.retire` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Proposes the first day on which the set no longer applies. It retires nothing until another person confirms it. A set has at most one open or confirmed retirement, and 20 proposals in all. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayRuleSetRetirementInput"
+      responses:
+        "201":
+          description: The retirement.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1c2a90-3b4d-4e5f-8a71-9c0d2e3f4a5b
+                  retiredFrom: 2099-07-01
+                  reasonCode: replaced
+                  status: proposed
+                  requestedAt: 2027-01-10T02:00:00.000Z
+                  requestedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  confirmedAt: null
+                  confirmedBy: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleSetRetirement"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_SET_RETIREMENT_EXISTS or PAY_RULE_LIMIT_REACHED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-rule-sets/{id}/retirement/confirm:
+    post:
+      operationId: hrPayrollPayRuleSetRetirementConfirm
+      tags:
+        - HR Payroll
+      summary: Confirm the retirement of a pay rule set
+      description: "Gated by `hr_payroll.rules.retire` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Confirms the proposal that was read. Refused for its proposer, also under another login, and when a finalized or paid run, not reversed, of a period from the date on used the set. A run that is calculated or approved but not finalized is not looked at. A confirmed retirement never changes. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayRuleSetRetirementStepInput"
+      responses:
+        "200":
+          description: The retirement.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1c2a90-3b4d-4e5f-8a71-9c0d2e3f4a5b
+                  retiredFrom: 2099-07-01
+                  reasonCode: replaced
+                  status: confirmed
+                  requestedAt: 2027-01-10T02:00:00.000Z
+                  requestedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  confirmedAt: 2027-01-11T03:00:00.000Z
+                  confirmedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleSetRetirement"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED or RETIRE_OWN_PROPOSAL_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_SET_RETIREMENT_INVALID_STATE or PAY_RULE_SET_USED_AFTER_DATE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/pay-rule-sets/{id}/retirement/withdraw:
+    post:
+      operationId: hrPayrollPayRuleSetRetirementWithdraw
+      tags:
+        - HR Payroll
+      summary: Withdraw a proposed retirement
+      description: "Gated by `hr_payroll.rules.retire` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Withdraws the open proposal that was read, also by its proposer. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayRuleSetRetirementStepInput"
+      responses:
+        "200":
+          description: The retirement.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1c2a90-3b4d-4e5f-8a71-9c0d2e3f4a5b
+                  retiredFrom: 2099-07-01
+                  reasonCode: replaced
+                  status: withdrawn
+                  requestedAt: 2027-01-10T02:00:00.000Z
+                  requestedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  confirmedAt: null
+                  confirmedBy: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayRuleSetRetirement"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PAY_RULE_SET_RETIREMENT_INVALID_STATE.
           content:
             application/json:
               schema:
@@ -23601,7 +23956,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED.
+          description: IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED. Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`.
           content:
             application/json:
               schema:
@@ -23791,7 +24146,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one).
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one). Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`.
           content:
             application/json:
               schema:
@@ -23965,7 +24320,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`).
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID, PAY_RULE_BASE_REQUIRED or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`).
           content:
             application/json:
               schema:
@@ -58186,6 +58541,57 @@ components:
             - "null"
           pattern: ^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$
           description: Required when `evidenceScope` is `type`, refused when it is `line`. A reference to a document kept elsewhere, never the document or a name.
+    HrPayrollPayCalculationSettings:
+      type: object
+      description: Every field is null while the tenant never stated the settings. There is no default.
+      required:
+        - basePayCountsInGross
+        - basePayCountsInTaxable
+        - prorationRoundingUnit
+        - updatedAt
+        - updatedBy
+      properties:
+        changed:
+          type: boolean
+          description: Of a PUT only. False when the same values were stated again.
+        basePayCountsInGross:
+          type:
+            - boolean
+            - "null"
+        basePayCountsInTaxable:
+          type:
+            - boolean
+            - "null"
+        prorationRoundingUnit:
+          type:
+            - string
+            - "null"
+          description: A prorated base pay is rounded half up to a multiple of this.
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollPayCalculationSettingsInput:
+      type: object
+      additionalProperties: false
+      required:
+        - basePayCountsInGross
+        - basePayCountsInTaxable
+        - prorationRoundingUnit
+      properties:
+        basePayCountsInGross:
+          type: boolean
+        basePayCountsInTaxable:
+          type: boolean
+        prorationRoundingUnit:
+          type: string
+          description: Above zero, at most 4 decimals.
     HrPayrollPayoutAccount:
       type: object
       additionalProperties: false
@@ -58700,8 +59106,12 @@ components:
         - selectionBasis
         - elementKind
         - elementCode
+        - countsInGross
+        - countsInTaxable
+        - ruleBase
         - createdAt
         - createdBy
+        - retirement
       properties:
         id:
           type: string
@@ -58723,6 +59133,7 @@ components:
             - "null"
           enum:
             - earning
+            - deduction
             - withholding
             - employer_contribution
             - null
@@ -58733,6 +59144,30 @@ components:
             - "null"
           pattern: ^[a-z][a-z0-9_.-]{0,39}$
           description: The element code of that line. Null with `elementKind`.
+        countsInGross:
+          type:
+            - boolean
+            - "null"
+          description: "Of an `earning` set: whether its line counts in the gross base. Null otherwise, and for a set created before sets declared it."
+        countsInTaxable:
+          type:
+            - boolean
+            - "null"
+          description: "Of an `earning` set: whether its line counts in the taxable base. Null as `countsInGross`."
+        ruleBase:
+          type:
+            - string
+            - "null"
+          enum:
+            - gross
+            - taxable
+            - null
+          description: "Of a set that is not an earning: the base its rules are computed from. Null when it names none."
+        retirement:
+          description: The open (`proposed`) or `confirmed` retirement of the set, or null. Only a confirmed one retires it.
+          anyOf:
+            - $ref: "#/components/schemas/HrPayrollPayRuleSetRetirement"
+            - type: "null"
         createdAt:
           type: string
           format: date-time
@@ -58763,13 +59198,101 @@ components:
           type: string
           enum:
             - earning
+            - deduction
             - withholding
             - employer_contribution
           description: The element kind of the run line the set produces. It never changes.
         elementCode:
           type: string
           pattern: ^[a-z][a-z0-9_.-]{0,39}$
-          description: The element code of that line. It never changes. A code, not free text. `base_pay` is reserved and refused.
+          description: The element code of that line. It never changes. A code, not free text. `base_pay` is reserved and refused. Of a `deduction` set it is the code of a published deduction type.
+        countsInGross:
+          type:
+            - boolean
+            - "null"
+          description: Required for an `earning` set, refused otherwise. Never changes.
+        countsInTaxable:
+          type:
+            - boolean
+            - "null"
+          description: Required for an `earning` set, refused otherwise. Never changes.
+        ruleBase:
+          type:
+            - string
+            - "null"
+          enum:
+            - gross
+            - taxable
+            - null
+          description: Refused for an `earning` set. Never changes.
+    HrPayrollPayRuleSetRetirement:
+      type: object
+      required:
+        - id
+        - retiredFrom
+        - reasonCode
+        - status
+        - requestedAt
+        - requestedBy
+        - confirmedAt
+        - confirmedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        retiredFrom:
+          type: string
+          format: date
+          description: The first day on which the set no longer applies.
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+        status:
+          type: string
+          enum:
+            - proposed
+            - confirmed
+            - withdrawn
+        requestedAt:
+          type: string
+          format: date-time
+        requestedBy:
+          type: string
+          format: uuid
+        confirmedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        confirmedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollPayRuleSetRetirementInput:
+      type: object
+      additionalProperties: false
+      required:
+        - retiredFrom
+        - reasonCode
+      properties:
+        retiredFrom:
+          type: string
+          format: date
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text.
+    HrPayrollPayRuleSetRetirementStepInput:
+      type: object
+      additionalProperties: false
+      required:
+        - retirementId
+      properties:
+        retirementId:
+          type: string
+          format: uuid
+          description: The proposal that was read.
     HrPayrollPayRuleVersion:
       type: object
       description: A version with its parameters. A published one never changes.

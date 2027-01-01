@@ -129,6 +129,13 @@ import {
   PUT as editRuleRoute
 } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]";
 import { GET as affectedRunsRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/affected-runs";
+import {
+  GET as readSettingsRoute,
+  PUT as putSettingsRoute
+} from "../../src/pages/api/v1/hr-payroll/pay-calculation-settings";
+import { POST as confirmRetirementRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/retirement/confirm";
+import { POST as proposeRetirementRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/retirement/index";
+import { POST as withdrawRetirementRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/retirement/withdraw";
 import { POST as publishRuleRoute } from "../../src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/publish";
 import {
   GET as listRuleSets,
@@ -581,9 +588,10 @@ async function seedRule(
     await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${author}, true)`;
     const sets = (await tx`
       INSERT INTO awcms_hr_pay_rule_sets
-        (tenant_id, code, selection_basis, element_kind, element_code)
+        (tenant_id, code, selection_basis, element_kind, element_code,
+         counts_in_gross, counts_in_taxable)
       VALUES (${tenantId}, ${`seeded-${(counter += 1)}`}, 'work_period',
-              'earning', 'sample-seeded')
+              'earning', 'sample-seeded', true, true)
       RETURNING id`) as { id: string }[];
     const versions = (await tx`
       INSERT INTO awcms_hr_pay_rule_versions
@@ -903,8 +911,64 @@ const createRuleSet = (
       selectionBasis: "work_period",
       elementKind: "earning",
       elementCode: "sample-allowance",
+      countsInGross: true,
+      countsInTaxable: true,
       ...extra
     }
+  });
+/** A proposed retirement of a new set, by somebody else. */
+async function seedRetirement(): Promise<{
+  setId: string;
+  retirementId: string;
+}> {
+  const { setId } = await seedRule();
+  const actor = (await seedPerson([])).userId;
+
+  return await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+    const rows = (await tx`
+      INSERT INTO awcms_hr_pay_rule_set_retirements
+        (tenant_id, rule_set_id, retired_from, reason_code)
+      VALUES (${tenantId}, ${setId}, ${FUTURE}::date, 'seeded')
+      RETURNING id`) as { id: string }[];
+
+    return { setId, retirementId: rows[0]!.id };
+  });
+}
+const proposeSetRetirement = (
+  token: string | null,
+  id: string,
+  key?: string | null
+) =>
+  call(
+    proposeRetirementRoute,
+    "POST",
+    `pay-rule-sets/${id}/retirement`,
+    token,
+    { id, key, body: { retiredFrom: FUTURE, reasonCode: "replaced" } }
+  );
+const decideSetRetirement = (
+  step: "confirm" | "withdraw",
+  token: string | null,
+  seeded: { setId: string; retirementId: string }
+) =>
+  call(
+    step === "confirm" ? confirmRetirementRoute : withdrawRetirementRoute,
+    "POST",
+    `pay-rule-sets/${seeded.setId}/retirement/${step}`,
+    token,
+    { id: seeded.setId, body: { retirementId: seeded.retirementId } }
+  );
+const calculationSettings = (token: string | null) =>
+  call(readSettingsRoute, "GET", "pay-calculation-settings", token);
+const SETTINGS = {
+  basePayCountsInGross: true,
+  basePayCountsInTaxable: false,
+  prorationRoundingUnit: "0.01"
+};
+const putCalculationSettings = (token: string | null) =>
+  call(putSettingsRoute, "PUT", "pay-calculation-settings", token, {
+    body: SETTINGS
   });
 const ruleVersions = (token: string | null, id: string, query?: string) =>
   call(listRuleVersions, "GET", `pay-rule-sets/${id}/versions`, token, {
@@ -1253,6 +1317,38 @@ const SURFACE: {
     run: async (token) => publishRule(token, await seedRule())
   },
   {
+    route: "pay-calculation-settings GET",
+    permission: "hr_payroll.rules.read",
+    success: 200,
+    run: (token) => calculationSettings(token)
+  },
+  {
+    route: "pay-calculation-settings PUT",
+    permission: "hr_payroll.rules.publish",
+    success: 200,
+    run: (token) => putCalculationSettings(token)
+  },
+  {
+    route: "pay-rule-sets/[id]/retirement/index POST",
+    permission: "hr_payroll.rules.retire",
+    success: 201,
+    run: async (token) => proposeSetRetirement(token, (await seedRule()).setId)
+  },
+  {
+    route: "pay-rule-sets/[id]/retirement/confirm POST",
+    permission: "hr_payroll.rules.retire",
+    success: 200,
+    run: async (token) =>
+      decideSetRetirement("confirm", token, await seedRetirement())
+  },
+  {
+    route: "pay-rule-sets/[id]/retirement/withdraw POST",
+    permission: "hr_payroll.rules.retire",
+    success: 200,
+    run: async (token) =>
+      decideSetRetirement("withdraw", token, await seedRetirement())
+  },
+  {
     route: "payout-accounts/index GET",
     permission: "hr_payroll.payout_accounts.read",
     success: 200,
@@ -1310,6 +1406,11 @@ async function rowCounts(): Promise<unknown> {
               WHERE code NOT LIKE 'seeded%') AS rule_sets,
              (SELECT count(*)::int FROM awcms_hr_pay_rule_versions
               WHERE version > 1 OR revision > 1 OR status <> 'draft') AS rules,
+             (SELECT count(*)::int FROM awcms_hr_pay_rule_set_retirements
+              WHERE status <> 'proposed' OR reason_code <> 'seeded')
+               AS retirements,
+             (SELECT count(*)::int FROM awcms_hr_pay_calculation_settings)
+               AS calculation_settings,
              (SELECT count(*)::int FROM awcms_hr_payroll_rule_publications)
                AS publications,
              (SELECT count(*)::int FROM awcms_hr_payroll_rule_run_decisions)
@@ -4547,7 +4648,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
 
       for (const answer of [
         await createRuleSet(hr.token, { selectionBasis: "pay_date" }),
-        await createRuleSet(hr.token, { elementKind: "deduction" }),
+        await createRuleSet(hr.token, { elementKind: "recovery" }),
+        await createRuleSet(hr.token, { countsInGross: null }),
         await createRuleSet(hr.token, { elementCode: "Sample allowance" }),
         await createRuleSet(hr.token, { elementCode: "base_pay" }),
         await createRuleSet(hr.token, { createdBy: hr.userId }),
@@ -4618,9 +4720,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${hr.userId}, true)`;
         await tx`
           INSERT INTO awcms_hr_pay_rule_sets
-            (tenant_id, code, selection_basis, element_kind, element_code)
+            (tenant_id, code, selection_basis, element_kind, element_code,
+             counts_in_gross, counts_in_taxable)
           SELECT ${tenantId}::uuid, 'filler-' || n, 'due_date', 'earning',
-                 'sample-filler'
+                 'sample-filler', true, true
           FROM generate_series(1, 199) AS n`;
         await tx`
           INSERT INTO awcms_hr_pay_rule_versions
@@ -4656,6 +4759,113 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       } while (cursor && seen.length <= 200);
 
       expect([seen.length, new Set(seen).size]).toEqual([200, 200]);
+    });
+
+    test("a set is retired by a proposal that another person confirms", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const { setId } = await seedRule();
+      const key = nextKey();
+      const proposed = await proposeSetRetirement(hr.token, setId, key);
+
+      expect(proposed.status).toBe(201);
+      expect(proposed.body.data).toMatchObject({
+        retiredFrom: FUTURE,
+        status: "proposed",
+        requestedBy: hr.userId,
+        confirmedBy: null
+      });
+      expect((await proposeSetRetirement(hr.token, setId, key)).body).toEqual(
+        proposed.body
+      );
+      expect(code(await proposeSetRetirement(boss.token, setId))).toEqual([
+        409,
+        "PAY_RULE_SET_RETIREMENT_EXISTS"
+      ]);
+
+      const seeded = {
+        setId,
+        retirementId: proposed.body.data!.id as string
+      };
+
+      expect(
+        code(await decideSetRetirement("confirm", hr.token, seeded))
+      ).toEqual([403, "RETIRE_OWN_PROPOSAL_FORBIDDEN"]);
+      expect(
+        (await decideSetRetirement("confirm", boss.token, seeded)).body.data
+      ).toMatchObject({ status: "confirmed", confirmedBy: boss.userId });
+      expect(
+        code(await decideSetRetirement("withdraw", hr.token, seeded))
+      ).toEqual([409, "PAY_RULE_SET_RETIREMENT_INVALID_STATE"]);
+      expect((await ruleSets(hr.token)).body.data!.ruleSets).toMatchObject([
+        { retirement: { status: "confirmed", retiredFrom: FUTURE } }
+      ]);
+      expect(
+        await audits("hr_payroll.pay_rule_set.retirement_confirmed")
+      ).toHaveLength(1);
+
+      // A proposal of one set is not found under another.
+      const other = await seedRetirement();
+
+      expect(
+        code(
+          await decideSetRetirement("confirm", boss.token, {
+            setId,
+            retirementId: other.retirementId
+          })
+        )
+      ).toEqual([404, "RESOURCE_NOT_FOUND"]);
+    });
+
+    test("a deduction set takes a usable type, and a percent rule needs a base", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const noFlags = { countsInGross: null, countsInTaxable: null };
+
+      expect(
+        code(
+          await createRuleSet(hr.token, {
+            ...noFlags,
+            elementKind: "deduction",
+            elementCode: "no_such_type"
+          })
+        )
+      ).toEqual([409, "PAY_RULE_DEDUCTION_TYPE_UNUSABLE"]);
+      const set = await createRuleSet(hr.token, {
+        ...noFlags,
+        code: "sample-share",
+        elementKind: "withholding"
+      });
+
+      expect(
+        code(await draftRule(hr.token, set.body.data!.id as string))
+      ).toEqual([409, "PAY_RULE_BASE_REQUIRED"]);
+    });
+
+    test("the calculation settings are stated, audited once and null before", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const stale = await seedPerson(ALL, { steppedUp: false });
+
+      expect((await calculationSettings(hr.token)).body.data).toMatchObject({
+        basePayCountsInGross: null,
+        prorationRoundingUnit: null
+      });
+      expect(code(await putCalculationSettings(stale.token))).toEqual([
+        403,
+        "STEP_UP_REQUIRED"
+      ]);
+      expect((await putCalculationSettings(hr.token)).body.data).toMatchObject({
+        changed: true,
+        ...SETTINGS
+      });
+      expect((await putCalculationSettings(hr.token)).body.data).toMatchObject({
+        changed: false
+      });
+      expect(
+        await audits("hr_payroll.calculation_settings.configured")
+      ).toHaveLength(1);
     });
 
     test("publishing needs an enrolled factor and a fresh step-up", async () => {

@@ -106,8 +106,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     return asActor(TENANT_A, author.userId, async (tx) => {
       const rows = (await tx`
         INSERT INTO awcms_hr_pay_rule_sets
-          (tenant_id, code, selection_basis, element_kind, element_code)
-        VALUES (${TENANT_A}, ${code}, ${basis}, 'earning', 'sample-allowance')
+          (tenant_id, code, selection_basis, element_kind, element_code,
+           counts_in_gross, counts_in_taxable)
+        VALUES (${TENANT_A}, ${code}, ${basis}, 'earning', 'sample-allowance',
+                true, true)
         RETURNING id
       `) as { id: string }[];
 
@@ -391,8 +393,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     const foreign = await asActor(TENANT_B, theirs.userId, async (tx) => {
       const sets = (await tx`
         INSERT INTO awcms_hr_pay_rule_sets
-          (tenant_id, code, selection_basis, element_kind, element_code)
-        VALUES (${TENANT_B}, 'sample-levy', 'due_date', 'earning', 'sample-allowance')
+          (tenant_id, code, selection_basis, element_kind, element_code,
+           counts_in_gross, counts_in_taxable)
+        VALUES (${TENANT_B}, 'sample-levy', 'due_date', 'earning',
+                'sample-allowance', true, true)
         RETURNING id
       `) as { id: string }[];
       const rows = (await tx`
@@ -476,8 +480,11 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
         async (tx) =>
           await tx`
             INSERT INTO awcms_hr_pay_rule_sets
-              (tenant_id, code, selection_basis, element_kind, element_code)
-            VALUES (${TENANT_A}, 'sample-typed', 'due_date', ${kind}, ${code})
+              (tenant_id, code, selection_basis, element_kind, element_code,
+               counts_in_gross, counts_in_taxable)
+            VALUES (${TENANT_A}, 'sample-typed', 'due_date', ${kind}, ${code},
+                    ${kind === "earning" ? true : null}::boolean,
+                    ${kind === "earning" ? true : null}::boolean)
           `
       );
 
@@ -486,13 +493,179 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       ["earning", null],
       [null, "base_pay"],
       ["deduction", "base_pay"],
-      ["recovery", "base_pay"],
+      ["recovery", "sample-share"],
       ["earning", "Base pay"],
       ["earning", "base_pay"]
     ] as const) {
       await assertRejected(insert(kind, code), /violates check/);
     }
     await insert("employer_contribution", "sample-share");
+  });
+
+  const otherSet = (
+    kind: string,
+    ruleBase: string | null,
+    flags: [boolean | null, boolean | null] = [null, null]
+  ) =>
+    asActor(TENANT_A, author.userId, async (tx) => {
+      const rows = (await tx`
+        INSERT INTO awcms_hr_pay_rule_sets
+          (tenant_id, code, selection_basis, element_kind, element_code,
+           counts_in_gross, counts_in_taxable, rule_base)
+        VALUES (${TENANT_A}, ${`other-${crypto.randomUUID().slice(0, 8)}`},
+                'due_date', ${kind}, 'sample-share', ${flags[0]}::boolean,
+                ${flags[1]}::boolean, ${ruleBase})
+        RETURNING id
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    });
+
+  const percent = (setId: string) =>
+    asActor(
+      TENANT_A,
+      author.userId,
+      async (tx) =>
+        await tx`
+          INSERT INTO awcms_hr_pay_rule_versions
+            (tenant_id, rule_set_id, calculation_kind, parameters,
+             result_rounding_mode, result_rounding_unit, effective_from, citation)
+          VALUES (${TENANT_A}, ${setId}, 'percent', ${{ rate: "0.5" }}::jsonb,
+                  'down', 1, '2099-01-01', 'Invented clause 1')
+        `
+    );
+
+  test("an earning states both flags and no base, another set no flag", async () => {
+    for (const [kind, ruleBase, flags] of [
+      ["earning", null, [null, null]],
+      ["earning", null, [true, null]],
+      ["earning", "gross", [true, true]],
+      ["withholding", null, [false, false]],
+      ["withholding", "net", [null, null]]
+    ] as const) {
+      await assertRejected(
+        otherSet(kind, ruleBase, [...flags]),
+        /violates check/
+      );
+    }
+    await otherSet("deduction", "taxable");
+  });
+
+  test("a set without a base takes fixed rules only", async () => {
+    const without = await otherSet("withholding", null);
+
+    await draft(without);
+    await assertRejected(percent(without), /names no base/);
+    await percent(await otherSet("withholding", "gross"));
+  });
+
+  const propose = (setId: string, who = author) =>
+    asActor(TENANT_A, who.userId, async (tx) => {
+      const rows = (await tx`
+        INSERT INTO awcms_hr_pay_rule_set_retirements
+          (tenant_id, rule_set_id, retired_from, reason_code)
+        VALUES (${TENANT_A}, ${setId}, '2099-01-01', 'replaced')
+        RETURNING id
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    });
+
+  const decide = (id: string, who: Login, status: string) =>
+    asActor(
+      TENANT_A,
+      who.userId,
+      async (tx) =>
+        await tx`
+          UPDATE awcms_hr_pay_rule_set_retirements SET status = ${status}
+          WHERE id = ${id}
+        `
+    );
+
+  const setKind = (userId: string, kind: "user" | "delegated") =>
+    getAdminSql()`
+      UPDATE awcms_tenant_users SET principal_kind = ${kind}
+      WHERE id = ${userId}`;
+
+  test("a retirement takes two people and never changes once confirmed", async () => {
+    const set = await createSet();
+    const id = await propose(set);
+    const again = await seedLogin(TENANT_A, author.profileId);
+
+    await assertRejected(propose(set, publisher), /duplicate key/);
+    for (const same of [author, again]) {
+      await assertRejected(decide(id, same, "confirmed"), /cannot confirm it/);
+    }
+    await setKind(publisher.userId, "delegated");
+    await assertRejected(
+      decide(id, publisher, "confirmed"),
+      /support session cannot confirm/
+    );
+    await setKind(publisher.userId, "user");
+    await decide(id, publisher, "confirmed");
+
+    for (const status of ["withdrawn", "proposed"]) {
+      await assertRejected(
+        decide(id, publisher, status),
+        /only a proposal is confirmed or withdrawn/
+      );
+    }
+    await assertRejected(
+      asActor(
+        TENANT_A,
+        author.userId,
+        async (tx) => await tx`DELETE FROM awcms_hr_pay_rule_set_retirements`
+      ),
+      /permission denied/
+    );
+    const seen = await asActor(
+      TENANT_B,
+      null,
+      async (tx) => await tx`SELECT id FROM awcms_hr_pay_rule_set_retirements`
+    );
+    expect(seen).toHaveLength(0);
+  });
+
+  test("two proposals of one set at once leave one", async () => {
+    const set = await createSet();
+    const both = await Promise.allSettled([
+      propose(set, author),
+      propose(set, publisher)
+    ]);
+
+    expect(both.map((result) => result.status).sort()).toEqual([
+      "fulfilled",
+      "rejected"
+    ]);
+  });
+
+  test("the calculation settings are stamped, never deleted and not set by support", async () => {
+    const put = (unit: string) =>
+      asActor(
+        TENANT_A,
+        author.userId,
+        async (tx) =>
+          await tx`
+            INSERT INTO awcms_hr_pay_calculation_settings
+              (tenant_id, base_pay_counts_in_gross, base_pay_counts_in_taxable,
+               proration_rounding_unit)
+            VALUES (${TENANT_A}, true, false, ${unit}::numeric)
+            ON CONFLICT (tenant_id) DO UPDATE
+              SET proration_rounding_unit = EXCLUDED.proration_rounding_unit
+            RETURNING updated_by
+          `
+      );
+
+    for (const unit of ["0", "-1", "NaN"]) {
+      await assertRejected(put(unit), /violates check/);
+    }
+    expect([...(await put("1"))]).toEqual([{ updated_by: author.userId }]);
+    await assertRejected(
+      asOwner("DELETE FROM awcms_hr_pay_calculation_settings"),
+      /never deleted/
+    );
+    await setKind(author.userId, "delegated");
+    await assertRejected(put("2"), /support session cannot set them/);
   });
 
   test("a line of a rule carries the element its set declares", async () => {
@@ -1290,8 +1463,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
         async (tx) =>
           await tx`
             INSERT INTO awcms_hr_pay_rule_sets
-              (tenant_id, code, selection_basis, element_kind, element_code)
-            SELECT ${TENANT_A}::uuid, 'set-' || n, 'due_date', 'earning', 'sample-allowance'
+              (tenant_id, code, selection_basis, element_kind, element_code,
+               counts_in_gross, counts_in_taxable)
+            SELECT ${TENANT_A}::uuid, 'set-' || n, 'due_date', 'earning',
+                   'sample-allowance', true, true
             FROM generate_series(${from}::int, ${to}::int) AS n
           `
       );

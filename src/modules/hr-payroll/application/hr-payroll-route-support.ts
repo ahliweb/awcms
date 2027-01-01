@@ -290,6 +290,18 @@ export function payRuleRefusal(refusal: PayRuleRefusal): Response {
         "RESOURCE_NOT_FOUND",
         "Pay rule set or version not found."
       );
+    case "deduction_type_unusable":
+      return fail(
+        409,
+        "PAY_RULE_DEDUCTION_TYPE_UNUSABLE",
+        "A deduction set takes the code of a published deduction type whose evidence is on the type."
+      );
+    case "rule_base_required":
+      return fail(
+        409,
+        "PAY_RULE_BASE_REQUIRED",
+        "This set names no base (ruleBase), so it takes fixed rules only."
+      );
     case "code_taken":
       return fail(
         409,

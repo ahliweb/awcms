@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3b2c423ea01e498f0c70541a43cbf50b8004b0840b9cadb4f3ee2ffdc503af8a -->
+<!-- i18n-source-hash: sha256:71ae1bd8bdf5c6169c96ca73ab2b374138c9962128048ba72f28a45a83176fc9 -->
 
 # `hr_payroll`
 
@@ -50,6 +50,8 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET`, `PUT /sod-policy`                                         | `sod_policy.read`, `sod_policy.configure`                   |
 | `GET`, `POST /deduction-types`                                   | `deduction_types.read`, `deduction_types.create`            |
 | `POST /deduction-types/{id}/publish`, `/retire`                  | `deduction_types.publish`                                   |
+| `POST /pay-rule-sets/{id}/retirement`, `/confirm`, `/withdraw`   | `rules.retire`                                              |
+| `GET`, `PUT /pay-calculation-settings`                           | `rules.read`, `rules.publish`                               |
 | `GET`, `POST /pay-rule-sets`                                     | `rules.read`, `rules.create`                                |
 | `GET`, `POST /pay-rule-sets/{id}/versions`                       | `rules.read`, `rules.create`                                |
 | `GET`, `PUT /pay-rule-sets/{id}/versions/{versionId}`            | `rules.read`, `rules.create` (hanya penulisnya)             |
@@ -69,6 +71,8 @@ menghitung satu jumlah, dan berhenti bila tidak dapat memastikan (bagian 7.3 des
 run dapat menyebut versi terbit yang dipakainya (`sql/1350`); penerbitan menulis digest
 ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu. Set menyatakan jenis dan kode elemen
 barisnya, dan baris itu harus memakainya (`sql/1490`).
+
+Set `earning` menyatakan apakah barisnya masuk dasar bruto dan dasar kena pajak; set lain boleh menyebut dasar yang dipakai aturannya. Tenant menyatakan hal yang sama untuk gaji pokok serta satuan jumlah prorata, dan set dipensiunkan mulai suatu tanggal oleh dua orang (`sql/1510`). Belum ada yang membacanya.
 
 Penerbit menyebut revisi yang sudah dibaca dan memutuskan, dengan alasan, atas setiap run
 terdampak yang sudah final saat itu: `no_correction` atau `correct_by_reversal`. Run mana

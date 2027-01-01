@@ -30,6 +30,7 @@ import {
 import {
   isPayRuleRounding,
   parsePayRuleTerms,
+  type PayRuleBase,
   type PayRuleCalculationKind,
   type PayRuleElementKind,
   type PayRuleRounding,
@@ -47,8 +48,26 @@ export type PayRuleSet = {
   /** `null` for a set created before `sql/1490`. */
   elementKind: PayRuleElementKind | null;
   elementCode: string | null;
+  /** Of an `earning` set. `null` otherwise, and for a set from before `sql/1510`. */
+  countsInGross: boolean | null;
+  countsInTaxable: boolean | null;
+  ruleBase: PayRuleBase | null;
   createdAt: string;
   createdBy: string;
+  /** The open or confirmed retirement. A proposal retires nothing. */
+  retirement: PayRuleSetRetirement | null;
+};
+
+export type PayRuleSetRetirement = {
+  id: string;
+  /** The first day on which the set no longer applies. */
+  retiredFrom: string;
+  reasonCode: string;
+  status: "proposed" | "confirmed" | "withdrawn";
+  requestedAt: string;
+  requestedBy: string;
+  confirmedAt: string | null;
+  confirmedBy: string | null;
 };
 
 /** A version in a list: everything but its parameters, which can be long. */
@@ -88,9 +107,36 @@ type SetRow = {
   selection_basis: PayRuleSelectionBasis;
   element_kind: PayRuleElementKind | null;
   element_code: string | null;
+  counts_in_gross: boolean | null;
+  counts_in_taxable: boolean | null;
+  rule_base: PayRuleBase | null;
   created_at: Date;
   created_by: string;
 };
+
+export type RetirementRow = {
+  id: string;
+  retired_from: string;
+  reason_code: string;
+  status: PayRuleSetRetirement["status"];
+  requested_at: Date;
+  requested_by: string;
+  confirmed_at: Date | null;
+  confirmed_by: string | null;
+};
+
+export function toRetirement(row: RetirementRow): PayRuleSetRetirement {
+  return {
+    id: row.id,
+    retiredFrom: row.retired_from,
+    reasonCode: row.reason_code,
+    status: row.status,
+    requestedAt: row.requested_at.toISOString(),
+    requestedBy: row.requested_by,
+    confirmedAt: row.confirmed_at?.toISOString() ?? null,
+    confirmedBy: row.confirmed_by
+  };
+}
 
 type VersionRow = {
   id: string;
@@ -118,7 +164,7 @@ type VersionRow = {
 };
 
 const SET_COLUMNS = `id, code, selection_basis, element_kind, element_code,
-  created_at, created_by`;
+  counts_in_gross, counts_in_taxable, rule_base, created_at, created_by`;
 
 // A unit is stored with four decimals and answered without the trailing zeros.
 const SUMMARY_COLUMNS = `id, rule_set_id, version, revision, calculation_kind,
@@ -130,15 +176,22 @@ const SUMMARY_COLUMNS = `id, rule_set_id, version, revision, calculation_kind,
 
 const VERSION_COLUMNS = `${SUMMARY_COLUMNS}, parameters`;
 
-function toSet(row: SetRow): PayRuleSet {
+function toSet(
+  row: SetRow,
+  retirement: PayRuleSetRetirement | null
+): PayRuleSet {
   return {
     id: row.id,
     code: row.code,
     selectionBasis: row.selection_basis,
     elementKind: row.element_kind,
     elementCode: row.element_code,
+    countsInGross: row.counts_in_gross,
+    countsInTaxable: row.counts_in_taxable,
+    ruleBase: row.rule_base,
     createdAt: row.created_at.toISOString(),
-    createdBy: row.created_by
+    createdBy: row.created_by,
+    retirement
   };
 }
 
@@ -194,19 +247,39 @@ export async function listPayRuleSets(
   const cursorAt = cursor?.createdAt ?? null;
   const cursorId = cursor?.id ?? null;
   const rows = (await tx`
-    SELECT ${tx.unsafe(SET_COLUMNS)},
-           ${tx.unsafe(utcMicrosecondTextSql("created_at"))} AS cursor_at
-    FROM awcms_hr_pay_rule_sets
-    WHERE tenant_id = ${tenantId}
+    SELECT s.id, s.code, s.selection_basis, s.element_kind, s.element_code,
+           s.counts_in_gross, s.counts_in_taxable, s.rule_base, s.created_at,
+           s.created_by,
+           r.id AS retirement_id, r.retired_from::text AS retired_from,
+           r.reason_code, r.status, r.requested_at, r.requested_by,
+           r.confirmed_at, r.confirmed_by,
+           ${tx.unsafe(utcMicrosecondTextSql("s.created_at"))} AS cursor_at
+    FROM awcms_hr_pay_rule_sets s
+    -- At most one, by the unique index of sql/1510.
+    LEFT JOIN awcms_hr_pay_rule_set_retirements r
+      ON r.tenant_id = s.tenant_id AND r.rule_set_id = s.id
+     AND r.status <> 'withdrawn'
+    WHERE s.tenant_id = ${tenantId}
       AND (${cursorAt}::timestamptz IS NULL
-           OR (created_at, id) < (${cursorAt}::timestamptz, ${cursorId}::uuid))
-    ORDER BY created_at DESC, id DESC
+           OR (s.created_at, s.id) < (${cursorAt}::timestamptz, ${cursorId}::uuid))
+    ORDER BY s.created_at DESC, s.id DESC
     LIMIT ${PAY_RULE_PAGE_SIZE}
-  `) as (SetRow & { cursor_at: string })[];
+  `) as (SetRow &
+    Omit<RetirementRow, "id"> & {
+      retirement_id: string | null;
+      cursor_at: string;
+    })[];
   const last = rows[rows.length - 1];
 
   return {
-    ruleSets: rows.map(toSet),
+    ruleSets: rows.map((row) =>
+      toSet(
+        row,
+        row.retirement_id === null
+          ? null
+          : toRetirement({ ...row, id: row.retirement_id })
+      )
+    ),
     nextCursor:
       rows.length === PAY_RULE_PAGE_SIZE && last
         ? encodeKeysetCursor(last.cursor_at, last.id)
@@ -305,7 +378,9 @@ async function audit(
 export type CreatePayRuleSetResult =
   | { outcome: "ok"; ruleSet: PayRuleSet }
   | { outcome: "code_taken" }
-  | { outcome: "limit_reached" };
+  | { outcome: "limit_reached" }
+  /** A `deduction` set needs a published type with evidence on the type. */
+  | { outcome: "deduction_type_unusable" };
 
 export async function createPayRuleSet(
   tx: Bun.TransactionSQL,
@@ -315,6 +390,18 @@ export async function createPayRuleSet(
 ): Promise<CreatePayRuleSetResult> {
   await setPayrollActor(tx, actor.actorTenantUserId);
 
+  // A rule cannot name evidence per line, so only a type that covers every use
+  // counts. The type can be withdrawn later; a calculation has to ask again.
+  if (input.elementKind === "deduction") {
+    const types = (await tx`
+      SELECT 1 FROM awcms_hr_payroll_deduction_types
+      WHERE tenant_id = ${tenantId} AND code = ${input.elementCode}
+        AND status = 'published' AND evidence_scope = 'type'
+    `) as unknown[];
+
+    if (types.length === 0) return { outcome: "deduction_type_unusable" };
+  }
+
   let rows: SetRow[];
 
   try {
@@ -322,9 +409,12 @@ export async function createPayRuleSet(
     rows = (await tx.savepoint(
       (sp) => sp`
         INSERT INTO awcms_hr_pay_rule_sets
-          (tenant_id, code, selection_basis, element_kind, element_code)
+          (tenant_id, code, selection_basis, element_kind, element_code,
+           counts_in_gross, counts_in_taxable, rule_base)
         VALUES (${tenantId}, ${input.code}, ${input.selectionBasis},
-                ${input.elementKind}, ${input.elementCode})
+                ${input.elementKind}, ${input.elementCode},
+                ${input.countsInGross}, ${input.countsInTaxable},
+                ${input.ruleBase})
         RETURNING ${sp.unsafe(SET_COLUMNS)}
       `
     )) as SetRow[];
@@ -337,7 +427,7 @@ export async function createPayRuleSet(
     throw error;
   }
 
-  const ruleSet = toSet(rows[0]!);
+  const ruleSet = toSet(rows[0]!, null);
   await audit(tx, tenantId, actor, "set.created", ruleSet.id, {
     code: ruleSet.code,
     elementKind: input.elementKind,
@@ -350,7 +440,26 @@ export async function createPayRuleSet(
 export type DraftPayRuleVersionResult =
   | { outcome: "ok"; version: PayRuleVersionDetail }
   | { outcome: "not_found" }
-  | { outcome: "limit_reached" };
+  | { outcome: "limit_reached" }
+  | { outcome: "rule_base_required" };
+
+/** A rule computed from a base needs the base of its set (`sql/1510`). */
+async function lacksRuleBase(
+  tx: Bun.SQL,
+  tenantId: string,
+  setId: string,
+  kind: PayRuleCalculationKind
+): Promise<boolean> {
+  if (kind === "fixed") return false;
+
+  const rows = (await tx`
+    SELECT 1 FROM awcms_hr_pay_rule_sets
+    WHERE tenant_id = ${tenantId} AND id = ${setId}
+      AND element_kind <> 'earning' AND rule_base IS NULL
+  `) as unknown[];
+
+  return rows.length > 0;
+}
 
 export async function draftPayRuleVersion(
   tx: Bun.TransactionSQL,
@@ -363,6 +472,9 @@ export async function draftPayRuleVersion(
   const code = await setCode(tx, tenantId, setId);
 
   if (code === null) return { outcome: "not_found" };
+  if (await lacksRuleBase(tx, tenantId, setId, draft.kind)) {
+    return { outcome: "rule_base_required" };
+  }
 
   await setPayrollActor(tx, actor.actorTenantUserId);
 
@@ -411,6 +523,7 @@ export type PayRuleVersionRefusal =
 export type EditPayRuleVersionResult =
   | { outcome: "ok"; version: PayRuleVersionDetail }
   | { outcome: "not_author" }
+  | { outcome: "rule_base_required" }
   | PayRuleVersionRefusal;
 
 /** Replaces the terms of a draft. Only its author does that. */
@@ -449,6 +562,11 @@ export async function editPayRuleVersion(
   }
 
   const { draft } = input;
+
+  if (await lacksRuleBase(tx, tenantId, setId, draft.kind)) {
+    return { outcome: "rule_base_required" };
+  }
+
   const rows = (await tx`
     UPDATE awcms_hr_pay_rule_versions
     SET calculation_kind = ${draft.kind},
@@ -613,6 +731,8 @@ export type PublishPayRuleVersionResult =
   | { outcome: "own_draft" }
   /** The engine cannot read the stored terms. */
   | { outcome: "terms_invalid" }
+  /** A draft from before `sql/1510` on a set that names no base. */
+  | { outcome: "rule_base_required" }
   /** The decisions are not exactly the affected runs. */
   | { outcome: "decisions_mismatch"; affected: PayRuleAffectedRuns }
   | PayRuleVersionRefusal;
@@ -651,6 +771,10 @@ async function publicationRefusal(
     (version.baseRounding !== null && !isPayRuleRounding(version.baseRounding))
   ) {
     return { outcome: "terms_invalid" };
+  }
+
+  if (await lacksRuleBase(tx, tenantId, setId, version.calculationKind)) {
+    return { outcome: "rule_base_required" };
   }
 
   const affected = await readAffectedRuns(tx, tenantId, version);

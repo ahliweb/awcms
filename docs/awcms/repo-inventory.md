@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 520   |
-| `awcms_*` tables                    | 322   |
-| Tables with `FORCE` RLS             | 300   |
+| Migrations                          | 522   |
+| `awcms_*` tables                    | 324   |
+| Tables with `FORCE` RLS             | 302   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1562  |
-| Route files                         | 800   |
+| Route files                         | 804   |
 | ADR                                 | 420   |
 
 ### Modules
@@ -586,6 +586,8 @@
 | 518 | `sql/1470_awcms_hr_payroll_payout_account_change.sql`                     |
 | 519 | `sql/1480_awcms_workflow_history_retention_1825_days.sql`                 |
 | 520 | `sql/1490_awcms_hr_pay_rule_set_element.sql`                              |
+| 521 | `sql/1510_awcms_hr_pay_calculation_declarations.sql`                      |
+| 522 | `sql/1511_awcms_hr_pay_rule_retire_permission.sql`                        |
 
 ### Tables & Row-Level Security
 
@@ -725,6 +727,8 @@
 | `awcms_hr_geolocation_notice_acknowledgements` | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
 | `awcms_hr_geolocation_notices`                 | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
 | `awcms_hr_geolocation_settings`                | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
+| `awcms_hr_pay_calculation_settings`            | `sql/1510_awcms_hr_pay_calculation_declarations.sql`       | yes | yes   |
+| `awcms_hr_pay_rule_set_retirements`            | `sql/1510_awcms_hr_pay_calculation_declarations.sql`       | yes | yes   |
 | `awcms_hr_pay_rule_sets`                       | `sql/1240_awcms_hr_pay_rules_schema.sql`                   | yes | yes   |
 | `awcms_hr_pay_rule_versions`                   | `sql/1240_awcms_hr_pay_rules_schema.sql`                   | yes | yes   |
 | `awcms_hr_payout_accounts`                     | `sql/1391_awcms_hr_payout_accounts_schema.sql`             | yes | yes   |
@@ -927,7 +931,7 @@
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 655   |
+| `/api/v1/**`    | 659   |
 | `/admin/**`     | 113   |
 | publik / anonim | 32    |
 

@@ -169,6 +169,8 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
   ],
   hr_payroll: [
     "awcms_hr_compensation",
+    "awcms_hr_pay_calculation_settings",
+    "awcms_hr_pay_rule_set_retirements",
     "awcms_hr_pay_rule_sets",
     "awcms_hr_pay_rule_versions",
     "awcms_hr_payout_accounts",
