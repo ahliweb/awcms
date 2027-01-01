@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -33,77 +25,34 @@ const CONFIGURE_GUARD = {
 };
 
 /** `GET /api/v1/blog/theme` (Issue #542) — this tenant's blog theme mode, falling back to `awcms_tenants.default_theme` when no override row exists (`isOverride: false`). */
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) => {
     const settings = await fetchBlogThemeSettings(tx, tenantId);
 
     return ok(settings);
-  });
-};
+  }
+});
 
 /** `PATCH /api/v1/blog/theme` (Issue #542) — set (or overwrite) this tenant's blog theme override. Upsert, no `id` param — one row per tenant. */
-export const PATCH: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const PATCH = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request, "large");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request, "large");
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateUpdateThemeSettingsInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const validation = validateUpdateThemeSettingsInput(bodyRead.value);
+    return { validation };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -138,5 +87,5 @@ export const PATCH: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(settings);
-  });
-};
+  }
+});

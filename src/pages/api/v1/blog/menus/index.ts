@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -36,34 +28,10 @@ const CONFIGURE_GUARD = {
 };
 
 /** `GET /api/v1/blog/menus` (Issue #542) — list this tenant's non-deleted menus (without items; fetch `GET .../menus/{id}` equivalent via items endpoint is folded into list for now, see doc below). */
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) => {
     const menus = await listMenus(tx, tenantId);
 
     // TWO queries for the whole page, whatever the menu count (Issue #721).
@@ -99,47 +67,28 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     });
 
     return ok({ menus: withItems });
-  });
-};
+  }
+});
 
 /** `POST /api/v1/blog/menus` (Issue #542) — create a menu, optionally with its initial `items` tree. Not idempotent — a retry duplicating a create is caught by the `(tenant_id, key)` partial unique index. */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<Record<string, unknown>>(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody<Record<string, unknown>>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = bodyRead.value;
-  const record = body ?? {};
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const body = bodyRead.value;
+    const record = body ?? {};
+    return { record };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { record } = prepared;
+    const correlationId = locals.correlationId;
 
     if (
       typeof record.key !== "string" ||
@@ -215,5 +164,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     // rather than omitted so the field means the same thing on every menu
     // response a client can receive.
     return ok({ ...menu, items, itemsTruncated: false });
-  });
-};
+  }
+});

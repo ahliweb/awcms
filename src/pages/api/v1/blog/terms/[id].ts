@@ -1,14 +1,7 @@
 import { enqueueModuleContentPurge } from "../../../../../lib/edge-cache/content-purge";
-import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -39,58 +32,38 @@ const DELETE_GUARD = {
 };
 
 /** `PATCH /api/v1/blog/terms/{id}` (Issue #539). No dedicated `GET /{id}` route (doc issue #539's Routes section lists list/create/update/delete only). Re-derives the effective `taxonomyType`/`parentId` against the existing row before writing, so `validateTermParent`'s ownership rule is checked against the real post-update state, not just the fields present in this one request body. */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const termId = params.id;
+export const PATCH = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const termId = params.id;
+    if (!termId) return fail(400, "VALIDATION_ERROR", "Term id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const bodyRead = await readJsonBody(request);
 
-  if (!termId) {
-    return fail(400, "VALIDATION_ERROR", "Term id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateUpdateBlogTermInput(bodyRead.value);
-
-  if (!validation.valid) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "Blog term update is invalid.",
-      {},
-      validation.errors
-    );
-  }
-
-  const input = validation.value;
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const validation = validateUpdateBlogTermInput(bodyRead.value);
+
+    if (!validation.valid) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Blog term update is invalid.",
+        {},
+        validation.errors
+      );
+    }
+
+    const input = validation.value;
+    return { termId, input };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { termId, input } = prepared;
+    const correlationId = locals.correlationId;
 
     const existing = await fetchBlogTermById(tx, tenantId, termId);
 
@@ -197,56 +170,30 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
     );
 
     return ok(updated);
-  });
-};
+  }
+});
 
 /** `DELETE /api/v1/blog/terms/{id}` (Issue #539) — soft-delete. `reason` required, same convention as posts/pages. No restore/purge endpoint exists for terms (doc issue #537's permission seed has no `taxonomies.restore`/`.purge`). */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const termId = params.id;
+export const DELETE = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const termId = params.id;
+    if (!termId) return fail(400, "VALIDATION_ERROR", "Term id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const bodyRead = await readJsonBody(request);
 
-  if (!termId) {
-    return fail(400, "VALIDATION_ERROR", "Term id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateSoftDeleteBlogTermInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      DELETE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const validation = validateSoftDeleteBlogTermInput(bodyRead.value);
+    return { termId, validation };
+  },
+  authorize: DELETE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { termId, validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -295,5 +242,5 @@ export const DELETE: APIRoute = async ({
     );
 
     return ok({ id: termId, deleted: true });
-  });
-};
+  }
+});

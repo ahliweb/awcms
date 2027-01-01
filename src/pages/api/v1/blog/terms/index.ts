@@ -1,14 +1,7 @@
 import { enqueueModuleContentPurge } from "../../../../../lib/edge-cache/content-purge";
-import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -61,41 +54,21 @@ const CONFIGURE_GUARD = {
  * which is immutable, and follows `nextCursor`. Passing `?cursor=` without it
  * is refused rather than quietly honoured — see `blog-term-list-query.ts`.
  */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  prepare: ({ url }) => {
+    const query = parseBlogTermListQuery(url.searchParams);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const query = parseBlogTermListQuery(url.searchParams);
-
-  if (!query.valid) {
-    return fail(400, "VALIDATION_ERROR", query.message);
-  }
-
-  const { taxonomyType, limit, stableOrder, cursor } = query.value;
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!query.valid) {
+      return fail(400, "VALIDATION_ERROR", query.message);
     }
+
+    const { taxonomyType, limit, stableOrder, cursor } = query.value;
+    return { taxonomyType, limit, stableOrder, cursor };
+  },
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, prepared }) => {
+    const { taxonomyType, limit, stableOrder, cursor } = prepared;
 
     if (stableOrder) {
       const page = await listBlogTermsPage(tx, tenantId, {
@@ -110,46 +83,27 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     const terms = await listBlogTerms(tx, tenantId, { taxonomyType, limit });
 
     return ok({ terms });
-  });
-};
+  }
+});
 
 /** `POST /api/v1/blog/terms` (Issue #539) — create a category or tag. Not idempotent — a retry duplicating a create is caught by the `(tenant_id, taxonomy_type, slug)` partial unique index. */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateCreateBlogTermInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const validation = validateCreateBlogTermInput(bodyRead.value);
+    return { validation };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -242,5 +196,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     );
 
     return ok(term);
-  });
-};
+  }
+});

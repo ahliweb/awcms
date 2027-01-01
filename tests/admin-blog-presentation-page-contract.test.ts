@@ -230,7 +230,7 @@ describe("/admin/blog-presentation permission gates", () => {
 
     for (const route of ROUTES) {
       expect(
-        expectCode(await read(route), "authorizeInTransaction").toLowerCase()
+        expectCode(await read(route), "defineTenantRoute").toLowerCase()
       ).not.toContain("idempotency-key");
     }
   });
