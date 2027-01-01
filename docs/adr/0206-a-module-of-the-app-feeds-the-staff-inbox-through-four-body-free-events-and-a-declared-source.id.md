@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:593cca284fc36cf899ae5d85d49b109581069f848bffdf15bd11d51b727a28bc -->
+<!-- i18n-source-hash: sha256:dec5d551c321078007136451582bb632b54c3dcfb46bdf9875c116b4266aa8d6 -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
@@ -148,3 +148,7 @@ pasangan (kunci sumber, modul) yang terdaftar di
 `awcms_inbox_worker_reply_sources` (`sql/1520`). Tabel itu hanya ditulis
 migration dan masih kosong. Ini menambah satu langkah pada butir 1 bagi sumber
 yang mencatat balasan dari job worker, dan hanya bagi sumber semacam itu.
+
+Guard ini hanya mencakup event balasan. Sumber netral tidak boleh
+dideklarasikan sebelum tipe event lain yang dapat ditambahkan role worker juga
+dibatasi. Tanpa login worker terpisah, guard ini tidak berlaku.

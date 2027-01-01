@@ -198,9 +198,11 @@ never tenant-authored).
   written only by migrations and is empty, so the guard of `sql/1360` gets no
   reply event from that role. For a registered pair the guard still checks that
   a reply event is stored, not who stored it: register only a source whose
-  worker job records replies. The consent, erasure and interaction events of a
-  neutral source are not restricted by this table. `telegram` and `website`
-  conversations are not affected.
+  worker job records replies. This guard covers reply events only, and for
+  reply events `telegram` and `website` conversations are not affected. Do not
+  declare a neutral source until the other event types the worker role can
+  append are restricted too. Without a separate worker login the guard does not
+  apply.
 
 ## Screens (Issue #1164, UP-14)
 

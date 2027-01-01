@@ -136,3 +136,7 @@ key, module) pair registered in `awcms_inbox_worker_reply_sources`
 (`sql/1520`). The table is written only by migrations and is empty. This adds
 one step to point 1 for a source that records replies from a worker job, and
 only for such a source.
+
+The guard covers reply events only. No neutral source should be declared until
+the other event types the worker role can append are restricted too. Without a
+separate worker login the guard does not apply.

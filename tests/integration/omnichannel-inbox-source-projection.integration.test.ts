@@ -29,6 +29,10 @@ import {
   workerRoleActivated
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  INBOX_WORKER_GUARD_HELPER_FUNCTIONS,
+  pinInvokerFunction
+} from "../../scripts/security-readiness";
 import { listModules } from "../../src/modules";
 import {
   buildInboxSourceEvent,
@@ -975,6 +979,30 @@ suite("inbox conversation sources, projection (#2322)", () => {
 
     expect(error.message).toContain("row-level security");
     expect(await eventCount()).toBe(before);
+  });
+
+  test("readiness reports a changed role test behind the guard", async () => {
+    const rollback = new Error("rollback");
+
+    await getAdminSql()
+      .begin(async (tx) => {
+        for (const pin of INBOX_WORKER_GUARD_HELPER_FUNCTIONS) {
+          expect(await pinInvokerFunction(tx, pin)).toBeNull();
+          await tx.unsafe(`
+            CREATE OR REPLACE FUNCTION ${pin.signature} RETURNS boolean
+            LANGUAGE sql STABLE SET search_path = public, pg_temp
+            AS 'SELECT false'
+          `);
+          expect(await pinInvokerFunction(tx, pin)).toContain(
+            "no longer the reviewed one"
+          );
+        }
+
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
   });
 
   test("neither runtime role can register a source", async () => {

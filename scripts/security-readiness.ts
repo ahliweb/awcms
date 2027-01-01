@@ -5239,7 +5239,8 @@ export const MEDIA_REGISTRY_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 /**
  * A SECURITY INVOKER SQL function pinned EXACTLY: not a definer, STABLE,
  * `search_path = public, pg_temp`, the reviewed return type, EXECUTE held by its
- * owner and `executors` only (never PUBLIC), and its whitespace-normalised body.
+ * owner and `executors` only (PUBLIC only where a pin names it), and its
+ * whitespace-normalised body.
  * An invoker function reads with the caller's own view; a body that dropped a
  * reference table would silently make a still-used object look unreferenced.
  */
@@ -5583,6 +5584,27 @@ export const INBOX_WORKER_REPLY_TRIGGERS: readonly PinnedTrigger[] = [
     body: "BEGIN IF NEW.event_type <> 'awcms.inbox_source.reply.recorded' OR NOT awcms_inbox_is_worker() THEN RETURN NEW; END IF; IF NOT EXISTS ( SELECT 1 FROM public.awcms_inbox_worker_reply_sources s WHERE s.source_key = NEW.payload->>'sourceKey' AND s.module_key = NEW.producer_module ) THEN RAISE EXCEPTION 'awcms_inbox: WORKER_REPLY_SOURCE_NOT_REGISTERED' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
   }
 ];
+
+/**
+ * sql/384: the role test the guard of `sql/1520` (and the other inbox worker
+ * guards) returns early on. A body that answered otherwise would disable the
+ * guard while its trigger still matched the pin. EXECUTE keeps the default.
+ */
+export const INBOX_WORKER_GUARD_HELPER_FUNCTIONS: readonly PinnedInvokerFunction[] =
+  [
+    {
+      signature: "awcms_inbox_is_worker()",
+      returns: "boolean",
+      executors: ["PUBLIC"],
+      body: "SELECT NOT awcms_inbox_is_superuser() AND (pg_has_role(session_user, 'awcms_worker', 'MEMBER') OR pg_has_role(current_user, 'awcms_worker', 'MEMBER'));"
+    },
+    {
+      signature: "awcms_inbox_is_superuser()",
+      returns: "boolean",
+      executors: ["PUBLIC"],
+      body: "SELECT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper );"
+    }
+  ];
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
@@ -13034,6 +13056,12 @@ export async function checkWorkerSetupRoleGrants(
         ...INBOX_WORKER_REPLY_TRIGGERS
       ]) {
         const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of INBOX_WORKER_GUARD_HELPER_FUNCTIONS) {
+        const finding = await pinInvokerFunction(sql, pin);
 
         if (finding) findings.push(finding);
       }

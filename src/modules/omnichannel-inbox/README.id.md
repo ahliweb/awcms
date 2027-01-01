@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:977bfc092eb1da7df893dfb9ca7f05b16208a9fcafd56678389696d9373bde06 -->
+<!-- i18n-source-hash: sha256:65644ebca2b3b017695c4ec55a0cf7d267f325ca7aaf920b63477f17ed7517db -->
 
 # `omnichannel_inbox`
 
@@ -208,9 +208,11 @@ pernah dibuat tenant).
   ditulis migration dan masih kosong, sehingga guard `sql/1360` tidak mendapat
   event balasan dari role itu. Untuk pasangan yang terdaftar, guard tetap hanya
   memeriksa bahwa event balasan tersimpan, bukan siapa yang menyimpannya:
-  daftarkan hanya sumber yang job worker-nya memang mencatat balasan. Event
-  consent, penghapusan, dan interaksi dari sumber netral tidak dibatasi tabel
-  ini. Percakapan `telegram` dan `website` tidak terdampak.
+  daftarkan hanya sumber yang job worker-nya memang mencatat balasan. Guard ini
+  hanya mencakup event balasan, dan untuk event balasan percakapan `telegram`
+  dan `website` tidak terdampak. Jangan mendeklarasikan sumber netral sebelum
+  tipe event lain yang dapat ditambahkan role worker juga dibatasi. Tanpa login
+  worker terpisah, guard ini tidak berlaku.
 
 ## Layar (Issue #1164, UP-14)
 
