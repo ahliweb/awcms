@@ -50,7 +50,15 @@ async function main() {
               `hr-payroll:payout-accounts:purge — correlationId=${ctx.correlationId} payroll is switched off (no approved DPIA addendum is recorded); nothing was read or deleted`
             );
 
-            return { status: "success", itemCounts: { tenantsChecked: 0 } };
+            return {
+              status: "success",
+              itemCounts: {
+                tenantsChecked: 0,
+                accounts: 0,
+                tenantsHitPassLimit: 0,
+                failedTenants: 0
+              }
+            };
           }
 
           const purge = await runPayoutAccountPurge(sql, ctx);
