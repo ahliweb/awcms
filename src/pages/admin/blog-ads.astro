@@ -143,6 +143,30 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
     "Every slot the public pages offer, and the creatives booked into them. A slot with nothing scheduled renders an availability notice, not a gap in the layout."
   )}
 >
+  <span
+    id="blog-ads-script-text"
+    data-msg-no-image={t("No image attached.")}
+    data-msg-this-placement={t("this placement")}
+    data-msg-delete-question={t(
+      'Delete "{name}"? The slot goes back to showing its availability notice, and the image itself stays in the media library.'
+    )}
+    data-msg-delete-failed={t(
+      "Could not delete the placement. Please try again."
+    )}
+    data-msg-deleting={t("Deleting…")}
+    data-msg-media-invalid={t(
+      "That image is not a verified media object any more. Choose another one."
+    )}
+    data-msg-target-invalid={t(
+      "That target id does not name anything this tenant owns. Check it against the table below."
+    )}
+    data-msg-save-failed={t(
+      "Could not save the placement. Check the creative, link and target, then try again."
+    )}
+    data-msg-saving={t("Saving…")}
+    data-msg-booking={t("Booking…")}
+    hidden
+  ></span>
   {screen.state === "denied" && (
     <p class="state-notice" id="ads-denied">
       {t("You do not have permission to view the advertisement inventory.")}
@@ -671,25 +695,26 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { wireMediaPickers } from "../../lib/ui/media-picker-client";
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-ads-script-text")?.dataset ?? {};
+
   const actionError = messageBox("ad-action-error");
   const formError = messageBox("ad-form-error");
 
   const BASE = "/api/v1/news-portal/ad-placements";
 
   showStoredDateTimes();
-  wireMediaPickers("No image attached.");
+  wireMediaPickers(text.msgNoImage);
 
   onAction(".ad-delete-btn", async (button) => {
     const id = button.dataset.adId;
     if (!id) return;
 
-    const name = button.dataset.adName ?? "this placement";
-    if (
-      !(await confirmAction(
-        `Delete "${name}"? The slot goes back to showing its availability ` +
-          `notice, and the image itself stays in the media library.`
-      ))
-    ) {
+    const name = button.dataset.adName ?? text.msgThisPlacement ?? "";
+    const question = text.msgDeleteQuestion;
+    if (!question) return;
+    if (!(await confirmAction(question.replace("{name}", () => name)))) {
       return;
     }
 
@@ -705,8 +730,8 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
           reason: "Removed from the advertisement inventory console."
         }),
       // Generic copy only — never surface internal detail.
-      "Could not delete the placement. Please try again.",
-      "Deleting…"
+      text.msgDeleteFailed ?? "",
+      text.msgDeleting
     );
   });
 
@@ -747,16 +772,16 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
         if (errorCode === "AD_PLACEMENT_REFERENCE_INVALID") {
           // Worth naming: an operator can fix this, and generic copy would send
           // them looking for a server fault instead of a deleted image.
-          return "That image is not a verified media object any more. Choose another one.";
+          return text.msgMediaInvalid ?? "";
         }
 
         if (errorCode === "AD_PLACEMENT_TARGET_INVALID") {
-          return "That target id does not name anything this tenant owns. Check it against the table below.";
+          return text.msgTargetInvalid ?? "";
         }
 
-        return "Could not save the placement. Check the creative, link and target, then try again.";
+        return text.msgSaveFailed ?? "";
       },
-      adId ? "Saving…" : "Booking…"
+      adId ? text.msgSaving : text.msgBooking
     );
   });
 

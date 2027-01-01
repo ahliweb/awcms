@@ -16617,3 +16617,204 @@ msgstr "Aplikasi tidak dapat disimpan. Silakan coba lagi."
 
 msgid "Could not remove the app. Please try again."
 msgstr "Aplikasi tidak dapat dihapus. Silakan coba lagi."
+
+msgid "this placement"
+msgstr "penempatan ini"
+
+msgid "Delete \"{name}\"? The slot goes back to showing its availability notice, and the image itself stays in the media library."
+msgstr "Hapus \"{name}\"? Slot kembali menampilkan pemberitahuan ketersediaannya, dan gambarnya sendiri tetap ada di pustaka media."
+
+msgid "Could not delete the placement. Please try again."
+msgstr "Tidak dapat menghapus penempatan. Silakan coba lagi."
+
+msgid "That image is not a verified media object any more. Choose another one."
+msgstr "Gambar itu bukan lagi objek media yang terverifikasi. Pilih gambar lain."
+
+msgid "That target id does not name anything this tenant owns. Check it against the table below."
+msgstr "Id target itu tidak menunjuk apa pun milik tenant ini. Cocokkan dengan tabel di bawah."
+
+msgid "Could not save the placement. Check the creative, link and target, then try again."
+msgstr "Tidak dapat menyimpan penempatan. Periksa materi, tautan, dan targetnya, lalu coba lagi."
+
+msgid "Booking…"
+msgstr "Memesan…"
+
+msgid "Excerpt"
+msgstr "Kutipan"
+
+msgid "A page with that slug and locale already exists."
+msgstr "Halaman dengan slug dan bahasa itu sudah ada."
+
+msgid "Publish this page? It becomes visible on the public site immediately."
+msgstr "Terbitkan halaman ini? Halaman langsung terlihat di situs publik."
+
+msgid "Could not publish the page. It may be blocked by the content quality checklist."
+msgstr "Tidak dapat menerbitkan halaman. Mungkin tertahan oleh daftar periksa mutu konten."
+
+msgid "Archiving…"
+msgstr "Mengarsipkan…"
+
+msgid "Archive this page? It is removed from the public site but kept."
+msgstr "Arsipkan halaman ini? Halaman dicabut dari situs publik tetapi tetap disimpan."
+
+msgid "Could not archive the page. Please try again."
+msgstr "Tidak dapat mengarsipkan halaman. Silakan coba lagi."
+
+msgid "Could not restore the page. Please try again."
+msgstr "Tidak dapat memulihkan halaman. Silakan coba lagi."
+
+msgid "this page"
+msgstr "halaman ini"
+
+msgid "Permanently delete \"{name}\"? This cannot be undone — the page row is removed, not soft-deleted. Any advertisement placement targeting it stops matching."
+msgstr "Hapus permanen \"{name}\"? Ini tidak dapat dibatalkan — baris halaman dibuang, bukan dihapus lunak. Penempatan iklan yang menargetkannya tidak akan cocok lagi."
+
+msgid "Could not purge the page. A page must be archived or deleted first."
+msgstr "Tidak dapat menghapus permanen halaman. Halaman harus diarsipkan atau dihapus lebih dulu."
+
+msgid "The body cannot be empty — write at least one paragraph."
+msgstr "Isi tidak boleh kosong — tulis sedikitnya satu paragraf."
+
+msgid "Could not save the page. Please try again."
+msgstr "Tidak dapat menyimpan halaman. Silakan coba lagi."
+
+msgid "Could not create the draft. Please try again."
+msgstr "Tidak dapat membuat draf. Silakan coba lagi."
+
+msgid "this section"
+msgstr "bagian ini"
+
+msgid "Delete the \"{name}\" section? The articles it points at are untouched; only its place on the homepage goes away."
+msgstr "Hapus bagian \"{name}\"? Artikel yang ditunjuknya tidak berubah; hanya tempatnya di beranda yang hilang."
+
+msgid "Could not delete the section. Please try again."
+msgstr "Tidak dapat menghapus bagian. Silakan coba lagi."
+
+msgid "A section already uses that key. Pick another one."
+msgstr "Sudah ada bagian yang memakai kunci itu. Pilih kunci lain."
+
+msgid "One of the articles, categories or images this section points at is no longer public. Check the ids and try again."
+msgstr "Salah satu artikel, kategori, atau gambar yang ditunjuk bagian ini tidak lagi publik. Periksa id-nya dan coba lagi."
+
+msgid "Could not save the section. Check the fields and try again."
+msgstr "Tidak dapat menyimpan bagian. Periksa isiannya dan coba lagi."
+
+msgid "A term of this type already exists with that slug."
+msgstr "Istilah dengan tipe ini dan slug itu sudah ada."
+
+msgid "this term"
+msgstr "istilah ini"
+
+msgid "Delete \"{name}\"? This cannot be undone from the admin — there is no restore for taxonomy terms. Posts keep their other terms."
+msgstr "Hapus \"{name}\"? Ini tidak dapat dibatalkan dari admin — istilah taksonomi tidak dapat dipulihkan. Postingan tetap memiliki istilah lainnya."
+
+msgid "Could not delete the term. Please try again."
+msgstr "Tidak dapat menghapus istilah. Silakan coba lagi."
+
+msgid "Could not save the term. Check the name and slug, then try again."
+msgstr "Tidak dapat menyimpan istilah. Periksa nama dan slug, lalu coba lagi."
+
+msgid "Could not create the term. Check the name and slug, then try again."
+msgstr "Tidak dapat membuat istilah. Periksa nama dan slug, lalu coba lagi."
+
+msgid "An institution already exists with that slug."
+msgstr "Lembaga dengan slug itu sudah ada."
+
+msgid "this institution"
+msgstr "lembaga ini"
+
+msgid "Delete \"{name}\"? Its articles keep their link to it, and you can restore it from the Deleted view."
+msgstr "Hapus \"{name}\"? Artikelnya tetap tertaut ke lembaga ini, dan Anda dapat memulihkannya dari tampilan Dihapus."
+
+msgid "Could not delete the institution. Please try again."
+msgstr "Tidak dapat menghapus lembaga. Silakan coba lagi."
+
+msgid "Another institution now holds this slug. Rename that one first."
+msgstr "Slug ini sekarang dipakai lembaga lain. Ganti dulu slug lembaga tersebut."
+
+msgid "Could not restore the institution. Please try again."
+msgstr "Tidak dapat memulihkan lembaga. Silakan coba lagi."
+
+msgid "Permanently purge \"{name}\"? This cannot be undone: every article link to it is deleted too, and those articles lose this classification. Restore it instead if you are unsure."
+msgstr "Hapus permanen \"{name}\"? Ini tidak dapat dibatalkan: semua tautan artikel ke lembaga ini ikut dihapus, dan artikel tersebut kehilangan klasifikasi ini. Bila ragu, pulihkan saja."
+
+msgid "Could not purge the institution. Please try again."
+msgstr "Tidak dapat menghapus permanen lembaga. Silakan coba lagi."
+
+msgid "Could not save the institution. Check the name, slug and region code, then try again."
+msgstr "Tidak dapat menyimpan lembaga. Periksa nama, slug, dan kode wilayah, lalu coba lagi."
+
+msgid "Could not create the institution. Check the name, slug and region code, then try again."
+msgstr "Tidak dapat membuat lembaga. Periksa nama, slug, dan kode wilayah, lalu coba lagi."
+
+msgid "Publish this post? It becomes visible on the public site immediately."
+msgstr "Terbitkan postingan ini? Postingan langsung terlihat di situs publik."
+
+msgid "Could not publish the post. Please try again."
+msgstr "Tidak dapat menerbitkan postingan. Silakan coba lagi."
+
+msgid "Scheduling…"
+msgstr "Menjadwalkan…"
+
+msgid "Publish at (ISO 8601, e.g. 2026-08-05T09:00:00Z):"
+msgstr "Terbitkan pada (ISO 8601, mis. 2026-08-05T09:00:00Z):"
+
+msgid "Could not schedule the post. Check the date is in the future and try again."
+msgstr "Tidak dapat menjadwalkan postingan. Pastikan tanggalnya di masa depan dan coba lagi."
+
+msgid "Archive this post? It is removed from the public site but kept."
+msgstr "Arsipkan postingan ini? Postingan dicabut dari situs publik tetapi tetap disimpan."
+
+msgid "Could not archive the post. Please try again."
+msgstr "Tidak dapat mengarsipkan postingan. Silakan coba lagi."
+
+msgid "Could not restore the post. Please try again."
+msgstr "Tidak dapat memulihkan postingan. Silakan coba lagi."
+
+msgid "this post"
+msgstr "postingan ini"
+
+msgid "Permanently delete \"{name}\"? This cannot be undone — the post row is removed, not soft-deleted."
+msgstr "Hapus permanen \"{name}\"? Ini tidak dapat dibatalkan — baris postingan dibuang, bukan dihapus lunak."
+
+msgid "Could not purge the post. Please try again."
+msgstr "Tidak dapat menghapus permanen postingan. Silakan coba lagi."
+
+msgid "Could not submit the post for review. Please try again."
+msgstr "Tidak dapat mengirim postingan untuk ditinjau. Silakan coba lagi."
+
+msgid "Restore revision {number}? The post's current content is replaced by this revision's, and the replacement is itself recorded as a new revision."
+msgstr "Pulihkan revisi {number}? Konten postingan saat ini diganti dengan konten revisi ini, dan penggantian itu sendiri dicatat sebagai revisi baru."
+
+msgid "Could not restore the revision. Please try again."
+msgstr "Tidak dapat memulihkan revisi. Silakan coba lagi."
+
+msgid "A post with that slug and locale already exists."
+msgstr "Postingan dengan slug dan bahasa itu sudah ada."
+
+msgid "Could not save the post. Please try again."
+msgstr "Tidak dapat menyimpan postingan. Silakan coba lagi."
+
+msgid "this item"
+msgstr "item ini"
+
+msgid "Delete \"{name}\"? This cannot be undone from the admin — there is no restore for blog presentation records."
+msgstr "Hapus \"{name}\"? Ini tidak dapat dibatalkan dari admin — data tampilan blog tidak dapat dipulihkan."
+
+msgid "Could not delete it. Please try again."
+msgstr "Tidak dapat menghapusnya. Silakan coba lagi."
+
+msgid "Could not save. Check the fields and try again."
+msgstr "Tidak dapat menyimpan. Periksa isiannya dan coba lagi."
+
+msgid "A template with that key already exists."
+msgstr "Templat dengan kunci itu sudah ada."
+
+msgid "A menu with that key already exists."
+msgstr "Menu dengan kunci itu sudah ada."
+
+msgid "A widget with those details already exists."
+msgstr "Widget dengan rincian itu sudah ada."
+
+msgid "Could not save the theme. Please try again."
+msgstr "Tidak dapat menyimpan tema. Silakan coba lagi."
