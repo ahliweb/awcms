@@ -219,6 +219,8 @@ export const CROSS_OWNER_FK_PAIRS: readonly string[] = [
   "push_delivery -> identity_access",
   "social_publishing -> channel_accounts",
   "social_publishing -> identity_access",
+  // sql/1560 (Issue #2569, ADR-0200): who issued and revoked a node key.
+  "sync_storage -> identity_access",
   "telegram_delivery -> identity_access",
   "telegram_engagement -> channel_accounts",
   "telegram_engagement -> identity_access",

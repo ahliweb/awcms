@@ -185,6 +185,20 @@ export const syncStorageModule = defineModule({
         "Registered offline nodes — a code, a name and last-seen timestamps. A node is a machine, and this row names no operator."
     },
     {
+      key: "sync_storage.sync_node_keys",
+      tableName: "awcms_sync_node_keys",
+      ownerModuleKey: "sync_storage",
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user" },
+        { column: "revoked_by", references: "tenant_user" }
+      ],
+      exportable: false,
+      erasure: "severed_with_subject_row",
+      rationale:
+        "One signing key of a sync node (ADR-0200). The people are the administrators who issued and revoked it, and that record must survive as who had which key and when. The key is a machine's, stored encrypted, and erased on revocation.",
+      redactedColumns: ["ciphertext", "revoke_reason"]
+    },
+    {
       key: "sync_storage.sync_push_batches",
       tableName: "awcms_sync_push_batches",
       ownerModuleKey: "sync_storage",

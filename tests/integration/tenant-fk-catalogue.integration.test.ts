@@ -225,13 +225,14 @@ suite("tenant FK catalogue gate (G1, #1747)", () => {
          FOREIGN KEY (tenant_id, user_id)
            REFERENCES awcms_tenant_users (tenant_id, id)
        )`,
-      "sync_storage"
+      // An owner with no pair to identity_access yet.
+      "theming"
     );
     const own = problems.filter((p) => p.includes("awcms_zz_probe_child"));
 
     // Composite and tenant-safe: no key-shape finding, only the coupling one.
     expect(own).toHaveLength(1);
-    expect(own[0]).toContain("sync_storage -> identity_access");
+    expect(own[0]).toContain("theming -> identity_access");
   });
 
   test("mutation: a NEW cross-owner ON DELETE CASCADE needs a reasoned exception", async () => {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7087e7d3c1cd0d277ceb44ebc9e8cef22e4a72110806fe6c85ae3f18d6ced9ae -->
+<!-- i18n-source-hash: sha256:4ba797f6a3284d116bf0a802e04a3181fadc1415bc78721af015e7d1896ea853 -->
 
 # Sync Storage
 
@@ -99,8 +99,28 @@ memakai bearer token/sesi. Semuanya berautentikasi lewat header HMAC
 environment (`AWCMS_SYNC_HMAC_SECRET`), diverifikasi dengan perbandingan
 timing-safe terhadap skew maksimum (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300 detik, paling besar 600)
 demi anti-replay. `X-AWCMS-Tenant-ID` wajib demi isolasi tenant. Satu kunci per node
-diputuskan di [ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.id.md)
-dan belum dibangun.
+diputuskan di [ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.id.md).
+Baru penyimpanan dan primitif tanda tangannya yang ada (bagian berikut); semua
+rute masih memakai rahasia bersama.
+
+### Kunci per node: baru primitifnya (ADR-0200 slice 1)
+
+- `awcms_sync_node_keys` (`sql/1560`) menyimpan paling banyak dua kunci yang belum
+  dicabut per node, terenkripsi. `awcms_app` tidak bisa men-`SELECT`
+  `ciphertext`; ia memanggil
+  `awcms_sync_node_keys_live(tenant, node_code)`. Ia belum punya `INSERT`
+  (belum ada yang menerbitkan kunci) dan tidak punya `DELETE`, dan
+  `awcms_worker` tidak punya hak apa pun. Trigger penjaga mencegah kunci
+  berpindah, hidup lagi, atau berlaku lebih lama.
+- `awcms_sync_nodes.auth_scheme` bernilai `shared` untuk setiap node. Belum ada
+  yang membaca atau menulisnya, `last_contact_at`, atau `old_scheme_refused_at`.
+- `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` adalah ring kuncinya
+  (`domain/sync-node-key-ring.ts`). Opsional; `config:validate` memeriksa ring
+  yang diisi.
+- `computeSyncSignatureV3` / `verifySyncSignatureV3` (`domain/sync-hmac.ts`),
+  dengan vektor tetap di `tests/sync-hmac-v3.test.ts`. Id kunci adalah 32 digit
+  heksadesimal huruf kecil yang dibawa teks kunci. Belum ada rute yang menerima
+  versi 3.
 
 ### Versi tanda tangan (advisory keamanan GHSA-c972-3q5p-g3h4)
 
