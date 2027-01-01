@@ -14029,6 +14029,9 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   // guessing oracle for a short number). Only awcms_app holds a privilege there.
   "awcms_hr_payout_accounts.account_ciphertext",
   "awcms_hr_payout_accounts.account_hash",
+  // sync_storage (sql/1560, ADR-0200): the encrypted signing key of a sync
+  // node. No worker or setup role holds a privilege on the table.
+  "awcms_sync_node_keys.ciphertext",
   // Channel accounts control plane (sql/318, ADR-0148): per-account webhook
   // callback token hashes and in-flight OAuth state hashes. The envelope-
   // encrypted provider secret (`awcms_channel_secrets.ciphertext`) is a
