@@ -25,11 +25,7 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
-import {
-  checkRuntimeRoleGrants,
-  findSyncNodeKeyAccessFindings
-} from "../../scripts/security-readiness";
-import { SYNC_NODE_KEY_APP_UPDATE_COLUMNS } from "../../scripts/lib/sync-node-key-access-readiness";
+import { findSyncNodeKeyAccessFindings } from "../../scripts/security-readiness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 
@@ -386,41 +382,6 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
           `
       )
     ).toBe("23514");
-  });
-
-  test("the runtime grants check reports a wider right on the table", async () => {
-    const admin = getAdminSql();
-
-    expect((await checkRuntimeRoleGrants()).status).toBe("pass");
-
-    for (const [grant, revoke] of [
-      ["UPDATE (overlap_days)", "UPDATE (overlap_days)"],
-      ["UPDATE", "UPDATE"],
-      ["INSERT", "INSERT"]
-    ] as const) {
-      for (const role of ["awcms_app", "PUBLIC"]) {
-        await admin.unsafe(`GRANT ${grant} ON awcms_sync_node_keys TO ${role}`);
-
-        try {
-          const result = await checkRuntimeRoleGrants();
-
-          expect(result.status).toBe("fail");
-          expect(result.evidence).toContain("awcms_sync_node_keys");
-        } finally {
-          await admin.unsafe(
-            `REVOKE ${revoke} ON awcms_sync_node_keys FROM ${role}`
-          );
-          // A table-level REVOKE takes the column grants of sql/1560 too.
-          if (grant === "UPDATE" && role === "awcms_app") {
-            await admin.unsafe(
-              `GRANT UPDATE (${SYNC_NODE_KEY_APP_UPDATE_COLUMNS.join(", ")}) ON awcms_sync_node_keys TO awcms_app`
-            );
-          }
-        }
-      }
-    }
-
-    expect((await checkRuntimeRoleGrants()).status).toBe("pass");
   });
 
   test("security:readiness accepts the migrated rights and reports a wider one", async () => {
