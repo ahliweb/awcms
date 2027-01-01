@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c307aa3f6fc52173beaa8df7d49082da4404ab42ebb8d9b5cb715dbab6f42ecc -->
+<!-- i18n-source-hash: sha256:734479559cb2b942ab4c8b2fbeb196653f87c4b49587392f7879f79d48d42c7a -->
 
 # Architecture Decision Records (ADR)
 
@@ -361,7 +361,7 @@ _Kolom:_ ADR — Judul — Status
 | [0203](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md) | **`Diterima` — pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti.** Satu tanda per orang dan tenant, dengan riwayat dan jam 72 jam; sebuah daftar menyebut apa yang berhenti sendiri dan apa yang harus dihentikan manual. Belum dibangun: penggajian (#960) dan pengulangan setelah pemulihan (#2437). |
 | [0204](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.id.md) | **`Usulan` — pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data.** Issue #2437. |
 | [0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md) | **`Usulan` — koneksi penyedia diotorisasi untuk satu tujuan.** Penerbitan atau percakapan, dipilih di awal dan tetap; tujuan itu menentukan job mana yang membaca token (`sql/1110`). Scope yang diberikan ikut dihitung, callback terikat pada sesinya, dan akun bisa mendapat otorisasi baru (#2358). |
-| [0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md) | **`Usulan` — modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sumber yang dideklarasikan.** Issue #2322: kontrak dan skema (`sql/1232`), lalu proyeksi dan rebuild (`sql/1360`, `sql/1371`). Sudah diimplementasikan; penerimaannya keputusan pemilik. |
+| [0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md) | **Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sumber yang dideklarasikan.** Issue #2322: kontrak dan skema (`sql/1232`), lalu proyeksi dan rebuild (`sql/1360`, `sql/1371`). Sudah diimplementasikan; diterima 1 Januari 2027. |
 | [0207](0207-a-restore-ends-sessions-links-and-short-lived-codes.id.md) | **`Usulan` — pemulihan mengakhiri sesi, tautan, dan kode berumur pendek.** Issue #2437: `restore-postgres.sh --target` menjalankan `end-restored-access.sql`; tanpa migrasi. |
 | [0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md) | **`Usulan` — pemulihan mengulang pencabutan akses yang bersifat final.** Issue #2437: hibah peran, cakupan bisnis, kredensial mesin, dan hak akses titipan yang dicabut setelah cadangan dicantumkan dan diulang (`sql/1330`); batas cakupan terakhir diserahkan ke manusia. |
 | [0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.id.md) | **`Usulan` — pemulihan membuat kata sandi atau faktor kedua yang berubah diatur ulang.** Issue #2437: perubahan sesudah cadangan dicantumkan (`sql/1370`); replay mengambil kata sandi dan faktor lama, dan `identity:reset-link` melayani akun tanpa kotak surat. |

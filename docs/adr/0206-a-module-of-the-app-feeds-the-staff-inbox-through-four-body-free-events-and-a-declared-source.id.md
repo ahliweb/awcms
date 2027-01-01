@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:71c33ae87cafeb076ce8dfb547b001f9536768cf112d0adadb6a7b6c26b538ab -->
+<!-- i18n-source-hash: sha256:372aca13edfb825408960bde6ed09da376f8afcfd2c0109c54cba4163e766608 -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
-- **Status:** Usulan
+- **Status:** Diterima
 - **Tanggal:** 2026-12-29
-- **Pengambil keputusan:** belum diterima. Issue #2322 menetapkan tujuan dan cakupannya; mekanisme di bawah diusulkan untuk diterima pemilik.
+- **Pengambil keputusan:** pemilik repositori, 1 Januari 2027 (dialog pilihan di sesi kerja; dicatat pada Issue #2322). Diterima apa adanya.
 - **Terkait:** Issue #2322; [ADR-0160](0160-omnichannel-inbox-is-a-rebuildable-body-free-staff-work-projection-over-verified-envelopes.id.md) dan [ADR-0187](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.id.md), yang disempurnakan di sini; [ADR-0150](0150-inbound-omnichannel-events-enter-as-verified-redacted-envelopes-with-no-generic-interactions-store.id.md) N6; [ADR-0164](0164-descriptor-declared-email-categories-whatsapp-templates-and-a-data-driven-worker-category-allow-list.id.md).
 
 ## Konteks
