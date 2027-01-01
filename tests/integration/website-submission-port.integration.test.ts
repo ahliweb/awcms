@@ -28,6 +28,7 @@ import {
 import {
   assertRejected,
   getAdminSql,
+  getOwnerSql,
   getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
@@ -36,6 +37,10 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import { readFileSync } from "node:fs";
+
+import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
+import { rebuildProjection } from "../../src/modules/omnichannel-inbox/application/conversation-projector";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { setLogSink } from "../../src/lib/logging/logger";
 import { keyedHashPrimary } from "../../src/lib/security/field-encryption";
@@ -1470,6 +1475,154 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       );
 
       expect(String(error.message)).toContain("permission denied");
+    });
+  });
+
+  // Events come from the real intake and the real withdrawal paths, never from
+  // a hand-written envelope: the inbox once read another aggregate type than
+  // the producer writes, and hand-written test events hid it.
+  describe("a withdrawal reaches the staff inbox", () => {
+    const CONSUMER_NAME = "omnichannel_inbox.conversation_projector";
+    const MIGRATION =
+      "sql/1550_awcms_inbox_website_withdrawal_aggregate_type.sql";
+    let savedSwitch: string | undefined;
+
+    beforeAll(() => {
+      savedSwitch = process.env.OMNICHANNEL_INBOX_ENABLED;
+      process.env.OMNICHANNEL_INBOX_ENABLED = "true";
+    });
+
+    afterAll(() => {
+      setEnv({ OMNICHANNEL_INBOX_ENABLED: savedSwitch });
+    });
+
+    async function dispatch() {
+      for (let pass = 0; pass < 5; pass += 1) {
+        const result = await dispatchDomainEventsForTenant(
+          getWorkerRoleSql(),
+          T1,
+          { limit: 100 }
+        );
+
+        if (result.claimed === 0) return;
+      }
+    }
+
+    const conversationOf = async (id: string) =>
+      (
+        (await getAdminSql()`
+          SELECT customer_state, status, awaiting_since, response_due_at, version
+          FROM awcms_inbox_conversations
+          WHERE tenant_id = ${T1} AND source_ref = ${id}
+        `) as Record<string, unknown>[]
+      )[0];
+
+    const inboxDeliveries = async () =>
+      (
+        (await getAdminSql()`
+          SELECT status FROM awcms_domain_event_deliveries
+          WHERE tenant_id = ${T1} AND consumer_name = ${CONSUMER_NAME}
+        `) as { status: string }[]
+      ).map((row) => row.status);
+
+    const rebuild = () =>
+      inTenant("awcms_app", T1, (tx) => rebuildProjection(tx, T1));
+
+    const migrate = () =>
+      getOwnerSql().begin(async (tx) => {
+        await tx.unsafe(readFileSync(MIGRATION, "utf8"));
+      });
+
+    const CLOSED = {
+      customer_state: "withdrawn",
+      status: "closed",
+      awaiting_since: null,
+      response_due_at: null
+    };
+
+    test.each(["by the system", "by a person"] as const)(
+      "%s: the conversation closes, and a rebuild completes",
+      async (who) => {
+        const id = await submit({ email: "sari@example.com" });
+        await dispatch();
+        expect(await conversationOf(id)).toMatchObject({
+          customer_state: "active"
+        });
+
+        if (who === "by the system") {
+          await withdraw("awcms_worker", id);
+        } else {
+          await inTenant("awcms_app", T1, (tx) =>
+            withdrawSubmission(
+              tx,
+              T1,
+              U1,
+              id,
+              "data_subject_request",
+              undefined,
+              legalHoldGuardPortAdapter
+            )
+          );
+        }
+
+        await dispatch();
+
+        expect(await conversationOf(id)).toMatchObject(CLOSED);
+        expect(await inboxDeliveries()).toEqual(["delivered", "delivered"]);
+        expect(await rebuild()).toMatchObject({ complete: true });
+      }
+    );
+
+    test("sql/1550 settles what stayed open, with or without the event, once", async () => {
+      const withEvent = await submit({ email: "one@example.com" });
+      const withoutEvent = await submit({ email: "two@example.com" });
+      const untouched = await submit({ email: "three@example.com" });
+      await dispatch();
+
+      // Withdrawn, and never dispatched: the conversations are still open.
+      await withdraw("awcms_worker", withEvent);
+      await withdraw("awcms_worker", withoutEvent);
+      await getAdminSql()`
+        DELETE FROM awcms_domain_event_deliveries
+        WHERE event_id IN (
+          SELECT id FROM awcms_domain_events
+          WHERE aggregate_id = ${withoutEvent} AND event_type = ${WITHDRAWN_EVENT}
+        )
+      `;
+      await getAdminSql()`
+        DELETE FROM awcms_domain_events
+        WHERE aggregate_id = ${withoutEvent} AND event_type = ${WITHDRAWN_EVENT}
+      `;
+
+      await migrate();
+
+      const settled = [
+        await conversationOf(withEvent),
+        await conversationOf(withoutEvent)
+      ];
+      expect(settled[0]).toMatchObject(CLOSED);
+      expect(settled[1]).toMatchObject(CLOSED);
+      expect(await conversationOf(untouched)).toMatchObject({
+        customer_state: "active",
+        status: "open"
+      });
+
+      await migrate();
+      // A delivery still waiting (or replayed by an operator) changes nothing.
+      await dispatch();
+
+      expect([
+        await conversationOf(withEvent),
+        await conversationOf(withoutEvent)
+      ]).toEqual(settled);
+      expect(new Set(await inboxDeliveries())).toEqual(new Set(["delivered"]));
+
+      expect(
+        (await getAdminSql()`
+          SELECT tgenabled FROM pg_trigger
+          WHERE tgname = 'awcms_inbox_conversations_state_provenance'
+        `) as unknown
+      ).toEqual([{ tgenabled: "O" }]);
     });
   });
 });

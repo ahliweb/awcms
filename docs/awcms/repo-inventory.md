@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 524   |
+| Migrations                          | 525   |
 | `awcms_*` tables                    | 325   |
 | Tables with `FORCE` RLS             | 302   |
 | RLS-free tables (global, by design) | 23    |
@@ -590,6 +590,7 @@
 | 522 | `sql/1511_awcms_hr_pay_rule_retire_permission.sql`                        |
 | 523 | `sql/1520_awcms_inbox_worker_reply_source_guard.sql`                      |
 | 524 | `sql/1540_awcms_worker_write_limits.sql`                                  |
+| 525 | `sql/1550_awcms_inbox_website_withdrawal_aggregate_type.sql`              |
 
 ### Tables & Row-Level Security
 

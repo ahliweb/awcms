@@ -50,6 +50,7 @@ import { replayDomainEventDelivery } from "../../src/modules/domain-event-runtim
 import { createRule } from "../../src/modules/crm-follow-up/application/rule-directory";
 import type { RuleDefinition } from "../../src/modules/crm-follow-up/domain/rule-definition";
 import { rebuildProjection } from "../../src/modules/omnichannel-inbox/application/conversation-projector";
+import { WEBSITE_SUBMISSION_AGGREGATE_TYPE } from "../../src/modules/_shared/ports/website-submission-port";
 
 setDefaultTimeout(60_000);
 
@@ -264,7 +265,7 @@ function telegramOptOut(account: string, contact: string) {
 function websiteReceived(submission: string) {
   return publish(
     "awcms.website_engagement.submission.received",
-    "website_engagement_submission",
+    WEBSITE_SUBMISSION_AGGREGATE_TYPE,
     submission,
     "website_engagement",
     {
@@ -281,7 +282,7 @@ function websiteReceived(submission: string) {
 function websiteWithdrawn(submission: string) {
   return publish(
     "awcms.website_engagement.submission.withdrawn",
-    "website_engagement_submission",
+    WEBSITE_SUBMISSION_AGGREGATE_TYPE,
     submission,
     "website_engagement",
     {

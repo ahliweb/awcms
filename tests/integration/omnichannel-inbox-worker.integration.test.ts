@@ -45,6 +45,7 @@ import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-ru
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { runSlaForTenant } from "../../src/modules/omnichannel-inbox/application/sla-job";
 import { officeScopeHierarchyPortAdapter } from "../../src/modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
+import { WEBSITE_SUBMISSION_AGGREGATE_TYPE } from "../../src/modules/_shared/ports/website-submission-port";
 
 setDefaultTimeout(60_000);
 
@@ -213,7 +214,7 @@ const SOURCE_ID = "b1164000-0000-4000-8000-0000000000b1";
 function websiteReceived(submission: string) {
   return publish(
     "awcms.website_engagement.submission.received",
-    "website_engagement_submission",
+    WEBSITE_SUBMISSION_AGGREGATE_TYPE,
     submission,
     {
       contractVersion: "1",
@@ -241,7 +242,7 @@ function websiteReceived(submission: string) {
 function websiteWithdrawn(submission: string) {
   return publish(
     "awcms.website_engagement.submission.withdrawn",
-    "website_engagement_submission",
+    WEBSITE_SUBMISSION_AGGREGATE_TYPE,
     submission,
     {
       contractVersion: "1",

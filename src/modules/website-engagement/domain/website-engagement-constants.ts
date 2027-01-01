@@ -174,8 +174,7 @@ export const WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE =
   "awcms.website_engagement.submission.received";
 export const WEBSITE_ENGAGEMENT_SUBMISSION_WITHDRAWN_EVENT_TYPE =
   "awcms.website_engagement.submission.withdrawn";
-export const WEBSITE_ENGAGEMENT_SUBMISSION_AGGREGATE_TYPE =
-  "website_engagement.submission";
+export { WEBSITE_SUBMISSION_AGGREGATE_TYPE as WEBSITE_ENGAGEMENT_SUBMISSION_AGGREGATE_TYPE } from "../../_shared/ports/website-submission-port";
 
 /** Privacy classes carried on an event (ADR-0148 section 6). */
 export type SubmissionPrivacyClass = "personal" | "anonymous";

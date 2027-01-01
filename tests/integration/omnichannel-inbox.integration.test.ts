@@ -72,6 +72,7 @@ import { POST as createPolicyRoute } from "../../src/pages/api/v1/omnichannel-in
 import { POST as rebuildRoute } from "../../src/pages/api/v1/omnichannel-inbox/projection/rebuild";
 import { DELETE as deleteTagRoute } from "../../src/pages/api/v1/omnichannel-inbox/tags/[id]";
 import { GET as listPoliciesRoute } from "../../src/pages/api/v1/omnichannel-inbox/sla-policies/index";
+import { WEBSITE_SUBMISSION_AGGREGATE_TYPE } from "../../src/modules/_shared/ports/website-submission-port";
 
 setDefaultTimeout(60_000);
 
@@ -771,7 +772,7 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
     await publish(
       tenantId,
       "awcms.website_engagement.submission.received",
-      "website_engagement_submission",
+      WEBSITE_SUBMISSION_AGGREGATE_TYPE,
       submission,
       received
     );
@@ -781,7 +782,7 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
     await publish(
       tenantId,
       "awcms.website_engagement.submission.withdrawn",
-      "website_engagement_submission",
+      WEBSITE_SUBMISSION_AGGREGATE_TYPE,
       submission,
       {
         contractVersion: "1",
@@ -1218,7 +1219,7 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
     await publish(
       tenantId,
       "awcms.website_engagement.submission.received",
-      "website_engagement_submission",
+      WEBSITE_SUBMISSION_AGGREGATE_TYPE,
       submission,
       {
         contractVersion: "1",
@@ -1231,7 +1232,7 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
     await publish(
       tenantId,
       "awcms.website_engagement.submission.withdrawn",
-      "website_engagement_submission",
+      WEBSITE_SUBMISSION_AGGREGATE_TYPE,
       submission,
       { contractVersion: "1", submissionId: submission }
     );

@@ -4,12 +4,14 @@
  * bounded formatter cache; the envelope reader that keeps ids and times only;
  * and request validation.
  */
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 
 import { readEnvelope } from "../src/modules/omnichannel-inbox/domain/envelope-reader";
 import {
   DEFAULT_REBUILD_WINDOW_DAYS,
-  MAX_REBUILD_WINDOW_DAYS
+  MAX_REBUILD_WINDOW_DAYS,
+  WEBSITE_SUBMISSION_AGGREGATE_TYPE
 } from "../src/modules/omnichannel-inbox/domain/inbox-constants";
 import { omnichannelInboxModule } from "../src/modules/omnichannel-inbox/module";
 import {
@@ -27,6 +29,7 @@ import {
   validateRebuildBody,
   validateSlaPolicyCreateBody
 } from "../src/modules/omnichannel-inbox/domain/inbox-validation";
+import { WEBSITE_ENGAGEMENT_SUBMISSION_AGGREGATE_TYPE } from "../src/modules/website-engagement/domain/website-engagement-constants";
 
 const day = (start: number, end: number) => ({
   start: start * 60,
@@ -334,6 +337,31 @@ describe("request validation", () => {
     );
     expect(DEFAULT_REBUILD_WINDOW_DAYS).toBeLessThanOrEqual(
       MAX_REBUILD_WINDOW_DAYS
+    );
+  });
+});
+
+describe("the aggregate type of a website submission", () => {
+  test("the producer, the inbox and the database function agree", () => {
+    expect(WEBSITE_SUBMISSION_AGGREGATE_TYPE).toBe(
+      WEBSITE_ENGAGEMENT_SUBMISSION_AGGREGATE_TYPE
+    );
+
+    // The newest migration that defines the provenance function is the one the
+    // database runs.
+    const definition = readdirSync("sql")
+      .filter((name) => name.endsWith(".sql"))
+      .sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10))
+      .map((name) => readFileSync(`sql/${name}`, "utf8"))
+      .filter((sql) =>
+        sql.includes(
+          "CREATE OR REPLACE FUNCTION awcms_inbox_conversations_state_provenance"
+        )
+      )
+      .at(-1)!;
+
+    expect(definition).toContain(
+      `e.aggregate_type = '${WEBSITE_ENGAGEMENT_SUBMISSION_AGGREGATE_TYPE}'`
     );
   });
 });
