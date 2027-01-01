@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7bb5e1955da06a7b18092e20d85226bfee0a97bf99a9dea357b6fdf94844526d -->
+<!-- i18n-source-hash: sha256:8ab772d97ed35abbb21b4aa046da2cb37b885867dd099699b4b0b0a9a924e57f -->
 
 # `hr_workforce`
 
@@ -77,7 +77,8 @@ Layar tulis kepegawaian, layar pengaturan, dan editor roster masih hanya lewat A
   pertama diakhiri.
 - **Terms hanya-tambah dan berlaku-efektif.** Perubahan menutup baris terbuka dan
   menyisipkan yang berikutnya; terms tidak pernah tumpang tindih; `terminated`
-  bersifat terminal dan menandai header; rantai atasan tidak siklik dan paling
+  bersifat terminal dan menandai header (`terminatedOn`, yaitu `effectiveFrom` masa itu,
+  adalah **hari kerja terakhir**); rantai atasan tidak siklik dan paling
   dalam sepuluh sisi, dihitung termasuk bawahan di bawah seorang karyawan (satu
   fungsi SQL yang dipakai trigger dan pra-cek handler). Penulisan sisi atasan
   mengambil satu advisory lock per tenant, sehingga dua sisi bersamaan yang

@@ -42,10 +42,14 @@ describe("nothing of hr_payroll runs outside the authorization chokepoint", () =
     expect(isPayrollAddendumGatedModule("hr_payroll")).toBe(true);
   });
 
-  test("it declares no job, no event, no capability, no projection and no harness hook", () => {
+  test("it declares no job, no event, no projection and no harness hook, and consumes one capability", () => {
     expect(hrPayrollModule.jobs ?? []).toEqual([]);
     expect(hrPayrollModule.events).toBeUndefined();
-    expect(hrPayrollModule.capabilities).toBeUndefined();
+    expect(hrPayrollModule.capabilities).toEqual({
+      consumes: [
+        { capability: "processing_restriction", providedBy: "data_lifecycle" }
+      ]
+    });
     expect(hrPayrollModule.reportingProjections ?? []).toEqual([]);
     expect(hrPayrollModule.navigation ?? []).toEqual([]);
   });
@@ -114,7 +118,21 @@ describe("permissions", () => {
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
       .join("\n");
 
+    // `sql/1531` rewrote one text; the seed of `sql/1460` is immutable.
+    const renamed = readFileSync(
+      `${REPO_ROOT}/sql/1531_awcms_hr_payroll_calculate_permission_text.sql`,
+      "utf8"
+    );
+
     for (const permission of hrPayrollModule.permissions ?? []) {
+      if (
+        permission.activityCode === "runs" &&
+        permission.action === "calculate"
+      ) {
+        expect(renamed).toContain(`'${permission.description}'`);
+        continue;
+      }
+
       expect(sql).toContain(
         `('hr_payroll', '${permission.activityCode}', '${permission.action}',\n   '${permission.description}')`
       );
@@ -411,7 +429,9 @@ describe("retention", () => {
       "awcms_hr_payroll_periods",
       "awcms_hr_payroll_recovery_approvals",
       "awcms_hr_payroll_rule_run_decisions",
+      "awcms_hr_payroll_run_calculations",
       "awcms_hr_payroll_run_events",
+      "awcms_hr_payroll_run_findings",
       "awcms_hr_payroll_run_lines",
       "awcms_hr_payroll_runs",
       "awcms_hr_payroll_settings"

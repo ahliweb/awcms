@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:71ae1bd8bdf5c6169c96ca73ab2b374138c9962128048ba72f28a45a83176fc9 -->
+<!-- i18n-source-hash: sha256:f767159d882737f85d3124d73d899b75d4fe55386421c3a36f9a83e997df967e -->
 
 # `hr_payroll`
 
@@ -60,11 +60,12 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET /runs/{id}/lines`                                           | `run_lines.read` (gaji tiap pegawai)                        |
 | `GET /runs/{id}/events`                                          | `runs.read` (siapa mengambil langkah apa)                   |
 | `POST /runs`, `/runs/{id}/cancel`                                | `runs.create`, `runs.cancel`                                |
-| `POST /runs/{id}/calculate` (hanya pembalikan)                   | `runs.calculate`                                            |
+| `POST /runs/{id}/calculate` (reguler, pembalikan)                | `runs.calculate`                                            |
+| `GET /runs/{id}/calculation`                                     | `run_lines.read` (yang dipakai dan ditemukan)               |
 | `POST /runs/{id}/approve`, `/finalize`, `/pay`                   | `runs.approve`, `runs.finalise`, `runs.pay`                 |
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                              |
 
-**Aturan gaji (#958, tanpa perhitungan run).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
+**Aturan gaji (#958).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
 menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, diterbitkan
 orang lain, tidak pernah diubah. `domain/hr-payroll-pay-rules.ts` memilih versi dan
 menghitung satu jumlah, dan berhenti bila tidak dapat memastikan (bagian 7.3 desain). Baris
@@ -72,7 +73,7 @@ run dapat menyebut versi terbit yang dipakainya (`sql/1350`); penerbitan menulis
 ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu. Set menyatakan jenis dan kode elemen
 barisnya, dan baris itu harus memakainya (`sql/1490`).
 
-Set `earning` menyatakan apakah barisnya masuk dasar bruto dan dasar kena pajak; set lain boleh menyebut dasar yang dipakai aturannya. Tenant menyatakan hal yang sama untuk gaji pokok serta satuan jumlah prorata, dan set dipensiunkan mulai suatu tanggal oleh dua orang (`sql/1510`). Belum ada yang membacanya.
+Set `earning` menyatakan apakah barisnya masuk dasar bruto dan dasar kena pajak; set lain boleh menyebut dasar yang dipakai aturannya. Tenant menyatakan hal yang sama untuk gaji pokok serta satuan jumlah prorata, dan set dipensiunkan mulai suatu tanggal oleh dua orang (`sql/1510`). Perhitungan run reguler membacanya.
 
 Penerbit menyebut revisi yang sudah dibaca dan memutuskan, dengan alasan, atas setiap run
 terdampak yang sudah final saat itu: `no_correction` atau `correct_by_reversal`. Run mana
@@ -90,10 +91,14 @@ memutuskan.
 
 **Perhitungan pembalikan (#960, irisan kedua, `sql/1460`).**
 `POST /runs/{id}/calculate` menulis negasi setiap baris run asli beserta klaimnya, di dalam
-database. **Belum ada:** perhitungan run reguler atau off-cycle, jadi run seperti itu yang dibuat
-lewat route hanya dapat dibatalkan. Perhitungan itu, netting klaim, dan pengganti run yang dibalik
-adalah irisan #960 berikutnya, slip gaji #961. Belum ada layar admin. Modul ini tidak memuat tarif
-pajak maupun aturan negara mana pun.
+database.
+**Perhitungan run reguler (#960, `sql/1530`).** Route yang sama menghitung run reguler draft
+atau terhitung: `domain/hr-payroll-run-calculation.ts` (murni, desimal eksak) dan
+`application/hr-payroll-run-calculation-store.ts`. Gaji pokok, lalu aturan pendapatan, lalu
+sisanya. Yang belum pasti menjadi temuan, bukan baris, dan run bertemuan tidak disetujui.
+Bagian 7.3 desain memuat daftar temuan dan pertanyaan terbuka. **Belum ada:** run off-cycle,
+netting klaim, pengganti run yang dibalik (irisan #960 berikutnya), dan slip gaji (#961).
+Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
 

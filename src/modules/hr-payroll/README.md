@@ -58,11 +58,12 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `GET /runs/{id}/lines`                                           | `run_lines.read` (the pay of each employee)               |
 | `GET /runs/{id}/events`                                          | `runs.read` (who took which step)                         |
 | `POST /runs`, `/runs/{id}/cancel`                                | `runs.create`, `runs.cancel`                              |
-| `POST /runs/{id}/calculate` (a reversal only)                    | `runs.calculate`                                          |
+| `POST /runs/{id}/calculate` (regular, reversal)                  | `runs.calculate`                                          |
+| `GET /runs/{id}/calculation`                                     | `run_lines.read` (what it used and found)                 |
 | `POST /runs/{id}/approve`, `/finalize`, `/pay`                   | `runs.approve`, `runs.finalise`, `runs.pay`               |
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                            |
 
-**Pay rules (#958, without the calculation of a run).** `awcms_hr_pay_rule_sets` and `awcms_hr_pay_rule_versions`
+**Pay rules (#958).** `awcms_hr_pay_rule_sets` and `awcms_hr_pay_rule_versions`
 hold effective-dated terms a tenant wrote: drafted by one person, published by another,
 never changed. `domain/hr-payroll-pay-rules.ts` selects a version and computes one amount,
 and stops when it cannot be certain (section 7.3 of the design). A run line can name the
@@ -70,7 +71,7 @@ published version it used (`sql/1350`); publishing writes a digest of the terms,
 when a line names the version. A set declares the element kind and code of its line, and such
 a line has to carry them (`sql/1490`).
 
-An `earning` set states whether its line counts in the gross and the taxable base; another set can name the base its rules use. The tenant states the same for base pay and the unit of a prorated amount, and a set is retired from a date by two people (`sql/1510`). Nothing reads these yet.
+An `earning` set states whether its line counts in the gross and the taxable base; another set can name the base its rules use. The tenant states the same for base pay and the unit of a prorated amount, and a set is retired from a date by two people (`sql/1510`). The calculation of a regular run reads them.
 
 Whoever publishes names the revision that was read and decides, with a reason, on every
 affected run that is finalized by then: `no_correction` or `correct_by_reversal`. Which
@@ -88,10 +89,15 @@ that a refusal has its own status and code; the trigger decides.
 
 **The calculation of a reversal (#960, second slice, `sql/1460`).**
 `POST /runs/{id}/calculate` writes the negation of every line of the original and the claims,
-inside the database. **Not here yet:** the calculation of a regular or off-cycle run, so such a
-run made by a route can only be cancelled. That, the netting of claims and the replacement of a
-reversed run are later slices of #960, payslips #961. There is no admin screen. The module
-contains no tax rate and no rule of any country.
+inside the database.
+**The calculation of a regular run (#960, `sql/1530`).** The same route calculates a draft or
+calculated regular run: `domain/hr-payroll-run-calculation.ts` (pure, exact decimals) and
+`application/hr-payroll-run-calculation-store.ts`. Base pay, then the earnings rules, then the
+rest. What is not settled becomes a finding instead of a line, and a run with a finding is not
+approved. Section 7.3 of the design lists the findings and the open questions. **Not here
+yet:** off-cycle runs, the netting of claims, the replacement of a reversed run (later slices
+of #960) and payslips (#961). There is no admin screen. The module contains no tax rate and no
+rule of any country.
 
 ## The rules that make it safe
 

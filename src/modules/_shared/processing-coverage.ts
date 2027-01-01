@@ -44,7 +44,7 @@ export const PROCESSING_COVERAGE = [
   {
     processing: "payroll_run",
     modules: ["hr_payroll"],
-    asks: false,
+    asks: true,
     mayContinue: true
   },
   {

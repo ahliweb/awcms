@@ -116,7 +116,67 @@ const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
   calculation_not_available: [
     409,
     "RUN_CALCULATION_NOT_AVAILABLE",
-    "Only a reversal can be calculated. Calculating any other run is not built yet."
+    "Only a regular run and a reversal are calculated. An off-cycle run is not."
+  ],
+  other_regular_run: [
+    409,
+    "RUN_OTHER_REGULAR_RUN",
+    "Another regular run of this period is calculated or further. Cancel it, or do not calculate this one."
+  ],
+  replacement_not_built: [
+    409,
+    "RUN_REPLACEMENT_NOT_BUILT",
+    "A paid run of this period was reversed. The replacement run that sets its claims off is not built yet."
+  ],
+  calculation_limit: [
+    409,
+    "RUN_CALCULATION_LIMIT",
+    "This run was calculated as often as a run may be. Cancel it and create a new one."
+  ],
+  run_too_large: [
+    409,
+    "RUN_TOO_LARGE",
+    "This run is larger than one calculation can hold."
+  ],
+  restriction_unknown: [
+    409,
+    "PROCESSING_RESTRICTION_UNKNOWN",
+    "Whether the processing of a person in this run is restricted could not be answered. Try again."
+  ],
+  processing_restricted: [
+    409,
+    "RUN_PROCESSING_RESTRICTED",
+    "The processing of a person in this run is restricted now. Calculate a draft or calculated run again; cancel an approved one."
+  ],
+  processing_restricted_payment: [
+    409,
+    "RUN_PROCESSING_RESTRICTED",
+    "The processing of a person in this run is restricted now, so the payment is not recorded. If the money was already sent, do not reverse the run to get past this: a reversal can lead to paying twice. Leave it finalized and take the restriction to whoever decides it."
+  ],
+  calculation_record_missing: [
+    409,
+    "RUN_CALCULATION_RECORD_MISSING",
+    "This run has no record of its current calculation. Calculate a calculated run again; cancel an approved one."
+  ],
+  period_not_one_month: [
+    409,
+    "RUN_PERIOD_NOT_ONE_MONTH",
+    "A regular run needs a period of exactly one month. Void this period while it has no run, and create it again."
+  ],
+  inputs_changed: [
+    409,
+    "RUN_INPUTS_CHANGED",
+    "People, dates, terms, compensation or pay settings changed after the calculation. Calculate a calculated run again; cancel an approved one."
+  ],
+  open_findings: [
+    409,
+    "RUN_FINDINGS_OPEN",
+    "The calculation of this run has open findings. Resolve them and calculate it again."
+  ],
+  rules_changed: [
+    409,
+    "RUN_RULES_CHANGED",
+    "The pay rules changed after the calculation. Calculate a calculated run again; cancel an approved one."
   ],
   reversal_not_paid: [
     409,
