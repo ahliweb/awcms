@@ -11,11 +11,15 @@
  *
  * A final revocation of access (ADR-0208) takes the same path. In the outcomes,
  * `erased` then means revoked. So does a change of a password or second factor
- * (ADR-0209): the old one is taken away.
+ * (ADR-0209): the old one is taken away. And of an opt-out or a processing
+ * restriction (ADR-0210): `erased` then means stopped again.
  */
 import { listModules } from "../../modules";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
 import { replayCredentialChange } from "../../modules/identity-access/application/credential-change-replay";
+import { replayProcessingRestriction } from "../../modules/data-lifecycle/application/processing-restriction-replay";
+import { replayNewsletterStop } from "../../modules/newsletter/application/subscriber-stop-replay";
+import { replayWhatsappConsentWithdrawal } from "../../modules/whatsapp-delivery/application/whatsapp-consent-replay";
 import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
 import { anonymizeLead } from "../../modules/crm-leads/application/lead-directory";
@@ -49,11 +53,14 @@ import { withTenantOrThrow } from "../database/tenant-context";
 import {
   ERASURE_KINDS,
   isCredentialChangeKind,
+  isRepeatableKind,
   isRevocationKind,
+  isStopKind,
   type CredentialChangeKind,
   type ErasureEntry,
   type ErasureKind,
-  type RevocationKind
+  type RevocationKind,
+  type StopKind
 } from "./erasure-list";
 
 export const REPLAY_OUTCOMES = [
@@ -406,8 +413,63 @@ async function replayCredential(
   return "erased";
 }
 
+async function replayStop(
+  { tx, entry, actor, correlationId }: Replay,
+  kind: StopKind,
+  env: NodeJS.ProcessEnv
+): Promise<ReplayOutcome> {
+  const { tenantId } = entry;
+  const id = entry.id!;
+  let outcome: "stopped" | "already" | "missing" | "manual";
+
+  switch (kind) {
+    case "newsletter_unsubscribed":
+    case "newsletter_suppressed":
+      outcome = await replayNewsletterStop(tx, tenantId, kind, id);
+      break;
+    case "whatsapp_consent_withdrawn":
+      outcome = await replayWhatsappConsentWithdrawal(tx, tenantId, actor, id, {
+        correlationId,
+        env
+      });
+      break;
+    case "processing_restriction_requested":
+    case "processing_restriction_applied":
+      outcome = await replayProcessingRestriction(
+        tx,
+        tenantId,
+        { tenantUserId: actor, correlationId },
+        kind,
+        id,
+        new Date(entry.executedAt)
+      );
+      break;
+  }
+
+  if (outcome !== "stopped") return outcome;
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    actorTenantUserId: actor,
+    moduleKey: "data_lifecycle",
+    action: "processing.stop_replayed",
+    resourceType: kind,
+    resourceId: id,
+    severity: "critical",
+    message:
+      "An opt-out or a processing restriction was repeated by the replay after a restore.",
+    attributes: { replay: true, firstExecutedAt: entry.executedAt },
+    correlationId
+  });
+
+  return "erased";
+}
+
 /** One entry inside its transaction. */
-async function replayEntry(replay: Replay): Promise<ReplayOutcome> {
+async function replayEntry(
+  replay: Replay,
+  env: NodeJS.ProcessEnv
+): Promise<ReplayOutcome> {
   const { tx, entry, actor } = replay;
 
   const [active] = (await tx`
@@ -422,6 +484,7 @@ async function replayEntry(replay: Replay): Promise<ReplayOutcome> {
   if (isCredentialChangeKind(entry.kind)) {
     return replayCredential(replay, entry.kind);
   }
+  if (isStopKind(entry.kind)) return replayStop(replay, entry.kind, env);
 
   if (entry.kind === "whatsapp_recipient") {
     const outcome = await replayWhatsappRecipientErasure(
@@ -455,7 +518,7 @@ async function isListed(tx: Bun.SQL, entry: ErasureEntry): Promise<boolean> {
     SELECT 1 AS ok FROM awcms_executed_erasures
     WHERE tenant_id = ${entry.tenantId} AND kind = ${entry.kind}
       AND ((target_id = ${entry.id}::uuid
-            AND (NOT ${isCredentialChangeKind(entry.kind)}::boolean
+            AND (NOT ${isRepeatableKind(entry.kind)}::boolean
                  OR executed_at = ${entry.executedAt}::timestamptz))
            OR (${entry.id}::uuid IS NULL
                AND recipient_hashes IS NOT DISTINCT FROM ${entry.recipientHashes}
@@ -585,12 +648,15 @@ export async function replayErasures(
         // tenant id, and the output of the command names no id.
         try {
           return await tx.savepoint(async (sp) => {
-            const result = await replayEntry({
-              tx: sp as unknown as Bun.TransactionSQL,
-              entry,
-              actor,
-              correlationId
-            });
+            const result = await replayEntry(
+              {
+                tx: sp as unknown as Bun.TransactionSQL,
+                entry,
+                actor,
+                correlationId
+              },
+              options.env ?? process.env
+            );
 
             const kept = result === "erased" || result === "held_withdrawn";
 
@@ -622,6 +688,11 @@ export async function replayErasures(
     if (outcome === "manual" && isCredentialChangeKind(entry.kind)) {
       report.notes.push(
         `line ${entry.line}: the person is not in the restored database under this id, check by hand (restore drill, section 5, step 7)`
+      );
+    }
+    if (outcome === "manual" && isStopKind(entry.kind)) {
+      report.notes.push(
+        `line ${entry.line}: the person has a restriction here that lets some processing go on, or their profile was merged, check by hand (restore drill, section 5, step 7)`
       );
     }
     if (outcome === "would_widen") {

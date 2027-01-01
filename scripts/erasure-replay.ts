@@ -36,6 +36,7 @@ import {
   ErasureListError,
   isCredentialChangeKind,
   isRevocationKind,
+  isStopKind,
   parseErasureList
 } from "../src/lib/retention/erasure-list";
 import {
@@ -391,6 +392,12 @@ async function main(): Promise<number> {
     );
   }
 
+  if (!list.entries.some((entry) => isStopKind(entry.kind))) {
+    console.log(
+      "NOTE: the list holds no opt-out and no processing restriction. A list written before sql/1580 never does: then review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
   // Changes made between the backup and sql/1370 are in no list.
   const unrecorded = await changesUnrecordedAfter(sql, backupTakenAt);
 
@@ -426,15 +433,18 @@ async function main(): Promise<number> {
       if (!count) return [];
       total[outcome] = (total[outcome] ?? 0) + count;
       const revokes = isRevocationKind(kind) || isCredentialChangeKind(kind);
-      const done = revokes ? "revoked" : "erased";
+      const stops = isStopKind(kind);
+      const done = stops ? "stopped" : revokes ? "revoked" : "erased";
       const label =
         outcome !== "erased"
           ? outcome
           : args.apply
             ? done
-            : revokes
-              ? "would_revoke"
-              : "would_erase";
+            : stops
+              ? "would_stop"
+              : revokes
+                ? "would_revoke"
+                : "would_erase";
 
       return [`${label}=${count}`];
     });

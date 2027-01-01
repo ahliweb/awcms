@@ -551,9 +551,10 @@ A person may ask that their data is only stored and no longer used. The rules ar
   the failed descriptor.
 - **Not in the note or the reasons:** health data and other details that the decision does
   not need. These texts are part of the person's export.
-- **After a restore** a restriction made after the backup is gone, and nothing outside the
-  database names it (#2437). Until that is built, keep your own list of open restrictions
-  and enter them again.
+- **After a restore** a restriction requested or applied after the backup is gone until
+  `erasures:replay` repeats it from the list beside the backups
+  ([ADR-0210](../adr/0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)). The
+  repeat covers all processing; narrow it again where the person let something go on.
 
 ## Legal hold
 

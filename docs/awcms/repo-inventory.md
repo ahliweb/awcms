@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 527   |
+| Migrations                          | 529   |
 | `awcms_*` tables                    | 327   |
 | Tables with `FORCE` RLS             | 304   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1564  |
+| Test files                          | 1565  |
 | Route files                         | 805   |
-| ADR                                 | 420   |
+| ADR                                 | 422   |
 
 ### Modules
 
@@ -593,6 +593,8 @@
 | 525 | `sql/1531_awcms_hr_payroll_calculate_permission_text.sql`                 |
 | 526 | `sql/1540_awcms_worker_write_limits.sql`                                  |
 | 527 | `sql/1550_awcms_inbox_website_withdrawal_aggregate_type.sql`              |
+| 528 | `sql/1580_awcms_executed_erasures_stops.sql`                              |
+| 529 | `sql/1581_awcms_executed_erasures_stops_backfill.sql`                     |
 
 ### Tables & Row-Level Security
 
@@ -932,7 +934,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1029       |
 | `e2e`         | 65         |
-| `integration` | 468        |
+| `integration` | 469        |
 | `unit`        | 2          |
 
 ### Routes

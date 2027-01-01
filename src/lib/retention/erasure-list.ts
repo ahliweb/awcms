@@ -5,7 +5,8 @@
  *
  * It also lists final revocations of access (ADR-0208, Issue #2437), so that the
  * same replay repeats them, and changes of a password or second factor (ADR-0209),
- * so that the old one does not work again.
+ * so that the old one does not work again. And it lists opt-outs and processing
+ * restrictions (ADR-0210), so that nothing is sent or processed again.
  */
 export const CREDENTIAL_CHANGE_KINDS = [
   "password_changed",
@@ -14,7 +15,6 @@ export const CREDENTIAL_CHANGE_KINDS = [
 
 export type CredentialChangeKind = (typeof CREDENTIAL_CHANGE_KINDS)[number];
 
-/** Such a change happens more than once to one person: its time is part of it. */
 export const isCredentialChangeKind = (
   kind: string
 ): kind is CredentialChangeKind =>
@@ -29,6 +29,24 @@ export const REVOCATION_KINDS = [
 
 export type RevocationKind = (typeof REVOCATION_KINDS)[number];
 
+/** An opt-out or a restriction. Only the stop is listed, never its reversal. */
+export const STOP_KINDS = [
+  "newsletter_unsubscribed",
+  "newsletter_suppressed",
+  "whatsapp_consent_withdrawn",
+  "processing_restriction_requested",
+  "processing_restriction_applied"
+] as const;
+
+export type StopKind = (typeof STOP_KINDS)[number];
+
+export const isStopKind = (kind: string): kind is StopKind =>
+  (STOP_KINDS as readonly string[]).includes(kind);
+
+/** These happen more than once to one record: the time is part of the entry. */
+export const isRepeatableKind = (kind: string): boolean =>
+  isCredentialChangeKind(kind) || isStopKind(kind);
+
 export const ERASURE_KINDS = [
   "subject_request",
   "crm_lead",
@@ -37,7 +55,8 @@ export const ERASURE_KINDS = [
   "crm_lead_note",
   "whatsapp_recipient",
   ...REVOCATION_KINDS,
-  ...CREDENTIAL_CHANGE_KINDS
+  ...CREDENTIAL_CHANGE_KINDS,
+  ...STOP_KINDS
 ] as const;
 
 export const isRevocationKind = (kind: string): kind is RevocationKind =>

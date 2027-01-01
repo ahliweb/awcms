@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:b4fa5e98c1a0558fa97dc9b024ec03e5069bc309b08bb5496829425f226899b9 -->
+<!-- i18n-source-hash: sha256:2c612730fe465cb6624a80c8cc04d5f50c4bda1128d137b0d18cb6c99d211e9d -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -564,9 +564,11 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   job arsip dan purge melaporkan descriptor yang gagal.
 - **Jangan ditulis di catatan atau alasan:** data kesehatan dan rincian lain yang tidak
   diperlukan untuk keputusannya. Teks ini ikut dalam ekspor data orangnya.
-- **Setelah pemulihan**, pembatasan yang dibuat sesudah cadangan hilang, dan tidak ada apa
-  pun di luar basis data yang menyebutnya (#2437). Sebelum itu dibangun, simpan daftar
-  sendiri berisi pembatasan yang terbuka dan masukkan lagi.
+- **Setelah pemulihan**, pembatasan yang diminta atau diterapkan sesudah cadangan hilang
+  sampai `erasures:replay` mengulangnya dari daftar di samping cadangan
+  ([ADR-0210](../adr/0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md)).
+  Pengulangan mencakup semua pemrosesan; persempit lagi bila orangnya mengizinkan sesuatu
+  berlanjut.
 
 ## Legal hold
 

@@ -19711,9 +19711,9 @@ export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityC
 }
 
 /**
- * sql/1180 (Issue #2404) and sql/1330 (Issue #2437). The ledger of executed
- * erasures and revocations is only as whole as its recorders: each trigger is pinned with its events and WHEN clause, and
- * both functions with their body, owner and `search_path`.
+ * sql/1180 (Issue #2404), sql/1330 and sql/1580 (Issue #2437). The ledger of
+ * executed erasures, revocations and stops is only as whole as its recorders:
+ * each trigger is pinned with its events and WHEN clause, and the functions with their body, owner and `search_path`.
  */
 export const ERASURE_RECORDER_TRIGGERS: readonly {
   table: string;
@@ -19763,6 +19763,42 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
       "CREATE TRIGGER awcms_principal_mfa_recovery_codes_record_change AFTER INSERT ON public.awcms_principal_mfa_recovery_codes FOR EACH ROW EXECUTE FUNCTION awcms_record_credential_change('mfa_changed')"
   },
   {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_unsubscribe",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_unsubscribe AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN ((((new.status = 'unsubscribed'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_unsubscribed', 'id')"
+  },
+  {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_suppression",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_suppression AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN ((((new.status = 'suppressed'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_suppressed', 'id')"
+  },
+  {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_removal",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_removal AFTER DELETE ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN ((old.status = 'active'::text)) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_unsubscribed', 'id')"
+  },
+  {
+    table: "awcms_whatsapp_consents",
+    trigger: "awcms_whatsapp_consents_record_withdrawal",
+    definition:
+      "CREATE TRIGGER awcms_whatsapp_consents_record_withdrawal AFTER UPDATE OF status ON public.awcms_whatsapp_consents FOR EACH ROW WHEN ((((new.status = 'withdrawn'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('whatsapp_consent_withdrawn', 'id')"
+  },
+  {
+    table: "awcms_processing_restrictions",
+    trigger: "awcms_processing_restrictions_record_request",
+    definition:
+      "CREATE TRIGGER awcms_processing_restrictions_record_request AFTER INSERT ON public.awcms_processing_restrictions FOR EACH ROW EXECUTE FUNCTION awcms_record_stopped_processing('processing_restriction_requested', 'profile_id')"
+  },
+  {
+    table: "awcms_processing_restrictions",
+    trigger: "awcms_processing_restrictions_record_application",
+    definition:
+      "CREATE TRIGGER awcms_processing_restrictions_record_application AFTER UPDATE OF status ON public.awcms_processing_restrictions FOR EACH ROW WHEN ((((new.status = 'applied'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('processing_restriction_applied', 'profile_id')"
+  },
+  {
     table: "awcms_crm_lead_notes",
     trigger: "awcms_crm_lead_notes_record_erasure",
     definition:
@@ -19795,6 +19831,8 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
 ];
 
 const ERASURE_RECORDER_FUNCTIONS: Record<string, string> = {
+  awcms_record_stopped_processing:
+    "DECLARE v_row jsonb; v_previous text := current_setting('app.current_tenant_id', true); BEGIN IF TG_OP = 'DELETE' THEN v_row := to_jsonb(OLD); ELSE v_row := to_jsonb(NEW); END IF; PERFORM set_config('app.current_tenant_id', v_row ->> 'tenant_id', true); INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id) VALUES ((v_row ->> 'tenant_id')::uuid, TG_ARGV[0], (v_row ->> TG_ARGV[1])::uuid) ON CONFLICT DO NOTHING; PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true); RETURN NULL; END;",
   awcms_record_credential_change:
     "DECLARE v_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid; v_principal uuid; BEGIN IF v_tenant IS NULL THEN RAISE EXCEPTION 'a password or second factor is changed only in a transaction with app.current_tenant_id set, so that the change is recorded' USING ERRCODE = '42501'; END IF; IF TG_ARGV[0] = 'password_changed' THEN v_principal := NEW.id; ELSE v_principal := NEW.principal_id; END IF; INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id) VALUES (v_tenant, TG_ARGV[0], v_principal) ON CONFLICT DO NOTHING; RETURN NULL; END;",
   awcms_record_erased_whatsapp_recipient:
@@ -19875,7 +19913,8 @@ export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
       FROM pg_proc p
       CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
       WHERE p.oid IN (to_regproc('awcms_record_executed_erasure'),
-                      to_regproc('awcms_record_credential_change'))
+                      to_regproc('awcms_record_credential_change'),
+                      to_regproc('awcms_record_stopped_processing'))
         AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner
     `) as { name: string }[];
 
