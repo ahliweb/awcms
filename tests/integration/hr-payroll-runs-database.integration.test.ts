@@ -1132,7 +1132,8 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
           async (tx) =>
             await tx`UPDATE awcms_hr_payroll_run_lines SET amount = 1 WHERE run_id = ${run}`
         ),
-        /permission denied/
+        // The runtime role holds UPDATE since `sql/1530`: the guard is what refuses.
+        /never edited/
       );
       await assertRejected(
         withTenantOrThrow(getOwnerSql(), TENANT_A, async (tx) => {

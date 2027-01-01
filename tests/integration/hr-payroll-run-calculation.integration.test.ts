@@ -200,7 +200,7 @@ suite("hr_payroll: the calculation of a regular run (Issue #960)", () => {
       SELECT element_code, amount::text AS amount, basis
       FROM awcms_hr_payroll_run_lines
       WHERE run_id = ${runId} AND removed_at IS NULL
-      ORDER BY created_at, element_code
+      ORDER BY element_code
     `) as { element_code: string; amount: string; basis: string }[];
 
   test("without settings there is a finding, no line and nothing to approve", async () => {
@@ -320,7 +320,10 @@ suite("hr_payroll: the calculation of a regular run (Issue #960)", () => {
 
   test("nobody calculates a run that pays them, and an off-cycle run is not calculated", async () => {
     await settings();
-    const own = await seedEmployment(TENANT_A, { userId: payer.userId });
+    const own = await seedEmployment(TENANT_A, {
+      profileId: payer.profileId,
+      userId: payer.userId
+    });
     await pay(own);
     await pay(employee);
     const run = await createRun(TENANT_A, preparer.userId, period);
