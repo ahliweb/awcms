@@ -384,6 +384,11 @@ per person. The steps for an operator are in
   Rows that are not tied to a person without a new identity rule are out of scope (ADR-0203
   section 7 point 9); a legal hold keeps them. So are delegated access grants, workflow
   instances and history, as records of authority and of who acted (point 10).
+- **The three archived histories ask by every account a row names,** the one who acted
+  included (`restrictionHolds`, ADR-0203 section 7 point 12, Issue #1397): business scope
+  assignment events, tenant status transitions and event replays. Neither the copy nor the
+  delete happens, and the dry run counts the rows as held. A platform operator is asked about
+  under the platform tenant's context (`application/restriction-hold-accounts.ts`).
 - **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

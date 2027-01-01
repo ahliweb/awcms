@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0030-business-scope-hierarchy-generic-authorization-layer.md)
 
-<!-- i18n-source-hash: sha256:64c137e57bc9aa2619f3438b0f5b55f2472e149c692293a4b736eafa588b143d -->
+<!-- i18n-source-hash: sha256:110814c4003feec3f3a5ea5247f236c2aae815a00764be3f6d0017cdf5e0856d -->
 
 # ADR-0030 — Business-scope hierarchy sebagai lapis authorization generik untuk ERP multi-entity
 
@@ -59,4 +59,4 @@ Selain penolakan pemberian ke diri sendiri, pembuatan penetapan dibatasi oleh ku
 
 ## Adendum (2027-01-02): event penugasan diarsipkan lalu dihapus
 
-`awcms_business_scope_assignment_events` tetap hanya-tambah bagi aplikasi. Ia tidak lagi disimpan selamanya: setelah 730 hari worker mengarsipkan baris lalu menghapusnya (Issue #1397, adendum [ADR-0037](0037-data-lifecycle-module-admission.id.md) bertanggal sama). Penugasannya sendiri tidak terdampak.
+`awcms_business_scope_assignment_events` tetap hanya-tambah bagi aplikasi. Ia tidak lagi disimpan selamanya: setelah 730 hari worker mengarsipkan baris lalu menghapusnya (Issue #1397, adendum [ADR-0037](0037-data-lifecycle-module-admission.id.md) bertanggal sama). Penugasannya sendiri tidak terdampak. Selama orang yang bertindak, atau pemegang penugasannya, punya pembatasan pemrosesan yang terbuka, event itu tetap ada (ADR-0203 bagian 7 butir 12).

@@ -155,6 +155,15 @@ export const PROCESSING_COVERAGE = [
     asks: true,
     mayContinue: false
   },
+  // #1397, owner decision of 2 January 2027: the three archived histories, by
+  // every account a row names, who acted included (`restrictionHolds`). Neither
+  // the copy nor the delete happens while that person is restricted.
+  {
+    processing: "history_purge",
+    modules: ["domain_event_runtime", "identity_access", "tenant_admin"],
+    asks: true,
+    mayContinue: false
+  },
   // #2463. Deletions by age that do not ask, and are out of scope (owner
   // decision of 30 December 2026): a row is not tied to a person without a new
   // identity rule. Rows that hold only a phone number, or a hash or encrypted

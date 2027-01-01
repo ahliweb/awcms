@@ -438,7 +438,7 @@ describe("the clause", () => {
         `r.tenant_id = $1 AND r.${descriptor.cursorColumn} < `
       );
       expect(where.split("EXISTS (").length).toBe(
-        where.split(/[iop]\.tenant_id = [ro]\.tenant_id/).length
+        where.split(/[aiop]\.tenant_id = [aor]\.tenant_id/).length
       );
     }
   });

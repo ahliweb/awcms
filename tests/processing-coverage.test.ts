@@ -93,14 +93,15 @@ function asking(): string[] {
 
   for (const module of listModules()) {
     const asks = (module.dataLifecycle ?? []).some(
-      ({ purgeableRows }) =>
-        purgeableRows?.rows === "only" &&
-        purgeableRows.anyOf.every((group) =>
-          group.some(
-            (condition) =>
-              "personVia" in condition || "personByAddress" in condition
-          )
-        )
+      ({ purgeableRows, restrictionHolds }) =>
+        restrictionHolds !== undefined ||
+        (purgeableRows?.rows === "only" &&
+          purgeableRows.anyOf.every((group) =>
+            group.some(
+              (condition) =>
+                "personVia" in condition || "personByAddress" in condition
+            )
+          ))
     );
 
     if (asks) found.add(`${module.key} a purge`);
@@ -137,7 +138,8 @@ describe("processing coverage", () => {
         )
     );
 
-    expect(claimed.sort()).toEqual(asking());
+    // Two lines may name one module's purge.
+    expect([...new Set(claimed)].sort()).toEqual(asking());
   });
 
   test("a call that hides its kind is found too", () => {
@@ -170,6 +172,7 @@ describe("processing coverage", () => {
     expect(CONTINUABLE_PROCESSING).not.toContain("visit_and_comment_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("draft_and_sign_up_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("lead_and_record_purge");
+    expect(CONTINUABLE_PROCESSING).not.toContain("history_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("other_purges");
     expect(CONTINUABLE_PROCESSING).not.toContain("security");
     expect(CONTINUABLE_PROCESSING).toContain("payroll_run");

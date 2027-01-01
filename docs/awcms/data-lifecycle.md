@@ -283,9 +283,32 @@ What changes with the delete:
   `awcms_business_scope_assignments`, the tenant status in `awcms_tenants`.
 - A replay record stops its deliveries from being purged. Once it is gone, a
   settled replay delivery can be purged. The dead-lettered original never is.
-- The export of a person's data no longer holds the archived rows, and a
-  processing restriction does not stop this delete. A legal hold does.
-- The archive files are not erased by any job.
+- The export of a person's data no longer holds the archived rows.
+- The archive files are not erased by any job. By owner decision of 2 January
+  2027 they are kept with no time limit for now.
+
+**A processing restriction holds these rows too** (owner decision of 2 January
+2027, [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
+section 7 point 12). From the request until it is refused, closed or lifted, a row
+that names the person is neither copied nor deleted, whether the person acted or
+was acted on:
+
+| Descriptor                                         | Held by                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| `identity_access.business_scope_assignment_events` | the account that acted, and the account whose assignment it is  |
+| `tenant_admin.tenant_status_transitions`           | the operator who acted, restricted in the operator's own tenant |
+| `domain_event_runtime.event_replays`               | the account that asked for the replay                           |
+
+- The dry run and the run history count such rows as `heldCount`. Other rows of
+  the same batch still go.
+- The descriptor states it as `restrictionHolds`. The condition is in the job's
+  statements only; the database policies of `sql/1590` do not ask.
+- An operator belongs to the platform tenant. The job reads that tenant's
+  restrictions under its own context and retention lock, for the accounts the
+  rows name only.
+- An account that cannot be found keeps its row. An account whose erasure has
+  completed does not.
+- Archive files written before the request are not changed.
 
 **Deploy step for `sql/1590`.**
 
@@ -580,6 +603,8 @@ A person may ask that their data is only stored and no longer used. The rules ar
   profile, and `crm-follow-up:retention:purge` keeps its tasks. Link a lead to the profile if
   it has to be held, or place a legal hold. When the question fails, that job deletes nothing
   and reports the failure.
+- **Access, tenant status and event replay history stays too** (#1397), from the moment of the
+  request, whether the person acted or was acted on. See "Append-only histories" above.
 - **Out of scope** (ADR-0203 section 7 point 9): rows that are not tied to a person without a
   new identity rule are still deleted by age. These are rows with only a phone number or a
   hashed or encrypted number or address, email provider events and test-send recipients,
@@ -587,7 +612,7 @@ A person may ask that their data is only stored and no longer used. The rules ar
   without a link, and technical logs and queues. Place a legal hold when you need them; it
   covers a whole table.
 - **Also out of scope, for another reason** (point 10): delegated access grants, workflow
-  instances and history. They name accounts, but they are records of authority and of who
+  instances and history (the three archived histories are not, see "Append-only histories"). They name accounts, but they are records of authority and of who
   acted, not data about that person. A legal hold on the table's lifecycle descriptor keeps
   them; a table without a descriptor needs a tenant-wide legal hold.
 - **When the restriction question fails** in one of the three message, visit and comment jobs (for example a missing

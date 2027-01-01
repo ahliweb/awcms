@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0073-suspension-is-a-service-state-not-a-login-state.md)
 
-<!-- i18n-source-hash: sha256:0ef3d268ef0b6c6a5e2a6bcf0c04fcb0bbd9158e3ff0caea4471a99cc06893db -->
+<!-- i18n-source-hash: sha256:18d87bb456fbbb06ad2df4cd4e65e5d96be59e33117663cadcc05bb2e8844a73 -->
 
 # ADR-0073 — `suspended` adalah status LAYANAN, bukan status login
 
@@ -140,4 +140,4 @@ antara `create` dan `revoke`.
 
 ## Adendum (2027-01-02): berapa lama riwayat transisi disimpan
 
-`awcms_tenant_status_transitions` tetap hanya-tambah bagi aplikasi. Ia tidak lagi disimpan selamanya: setelah 730 hari worker mengarsipkan baris lalu menghapusnya (Issue #1397, adendum [ADR-0037](0037-data-lifecycle-module-admission.id.md) bertanggal sama). Status tenant sendiri ada di `awcms_tenants` dan tidak terdampak.
+`awcms_tenant_status_transitions` tetap hanya-tambah bagi aplikasi. Ia tidak lagi disimpan selamanya: setelah 730 hari worker mengarsipkan baris lalu menghapusnya (Issue #1397, adendum [ADR-0037](0037-data-lifecycle-module-admission.id.md) bertanggal sama). Status tenant sendiri ada di `awcms_tenants` dan tidak terdampak. Selama operator yang bertindak punya pembatasan pemrosesan yang terbuka, barisnya tetap ada (ADR-0203 bagian 7 butir 12).

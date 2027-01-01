@@ -13,7 +13,7 @@
 `sql/1280`), form drafts, invitations and registration requests (#2463,
 step 4; `sql/1290` and `sql/1300`), subscriptions, erasure notices, commission requests and
 leads (#2463, step 5; `sql/1310` and `sql/1311`), data-subject request records
-(#2463; `sql/1320`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
+(#2463; `sql/1320`), the three archived histories (#1397, section 7 point 12), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
 user list and the workforce list (slice 3 of #2403; reading the requests is recorded as a
 sensitive read). The repeat after a restore is
 [ADR-0210](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md) (#2437).
@@ -82,6 +82,7 @@ per request:
 | Purge of commission requests                 | `hr_commission`                          | **Asks**, by employment (section 6)                 |
 | Purge of leads and follow-up tasks           | `crm_leads`, `crm_follow_up`             | **Asks** where the lead is linked (section 6)       |
 | Purge of data-subject request records        | `data_lifecycle`                         | **Asks**, by account (section 6)                    |
+| Archive and purge of the three histories     | `identity_access` and two others         | **Asks**, by every account (section 7 point 12)     |
 | Other retention purges                       | every module                             | Do not ask: out of scope (section 7 point 9)        |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                                 |
 
@@ -235,7 +236,7 @@ changes and the caller retries.
     cannot be answered, nothing is deleted. There is no database floor for these.
   - Out of scope: a lead without a link and every other row that is not tied to a person
     without a new identity rule (section 7 point 9), and records of authority and of who acted
-    (point 10).
+    (point 10; the three archived histories of point 12 are the exception).
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume
@@ -341,6 +342,30 @@ The owner chose two more answers on 30 December 2026, in choice dialogues, to fi
     into one survivor do not hold each other: a link on one of them holds that lead and the
     survivor, not the other. The decisions of 30 December 2026 are recorded on
     [#2463](https://github.com/ahliweb/awcms/issues/2463#issuecomment-8214125660).
+
+The owner chose one more answer on 2 January 2027, in a choice dialogue, for
+[#1397](https://github.com/ahliweb/awcms/issues/1397):
+
+12. **A restriction also holds the three archived histories:** business scope assignment
+    events, tenant status transitions and event replays. Their archive files stay with no time
+    limit for now.
+
+    How point 12 is built (a reading of the decision, not a further decision of the owner):
+    - A row names people mostly as the one who acted, and two of the tables name nobody else.
+      So every account a row names holds it: `actor_tenant_user_id`, `requested_by`, and the
+      holder of the assignment behind an event. This differs from point 10 for these three
+      tables only. The subject-data registry already classifies these columns as the person's
+      own (`subject`).
+    - A held row is neither copied to the archive nor deleted, and the dry run counts it as
+      held. The condition is part of each statement, before its `LIMIT`. When it cannot be
+      answered, nothing of that table is archived or deleted. There is no database floor for
+      this condition.
+    - The operator of a tenant status change belongs to the platform tenant, and the
+      restriction is recorded there. The job reads it under that tenant's context and
+      retention lock, for the accounts the rows name only. A tenant can therefore see that
+      some of its transition rows are held.
+    - An account that cannot be found keeps its row. An account whose erasure has completed
+      does not.
 
 ## Consequences
 

@@ -137,4 +137,4 @@ to cut a customer off — the same split `machine_credentials` already drew betw
 
 ## Addendum (2027-01-02): how long the transition history stays
 
-`awcms_tenant_status_transitions` stays append-only for the application. It is no longer kept forever: after 730 days the worker archives a row and then deletes it (Issue #1397, [ADR-0037](0037-data-lifecycle-module-admission.md) addendum of the same date). The tenant status itself lives in `awcms_tenants` and is not affected.
+`awcms_tenant_status_transitions` stays append-only for the application. It is no longer kept forever: after 730 days the worker archives a row and then deletes it (Issue #1397, [ADR-0037](0037-data-lifecycle-module-admission.md) addendum of the same date). The tenant status itself lives in `awcms_tenants` and is not affected. While the operator who acted has a restriction of processing open, the row stays (ADR-0203 section 7 point 12).

@@ -90,6 +90,23 @@ export function findPurgeableRowsProblems(
       need(tableName, [descriptor.archive.archivedColumn]);
     }
 
+    for (const hold of descriptor.restrictionHolds ?? []) {
+      if (hold.through) {
+        need(tableName, Object.values(hold.through.match));
+        need(hold.through.table, [
+          "tenant_id",
+          hold.column,
+          ...Object.keys(hold.through.match)
+        ]);
+        continue;
+      }
+
+      need(tableName, [
+        hold.column,
+        ...(hold.tenantColumn ? [hold.tenantColumn] : [])
+      ]);
+    }
+
     if (purgeableRows.rows === "only") {
       for (const condition of purgeableRows.anyOf.flat()) {
         if ("column" in condition) {

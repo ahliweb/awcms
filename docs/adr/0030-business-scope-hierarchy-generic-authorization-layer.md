@@ -57,4 +57,4 @@ Besides the self-grant refusal, creating an assignment is bounded by the granter
 
 ## Addendum (2027-01-02): assignment events are archived, then deleted
 
-`awcms_business_scope_assignment_events` stays append-only for the application. It is no longer kept forever: after 730 days the worker archives a row and then deletes it (Issue #1397, [ADR-0037](0037-data-lifecycle-module-admission.md) addendum of the same date). The assignments themselves are not affected.
+`awcms_business_scope_assignment_events` stays append-only for the application. It is no longer kept forever: after 730 days the worker archives a row and then deletes it (Issue #1397, [ADR-0037](0037-data-lifecycle-module-admission.md) addendum of the same date). The assignments themselves are not affected. While the person who acted, or the holder of the assignment, has a restriction of processing open, the event stays (ADR-0203 section 7 point 12).

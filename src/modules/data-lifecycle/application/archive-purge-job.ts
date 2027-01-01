@@ -111,6 +111,7 @@ import {
   PAYROLL_NOT_COUNTED_DELEGATED_TABLES
 } from "../domain/known-unreadable-delegated";
 import { planLifecycleDryRun } from "./dry-run-planner";
+import { releasedForeignAccounts } from "./restriction-hold-accounts";
 import {
   fetchActiveLegalHoldsForPlanning,
   fetchActiveLegalHoldsForSweep
@@ -274,8 +275,12 @@ export async function runGenericArchivePass(
     );
   }
 
-  const { table, cursorColumn, where, archiveBarrier, archivedColumn, params } =
-    purgeCandidates(descriptor, tenantId, cutoff);
+  // Without the released accounts: only the names and the cursor are read here.
+  const { table, cursorColumn, archivedColumn } = purgeCandidates(
+    descriptor,
+    tenantId,
+    cutoff
+  );
 
   const selection = await withTenantOrThrow(
     sql,
@@ -285,6 +290,18 @@ export async function runGenericArchivePass(
       if (evaluateLegalHoldForDescriptor(freshHolds, descriptor.key).held) {
         return { rows: [], resumeAfter: null, held: true as const };
       }
+
+      // A row of a restricted person is not copied either (Issue #1397). The
+      // retention lock taken above keeps a new restriction of this tenant out
+      // until this transaction ends.
+      const { where, archiveBarrier, params } = purgeCandidates(
+        descriptor,
+        tenantId,
+        cutoff,
+        await releasedForeignAccounts(tx, descriptor, tenantId, cutoff, {
+          lock: true
+        })
+      );
 
       // A table with a mark per row is never resumed by a point in time: a
       // skipped row lies before it.
@@ -449,18 +466,26 @@ export async function verifyArchiveCover(
   cutoff: Date,
   archivePort: ArchivePort
 ): Promise<ArchiveCover> {
-  const { table, cursorColumn, where, archivedColumn, params } =
-    purgeCandidates(descriptor, tenantId, cutoff);
   const tenantColumn = assertSafeIdentifier(
     descriptor.tenantColumn ?? "tenant_id",
     "column"
   );
-  const due = `${where} AND r.${archivedColumn} IS NOT NULL`;
 
   const found = await withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
+      const { table, cursorColumn, where, archivedColumn, params } =
+        purgeCandidates(
+          descriptor,
+          tenantId,
+          cutoff,
+          // Unlocked: this only picks artifacts to read; the purge asks again.
+          await releasedForeignAccounts(tx, descriptor, tenantId, cutoff, {
+            lock: false
+          })
+        );
+      const due = `${where} AND r.${archivedColumn} IS NOT NULL`;
       const [range] = (await tx.unsafe(
         `SELECT min(r.${cursorColumn}) AS first, max(r.${cursorColumn}) AS last FROM ${table} AS r WHERE ${due}`,
         [...params]
@@ -546,15 +571,6 @@ export async function runGenericPurgePass(
   // Nothing goes by age, so the worker needs no DELETE on this table at all.
   if (descriptor.purgeableRows?.rows === "none") return { count: 0 };
 
-  const candidates = purgeCandidates(descriptor, tenantId, cutoff);
-  const { table, cursorColumn, archivedColumn, params } = candidates;
-  // A marked table: a row without the mark was never archived and never goes,
-  // however old the newest artifact is (Issue #2463).
-  const where =
-    descriptor.archive.archivable && archivedColumn
-      ? `${candidates.where} AND r.${archivedColumn} IS NOT NULL`
-      : candidates.where;
-
   return withTenantOrThrow(
     sql,
     tenantId,
@@ -563,6 +579,24 @@ export async function runGenericPurgePass(
       if (evaluateLegalHoldForDescriptor(freshHolds, descriptor.key).held) {
         return { count: 0 };
       }
+
+      // Asked again here, under the retention lock: a processing restriction
+      // recorded since the archive keeps its rows (Issue #1397).
+      const candidates = purgeCandidates(
+        descriptor,
+        tenantId,
+        cutoff,
+        await releasedForeignAccounts(tx, descriptor, tenantId, cutoff, {
+          lock: true
+        })
+      );
+      const { table, cursorColumn, archivedColumn, params } = candidates;
+      // A marked table: a row without the mark was never archived and never
+      // goes, however old the newest artifact is (Issue #2463).
+      const where =
+        descriptor.archive.archivable && archivedColumn
+          ? `${candidates.where} AND r.${archivedColumn} IS NOT NULL`
+          : candidates.where;
 
       let archivedThroughBound: Date | null = null;
       if (descriptor.archive.archivable && !archivedColumn) {

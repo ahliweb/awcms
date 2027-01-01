@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:651992c9a9d2bab4b6d7eb8718e828513a2ef83936ba99ef0bd5814e752b976a -->
+<!-- i18n-source-hash: sha256:dca4ad0f657614c179c604666454e162a23e543182b5687f995d940fd4086b2e -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -15,7 +15,7 @@ langkah 1, `sql/1250`), purge baris Telegram, push, WhatsApp, dan surel (#2463, 
 `sql/1280`), draf formulir, undangan, dan permintaan pendaftaran
 (#2463, langkah 4; `sql/1290` dan `sql/1300`), langganan, catatan pemberitahuan penghapusan,
 permintaan komisi, dan prospek (#2463, langkah 5; `sql/1310` dan `sql/1311`), catatan
-permintaan subjek data (#2463; `sql/1320`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
+permintaan subjek data (#2463; `sql/1320`), tiga riwayat yang diarsipkan (#1397, bagian 7 butir 12), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
 pengguna dan daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai
 pembacaan sensitif). Pengulangan setelah pemulihan ada di
 [ADR-0210](0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md) (#2437).
@@ -87,6 +87,7 @@ permintaan:
 | Purge permintaan komisi                       | `hr_commission`                          | **Bertanya**, lewat hubungan kerja (bagian 6)       |
 | Purge prospek dan tugas tindak lanjut         | `crm_leads`, `crm_follow_up`             | **Bertanya** bila prospeknya tertaut (bagian 6)     |
 | Purge catatan permintaan subjek data          | `data_lifecycle`                         | **Bertanya**, lewat akun (bagian 6)                 |
+| Arsip dan purge tiga riwayat                  | `identity_access` dan dua lainnya        | **Bertanya**, lewat setiap akun (bagian 7 butir 12) |
 | Purge retensi lainnya                         | setiap modul                             | Tidak bertanya: di luar cakupan (bagian 7 butir 9)  |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan                     |
 
@@ -248,7 +249,7 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     tidak bisa dijawab, tidak ada yang dihapus. Tidak ada lantai basis data untuk semua ini.
   - Di luar cakupan: prospek tanpa tautan dan setiap baris lain yang tidak terikat ke orang
     tanpa aturan identitas baru (bagian 7 butir 9), serta catatan kewenangan dan siapa
-    bertindak (butir 10).
+    bertindak (butir 10; tiga riwayat yang diarsipkan pada butir 12 dikecualikan).
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.
@@ -362,6 +363,30 @@ menuntaskan #2463:
     saling menahan: tautan pada salah satunya menahan prospek itu dan tujuannya, bukan yang
     lain. Keputusan 30 Desember 2026 dicatat di
     [#2463](https://github.com/ahliweb/awcms/issues/2463#issuecomment-8214125660).
+
+Pemilik memilih satu jawaban lagi pada 2 Januari 2027, lewat dialog pilihan, untuk
+[#1397](https://github.com/ahliweb/awcms/issues/1397):
+
+12. **Pembatasan juga menahan tiga riwayat yang diarsipkan:** event penugasan business scope,
+    transisi status tenant, dan replay event. Untuk sekarang berkas arsipnya disimpan tanpa
+    batas waktu.
+
+    Cara butir 12 dibangun (tafsiran atas keputusan itu, bukan keputusan pemilik tambahan):
+    - Baris-baris ini umumnya menyebut orang sebagai yang bertindak, dan dua tabelnya tidak
+      menyebut orang lain. Jadi setiap akun yang disebut sebuah baris menahannya:
+      `actor_tenant_user_id`, `requested_by`, dan pemegang penugasan di balik sebuah event.
+      Ini berbeda dari butir 10 hanya untuk ketiga tabel ini. Registry data subjek sudah
+      mengklasifikasikan kolom-kolom itu sebagai milik orangnya (`subject`).
+    - Baris yang ditahan tidak disalin ke arsip dan tidak dihapus, dan dry run menghitungnya
+      sebagai ditahan. Syaratnya bagian dari setiap pernyataan, sebelum `LIMIT`-nya. Bila tidak
+      dapat dijawab, tidak ada baris tabel itu yang diarsipkan atau dihapus. Tidak ada lantai
+      database untuk syarat ini.
+    - Operator yang mengubah status tenant adalah akun tenant platform, dan pembatasannya
+      dicatat di sana. Job membacanya dengan konteks dan kunci retensi tenant itu, hanya untuk
+      akun yang disebut barisnya. Karena itu sebuah tenant dapat melihat bahwa sebagian baris
+      transisinya ditahan.
+    - Akun yang tidak ditemukan mempertahankan barisnya. Akun yang penghapusannya sudah selesai
+      tidak.
 
 ## Konsekuensi
 
