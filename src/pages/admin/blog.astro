@@ -472,6 +472,66 @@ const institutionPickerText = {
 ---
 
 <AdminLayout title={t("Blog posts")}>
+  <span
+    id="blog-script-text"
+    data-msg-field-title={t("Title")}
+    data-msg-field-slug={t("Slug")}
+    data-msg-field-excerpt={t("Excerpt")}
+    data-msg-field-locale={t("Locale")}
+    data-msg-field-visibility={t("Visibility")}
+    data-msg-field-body={t("Body")}
+    data-msg-field-seo-title={t("SEO title")}
+    data-msg-field-meta-description={t("Meta description")}
+    data-msg-field-canonical-url={t("Canonical URL")}
+    data-msg-field-featured-image={t("Featured image")}
+    data-msg-no-image={t("No image attached.")}
+    data-msg-publishing={t("Publishing…")}
+    data-msg-publish-question={t(
+      "Publish this post? It becomes visible on the public site immediately."
+    )}
+    data-msg-publish-failed={t("Could not publish the post. Please try again.")}
+    data-msg-scheduling={t("Scheduling…")}
+    data-msg-schedule-prompt={t(
+      "Publish at (ISO 8601, e.g. 2026-08-05T09:00:00Z):"
+    )}
+    data-msg-schedule-failed={t(
+      "Could not schedule the post. Check the date is in the future and try again."
+    )}
+    data-msg-archiving={t("Archiving…")}
+    data-msg-archive-question={t(
+      "Archive this post? It is removed from the public site but kept."
+    )}
+    data-msg-archive-failed={t("Could not archive the post. Please try again.")}
+    data-msg-restoring={t("Restoring…")}
+    data-msg-restore-failed={t("Could not restore the post. Please try again.")}
+    data-msg-purging={t("Purging…")}
+    data-msg-this-post={t("this post")}
+    data-msg-purge-question={t(
+      'Permanently delete "{name}"? This cannot be undone — the post row is removed, not soft-deleted.'
+    )}
+    data-msg-purge-failed={t("Could not purge the post. Please try again.")}
+    data-msg-submitting={t("Submitting…")}
+    data-msg-submit-failed={t(
+      "Could not submit the post for review. Please try again."
+    )}
+    data-msg-revision-question={t(
+      "Restore revision {number}? The post's current content is replaced by this revision's, and the replacement is itself recorded as a new revision."
+    )}
+    data-msg-revision-failed={t(
+      "Could not restore the revision. Please try again."
+    )}
+    data-msg-body-empty={t(
+      "The body cannot be empty — write at least one paragraph."
+    )}
+    data-msg-creating={t("Creating…")}
+    data-msg-slug-conflict={t(
+      "A post with that slug and locale already exists."
+    )}
+    data-msg-create-failed={t("Could not create the draft. Please try again.")}
+    data-msg-saving={t("Saving…")}
+    data-msg-save-failed={t("Could not save the post. Please try again.")}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "The post lifecycle: draft, review, scheduled, published, archived. Pages, taxonomy, presentation and homepage composition are separate screens. Scheduled posts are published by"
@@ -1406,6 +1466,10 @@ const institutionPickerText = {
     type TermGroup
   } from "../../lib/ui/term-picker-client";
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-script-text")?.dataset ?? {};
+
   const actionError = messageBox("blog-action-error");
   const createError = messageBox("post-create-error");
   const editError = messageBox("post-edit-error");
@@ -1416,21 +1480,21 @@ const institutionPickerText = {
    * counts is reported once.
    */
   const FIELD_LABELS: Record<string, string> = {
-    title: "Title",
-    slug: "Slug",
-    excerpt: "Excerpt",
-    locale: "Locale",
-    visibility: "Visibility",
-    contentJson: "Body",
-    contentText: "Body",
-    bodyPortableText: "Body",
+    title: text.msgFieldTitle ?? "",
+    slug: text.msgFieldSlug ?? "",
+    excerpt: text.msgFieldExcerpt ?? "",
+    locale: text.msgFieldLocale ?? "",
+    visibility: text.msgFieldVisibility ?? "",
+    contentJson: text.msgFieldBody ?? "",
+    contentText: text.msgFieldBody ?? "",
+    bodyPortableText: text.msgFieldBody ?? "",
     // Without these a server-side rejection of an SEO field would surface
     // under its raw API name, which is not what the label above the input
     // says — the operator would be told a field they cannot find is wrong.
-    seoTitle: "SEO title",
-    metaDescription: "Meta description",
-    canonicalUrl: "Canonical URL",
-    featuredMediaId: "Featured image"
+    seoTitle: text.msgFieldSeoTitle ?? "",
+    metaDescription: text.msgFieldMetaDescription ?? "",
+    canonicalUrl: text.msgFieldCanonicalUrl ?? "",
+    featuredMediaId: text.msgFieldFeaturedImage ?? ""
   };
 
   /** Publish/schedule/archive/restore/purge/revision-restore all require the header. */
@@ -1438,7 +1502,7 @@ const institutionPickerText = {
     return { "Idempotency-Key": crypto.randomUUID() };
   }
 
-  wireMediaPickers("No image attached.");
+  wireMediaPickers(text.msgNoImage);
 
   /**
    * Issue #595 — the term pickers. Rendered from the browser because the
@@ -1623,7 +1687,7 @@ const institutionPickerText = {
   /** Wires a row button to one endpoint, with an optional confirm and body. */
   function wireLifecycle(
     selector: string,
-    busyLabel: string,
+    busyLabel: string | undefined,
     url: (postId: string) => string,
     options: {
       confirm?: (button: HTMLButtonElement) => string | null;
@@ -1637,6 +1701,8 @@ const institutionPickerText = {
       if (!postId) return;
 
       const confirmText = options.confirm?.(button) ?? null;
+      // An empty question means the page handed none down: do nothing.
+      if (confirmText === "") return;
       if (confirmText !== null && !(await confirmAction(confirmText))) return;
 
       let body: unknown;
@@ -1666,58 +1732,57 @@ const institutionPickerText = {
 
   wireLifecycle(
     ".post-publish-btn",
-    "Publishing…",
+    text.msgPublishing,
     (id) => `/api/v1/blog/posts/${id}/publish`,
     {
-      confirm: () =>
-        "Publish this post? It becomes visible on the public site immediately.",
-      failure: "Could not publish the post. Please try again."
+      confirm: () => text.msgPublishQuestion ?? "",
+      failure: text.msgPublishFailed ?? ""
     }
   );
 
   wireLifecycle(
     ".post-schedule-btn",
-    "Scheduling…",
+    text.msgScheduling,
     (id) => `/api/v1/blog/posts/${id}/schedule`,
     {
       body: () => {
-        const at = window.prompt(
-          "Publish at (ISO 8601, e.g. 2026-08-05T09:00:00Z):"
-        );
+        if (!text.msgSchedulePrompt) return null;
+        const at = window.prompt(text.msgSchedulePrompt);
         if (at === null || at.trim() === "") return null;
         return { scheduledAt: at.trim() };
       },
-      failure:
-        "Could not schedule the post. Check the date is in the future and try again."
+      failure: text.msgScheduleFailed ?? ""
     }
   );
 
   wireLifecycle(
     ".post-archive-btn",
-    "Archiving…",
+    text.msgArchiving,
     (id) => `/api/v1/blog/posts/${id}/archive`,
     {
-      confirm: () =>
-        "Archive this post? It is removed from the public site but kept.",
-      failure: "Could not archive the post. Please try again."
+      confirm: () => text.msgArchiveQuestion ?? "",
+      failure: text.msgArchiveFailed ?? ""
     }
   );
 
   wireLifecycle(
     ".post-restore-btn",
-    "Restoring…",
+    text.msgRestoring,
     (id) => `/api/v1/blog/posts/${id}/restore`,
-    { failure: "Could not restore the post. Please try again." }
+    { failure: text.msgRestoreFailed ?? "" }
   );
 
   wireLifecycle(
     ".post-purge-btn",
-    "Purging…",
+    text.msgPurging,
     (id) => `/api/v1/blog/posts/${id}/purge`,
     {
       confirm: (button) =>
-        `Permanently delete "${button.dataset.postTitle ?? "this post"}"? This cannot be undone — the post row is removed, not soft-deleted.`,
-      failure: "Could not purge the post. Please try again."
+        (text.msgPurgeQuestion ?? "").replace(
+          "{name}",
+          () => button.dataset.postTitle ?? text.msgThisPost ?? ""
+        ),
+      failure: text.msgPurgeFailed ?? ""
     }
   );
 
@@ -1725,11 +1790,11 @@ const institutionPickerText = {
   // status transition to `review`, not work that repeats per call.
   wireLifecycle(
     ".post-submit-btn",
-    "Submitting…",
+    text.msgSubmitting,
     (id) => `/api/v1/blog/posts/${id}/submit-review`,
     {
       idempotent: false,
-      failure: "Could not submit the post for review. Please try again."
+      failure: text.msgSubmitFailed ?? ""
     }
   );
 
@@ -1739,11 +1804,9 @@ const institutionPickerText = {
     if (!postId || !revisionId) return;
     const number = button.dataset.revisionNumber ?? "?";
 
-    if (
-      !(await confirmAction(
-        `Restore revision ${number}? The post's current content is replaced by this revision's, and the replacement is itself recorded as a new revision.`
-      ))
-    ) {
+    const question = text.msgRevisionQuestion;
+    if (!question) return;
+    if (!(await confirmAction(question.replace("{number}", () => number)))) {
       return;
     }
 
@@ -1757,8 +1820,8 @@ const institutionPickerText = {
           undefined,
           idempotency()
         ),
-      "Could not restore the revision. Please try again.",
-      "Restoring…"
+      text.msgRevisionFailed ?? "",
+      text.msgRestoring
     );
   });
 
@@ -1780,9 +1843,7 @@ const institutionPickerText = {
     // textarea holding only whitespace and the validator does not — this is
     // the one rejection the form can name before the round trip.
     if (bodyPortableText.length === 0) {
-      createError.show(
-        "The body cannot be empty — write at least one paragraph."
-      );
+      createError.show(text.msgBodyEmpty ?? "");
       return;
     }
 
@@ -1836,9 +1897,9 @@ const institutionPickerText = {
       body,
       {
         labels: FIELD_LABELS,
-        busyLabel: "Creating…",
-        conflict: "A post with that slug and locale already exists.",
-        failure: "Could not create the draft. Please try again."
+        busyLabel: text.msgCreating ?? "",
+        conflict: text.msgSlugConflict ?? "",
+        failure: text.msgCreateFailed ?? ""
       }
     );
   });
@@ -1884,9 +1945,7 @@ const institutionPickerText = {
     const bodyPortableText = bodyEditor?.read();
     if (bodyPortableText) {
       if (bodyPortableText.length === 0) {
-        editError.show(
-          "The body cannot be empty — write at least one paragraph."
-        );
+        editError.show(text.msgBodyEmpty ?? "");
         return;
       }
 
@@ -1903,9 +1962,9 @@ const institutionPickerText = {
       body,
       {
         labels: FIELD_LABELS,
-        busyLabel: "Saving…",
-        conflict: "A post with that slug and locale already exists.",
-        failure: "Could not save the post. Please try again.",
+        busyLabel: text.msgSaving ?? "",
+        conflict: text.msgSlugConflict ?? "",
+        failure: text.msgSaveFailed ?? "",
         describe: (errors) => bodyEditor?.explain(errors) ?? null
       }
     );

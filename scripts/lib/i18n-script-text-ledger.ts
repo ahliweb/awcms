@@ -15,13 +15,4 @@
  */
 export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   Record<string, number>
-> = {
-  "src/pages/admin/blog-ads.astro": 11,
-  "src/pages/admin/blog-homepage.astro": 10,
-  "src/pages/admin/blog-institutions.astro": 19,
-  "src/pages/admin/blog-pages.astro": 27,
-  "src/pages/admin/blog-presentation.astro": 13,
-  "src/pages/admin/blog-settings.astro": 3,
-  "src/pages/admin/blog-taxonomy.astro": 10,
-  "src/pages/admin/blog.astro": 41
-};
+> = {};

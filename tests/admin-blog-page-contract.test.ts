@@ -413,9 +413,14 @@ describe("/admin/blog permission gates", () => {
 
     // Without these the operator is told `metaDescription` is wrong, which is
     // not what any label on the page says.
-    expect(page).toContain('seoTitle: "SEO title"');
-    expect(page).toContain('metaDescription: "Meta description"');
-    expect(page).toContain('canonicalUrl: "Canonical URL"');
+    for (const [field, attribute, msgid] of [
+      ["seoTitle", "SeoTitle", "SEO title"],
+      ["metaDescription", "MetaDescription", "Meta description"],
+      ["canonicalUrl", "CanonicalUrl", "Canonical URL"]
+    ] as const) {
+      expect(page).toContain(`${field}: text.msgField${attribute} ?? ""`);
+      expect(page).toContain(`t("${msgid}")`);
+    }
   });
 
   test("Restore is gated on the bin view, not on archived status", async () => {
