@@ -107,8 +107,8 @@ export async function setPayCalculationSettings(
       basePayCountsInGrossAfter: settings.basePayCountsInGross,
       basePayCountsInTaxableBefore: before.basePayCountsInTaxable,
       basePayCountsInTaxableAfter: settings.basePayCountsInTaxable,
-      roundingUnitChanged:
-        before.prorationRoundingUnit !== settings.prorationRoundingUnit
+      prorationRoundingUnitBefore: before.prorationRoundingUnit,
+      prorationRoundingUnitAfter: settings.prorationRoundingUnit
     },
     correlationId: actor.correlationId
   });

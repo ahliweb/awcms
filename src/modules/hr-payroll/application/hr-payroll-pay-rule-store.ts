@@ -441,7 +441,23 @@ export type DraftPayRuleVersionResult =
   | { outcome: "ok"; version: PayRuleVersionDetail }
   | { outcome: "not_found" }
   | { outcome: "limit_reached" }
-  | { outcome: "rule_base_required" };
+  | { outcome: "rule_base_required" }
+  | { outcome: "set_retired" };
+
+/** A confirmed retirement closes the set for drafts and publications (`sql/1510`). */
+async function isRetired(
+  tx: Bun.SQL,
+  tenantId: string,
+  setId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT 1 FROM awcms_hr_pay_rule_set_retirements
+    WHERE tenant_id = ${tenantId} AND rule_set_id = ${setId}
+      AND status = 'confirmed'
+  `) as unknown[];
+
+  return rows.length > 0;
+}
 
 /** A rule computed from a base needs the base of its set (`sql/1510`). */
 async function lacksRuleBase(
@@ -472,6 +488,7 @@ export async function draftPayRuleVersion(
   const code = await setCode(tx, tenantId, setId);
 
   if (code === null) return { outcome: "not_found" };
+  if (await isRetired(tx, tenantId, setId)) return { outcome: "set_retired" };
   if (await lacksRuleBase(tx, tenantId, setId, draft.kind)) {
     return { outcome: "rule_base_required" };
   }
@@ -524,6 +541,7 @@ export type EditPayRuleVersionResult =
   | { outcome: "ok"; version: PayRuleVersionDetail }
   | { outcome: "not_author" }
   | { outcome: "rule_base_required" }
+  | { outcome: "set_retired" }
   | PayRuleVersionRefusal;
 
 /** Replaces the terms of a draft. Only its author does that. */
@@ -563,6 +581,7 @@ export async function editPayRuleVersion(
 
   const { draft } = input;
 
+  if (await isRetired(tx, tenantId, setId)) return { outcome: "set_retired" };
   if (await lacksRuleBase(tx, tenantId, setId, draft.kind)) {
     return { outcome: "rule_base_required" };
   }
@@ -733,6 +752,7 @@ export type PublishPayRuleVersionResult =
   | { outcome: "terms_invalid" }
   /** A draft from before `sql/1510` on a set that names no base. */
   | { outcome: "rule_base_required" }
+  | { outcome: "set_retired" }
   /** The decisions are not exactly the affected runs. */
   | { outcome: "decisions_mismatch"; affected: PayRuleAffectedRuns }
   | PayRuleVersionRefusal;
@@ -773,6 +793,7 @@ async function publicationRefusal(
     return { outcome: "terms_invalid" };
   }
 
+  if (await isRetired(tx, tenantId, setId)) return { outcome: "set_retired" };
   if (await lacksRuleBase(tx, tenantId, setId, version.calculationKind)) {
     return { outcome: "rule_base_required" };
   }

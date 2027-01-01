@@ -2272,7 +2272,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED. Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`.
+          description: IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED. Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`, and PAY_RULE_SET_RETIRED.
           content:
             application/json:
               schema:
@@ -2462,7 +2462,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one). Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`.
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one). Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`, and PAY_RULE_SET_RETIRED.
           content:
             application/json:
               schema:
@@ -2636,7 +2636,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID, PAY_RULE_BASE_REQUIRED or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`).
+          description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID, PAY_RULE_BASE_REQUIRED, PAY_RULE_SET_RETIRED or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`).
           content:
             application/json:
               schema:
@@ -2698,7 +2698,7 @@ paths:
       tags:
         - HR Payroll
       summary: State the calculation settings
-      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). States whether base pay counts in the gross and the taxable base, and the unit a prorated base pay is rounded to. No route calculates a regular run yet, so nothing reads them. The same values again change nothing. Requires an Idempotency-Key. Audited without the unit. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). States whether base pay counts in the gross and the taxable base, and the unit a prorated base pay is rounded to. No route calculates a regular run yet, so nothing reads them. The same values again change nothing. Requires an Idempotency-Key. Audited with the values before and after. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -2762,7 +2762,7 @@ paths:
       tags:
         - HR Payroll
       summary: Propose the retirement of a pay rule set
-      description: "Gated by `hr_payroll.rules.retire` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Proposes the first day on which the set no longer applies. It retires nothing until another person confirms it. A set has at most one open or confirmed retirement, and 20 proposals in all. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.rules.retire` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Proposes the first day on which the set no longer applies. It retires nothing until another person confirms it. A set has at most one open or confirmed retirement. One person proposes it at most 5 times in 24 hours. A confirmed retirement closes the set for new drafts and publications (409 `PAY_RULE_SET_RETIRED`). Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path

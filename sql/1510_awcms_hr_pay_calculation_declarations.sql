@@ -58,6 +58,7 @@ ALTER TABLE awcms_hr_pay_rule_sets
 
 -- A rule that is computed from a base needs the base of its set. An `earning` set
 -- has none: the earnings form the bases. A set from before sql/1490 declares nothing.
+-- A set with a confirmed retirement takes no new draft and no publication.
 CREATE OR REPLACE FUNCTION awcms_hr_pay_rule_versions_base_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -67,6 +68,19 @@ BEGIN
   -- A published version from before this migration stays changeable as sql/1240
   -- allows, so that a successor can still end it.
   IF TG_OP = 'UPDATE' AND OLD.status <> 'draft' THEN RETURN NEW; END IF;
+
+  -- The lock of the pay rules, so that a confirmation at the same moment is seen.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('hr_pay_rules:' || NEW.tenant_id::text, 0));
+  IF EXISTS (
+    SELECT 1 FROM awcms_hr_pay_rule_set_retirements r
+     WHERE r.tenant_id = NEW.tenant_id AND r.rule_set_id = NEW.rule_set_id
+       AND r.status = 'confirmed'
+  ) THEN
+    RAISE EXCEPTION
+      'awcms_hr_pay_rule_versions: the set is retired, so it takes no draft and no publication (Issue #960)'
+      USING ERRCODE = '55000';
+  END IF;
 
   IF NEW.calculation_kind <> 'fixed' AND EXISTS (
     SELECT 1 FROM awcms_hr_pay_rule_sets s
@@ -236,11 +250,16 @@ BEGIN
         USING ERRCODE = '55000';
     END IF;
 
+    -- Counted per person, also behind other logins, and over a window: nobody can
+    -- use a set up for another holder of the permission, or for good.
     IF (SELECT count(*) FROM awcms_hr_pay_rule_set_retirements r
          WHERE r.tenant_id = NEW.tenant_id
-           AND r.rule_set_id = NEW.rule_set_id) >= 20 THEN
+           AND r.rule_set_id = NEW.rule_set_id
+           AND r.requested_at > clock_timestamp() - interval '24 hours'
+           AND awcms_hr_pay_rule_same_person(
+                 NEW.tenant_id, v_actor, r.requested_by)) >= 5 THEN
       RAISE EXCEPTION
-        'awcms_hr_pay_rule_set_retirements: a set has at most 20 retirement proposals (Issue #960)'
+        'awcms_hr_pay_rule_set_retirements: one person proposes the retirement of a set at most 5 times in 24 hours (Issue #960)'
         USING ERRCODE = '54000';
     END IF;
 

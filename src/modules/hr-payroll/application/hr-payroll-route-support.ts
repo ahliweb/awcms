@@ -296,6 +296,12 @@ export function payRuleRefusal(refusal: PayRuleRefusal): Response {
         "PAY_RULE_DEDUCTION_TYPE_UNUSABLE",
         "A deduction set takes the code of a published deduction type whose evidence is on the type."
       );
+    case "set_retired":
+      return fail(
+        409,
+        "PAY_RULE_SET_RETIRED",
+        "This set is retired, so it takes no draft and no publication."
+      );
     case "rule_base_required":
       return fail(
         409,

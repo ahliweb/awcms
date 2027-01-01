@@ -64,6 +64,7 @@ describe("validateSoDRuleRegistry — the CI gate", () => {
       "hr_payroll.configure_mode_pay",
       "hr_payroll.propose_salary_approve_run",
       "hr_payroll.publish_rules_approve_run",
+      "hr_payroll.retire_rules_approve_run",
       "hr_payroll.reverse_pay"
     ]);
     for (const rule of baseRules) {

@@ -439,13 +439,13 @@ describe("retention", () => {
     expect(sql).toContain("s.tenant_id = NEW.tenant_id) >= 200 THEN");
     expect(entries[1]!.reason).toContain("at most 500 per set");
     expect(sql).toContain("NEW.version > 500 THEN");
-    expect(entries[2]!.reason).toContain("at most 20 per set");
+    expect(entries[2]!.reason).toContain("at most 5 per set in 24 hours");
     expect(
       readFileSync(
         `${REPO_ROOT}/sql/1510_awcms_hr_pay_calculation_declarations.sql`,
         "utf8"
       )
-    ).toContain("r.rule_set_id = NEW.rule_set_id) >= 20 THEN");
+    ).toContain("NEW.tenant_id, v_actor, r.requested_by)) >= 5 THEN");
     expect(entries[3]!.reason).toContain("One live row per tenant");
     expect(entries[4]!.reason).toContain("At most one row per version");
     expect(sql).toContain("UNIQUE (tenant_id, rule_version_id)");

@@ -58,7 +58,7 @@ export function retirementRefusal(refusal: RetirementRefusal): Response {
       return fail(
         409,
         "PAY_RULE_LIMIT_REACHED",
-        "The highest number of retirement proposals of this set is reached."
+        "You proposed the retirement of this set 5 times in 24 hours. Try later, or another holder of the permission proposes it."
       );
     case "invalid_state":
       return fail(

@@ -941,7 +941,9 @@ Nothing reads any of it yet.
   `POST /pay-rule-sets/{id}/retirement` proposes the first day on which the set no longer
   applies; `.../confirm` and `.../withdraw` decide on it. Another person confirms, also
   behind other logins, and not a support session. A confirmed retirement never changes. A
-  set has at most one open or confirmed one, and 20 proposals in all. The date may be in the
+  set has at most one open or confirmed one, and one person proposes it at most 5 times in
+  24 hours. A set with a confirmed retirement, also one dated in the future, takes no new
+  draft and no publication (409 `PAY_RULE_SET_RETIRED`, and a trigger). The date may be in the
   past, but not so that a finalized or paid run, not reversed, of a period from that date
   used the set (409 `PAY_RULE_SET_USED_AFTER_DATE`; checked by the route under the payroll
   lock of the tenant, not by a trigger). Nobody who holds `rules.retire` may approve a run.

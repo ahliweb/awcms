@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:26b1ec14fb21a432766ed93cbca9d6a451f91ea6946bf32076c41db01c549207 -->
+<!-- i18n-source-hash: sha256:976741ba84a42141e25d4bafc11dc2b1a9fc13054b627c9f354545f229f4b620 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -989,7 +989,10 @@ kepada perhitungan.** Belum ada yang membacanya.
   `POST /pay-rule-sets/{id}/retirement` mengusulkan hari pertama set tidak lagi berlaku;
   `.../confirm` dan `.../withdraw` memutuskannya. Orang lain yang mengonfirmasi, juga di balik
   login lain, dan bukan sesi dukungan. Pemensiunan terkonfirmasi tidak pernah berubah. Satu
-  set punya paling banyak satu usulan terbuka atau terkonfirmasi, dan 20 usulan seluruhnya.
+  set punya paling banyak satu usulan terbuka atau terkonfirmasi, dan satu orang mengusulkannya
+  paling banyak 5 kali dalam 24 jam. Set dengan pemensiunan terkonfirmasi, juga yang
+  bertanggal di masa depan, tidak menerima draf baru maupun penerbitan (409
+  `PAY_RULE_SET_RETIRED`, dan sebuah trigger).
   Tanggalnya boleh di masa lalu, tetapi tidak bila run final atau terbayar, yang tidak
   dibalik, dari periode mulai tanggal itu memakai set tersebut (409
   `PAY_RULE_SET_USED_AFTER_DATE`; diperiksa rute di bawah lock payroll tenant, bukan oleh

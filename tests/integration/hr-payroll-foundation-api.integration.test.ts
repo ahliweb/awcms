@@ -4792,6 +4792,11 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(
         code(await decideSetRetirement("confirm", hr.token, seeded))
       ).toEqual([403, "RETIRE_OWN_PROPOSAL_FORBIDDEN"]);
+      const again = await seedPerson(ALL, { profileId: hr.profileId });
+
+      expect(
+        code(await decideSetRetirement("confirm", again.token, seeded))
+      ).toEqual([403, "RETIRE_OWN_PROPOSAL_FORBIDDEN"]);
       expect(
         (await decideSetRetirement("confirm", boss.token, seeded)).body.data
       ).toMatchObject({ status: "confirmed", confirmedBy: boss.userId });
@@ -4804,6 +4809,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(
         await audits("hr_payroll.pay_rule_set.retirement_confirmed")
       ).toHaveLength(1);
+      expect(code(await draftRule(hr.token, setId))).toEqual([
+        409,
+        "PAY_RULE_SET_RETIRED"
+      ]);
 
       // A proposal of one set is not found under another.
       const other = await seedRetirement();
@@ -4821,6 +4830,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     test("a deduction set takes a usable type, and a percent rule needs a base", async () => {
       if (!handlerReady) return;
       const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
       const noFlags = { countsInGross: null, countsInTaxable: null };
 
       expect(
@@ -4832,6 +4842,32 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           })
         )
       ).toEqual([409, "PAY_RULE_DEDUCTION_TYPE_UNUSABLE"]);
+
+      // A published type serves when its evidence is on the type, not on a line.
+      for (const [typeCode, evidenceScope, status] of [
+        ["per_type", "type", 201],
+        ["per_line", "line", 409]
+      ] as const) {
+        const type = await draftType(hr.token, {
+          code: typeCode,
+          evidenceScope,
+          ...(evidenceScope === "type" ? { evidenceRef: "doc-1" } : {})
+        });
+
+        expect(
+          (await publishType(boss.token, type.body.data!.id as string)).status
+        ).toBe(200);
+        expect(
+          (
+            await createRuleSet(hr.token, {
+              ...noFlags,
+              code: `sample-${typeCode}`,
+              elementKind: "deduction",
+              elementCode: typeCode
+            })
+          ).status
+        ).toBe(status);
+      }
       const set = await createRuleSet(hr.token, {
         ...noFlags,
         code: "sample-share",
@@ -4863,9 +4899,13 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect((await putCalculationSettings(hr.token)).body.data).toMatchObject({
         changed: false
       });
-      expect(
-        await audits("hr_payroll.calculation_settings.configured")
-      ).toHaveLength(1);
+      const events = await audits("hr_payroll.calculation_settings.configured");
+
+      expect(events).toHaveLength(1);
+      expect(events[0]!.attributes).toMatchObject({
+        prorationRoundingUnitBefore: null,
+        prorationRoundingUnitAfter: SETTINGS.prorationRoundingUnit
+      });
     });
 
     test("publishing needs an enrolled factor and a fresh step-up", async () => {

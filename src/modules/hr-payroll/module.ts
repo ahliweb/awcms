@@ -639,7 +639,7 @@ export const hrPayrollModule = defineModule({
       {
         table: RULE_RETIREMENTS,
         reason:
-          "Issue #960. Every row is authored by a person, never by traffic, and the database allows at most 20 per set (sql/1510). A confirmed one says from when a set no longer applies, so it stays as long as the set. Its own period is NOT DECIDED (ADR-0201 lists none), so nothing removes it."
+          "Issue #960. Every row is authored by a person, never by traffic, and the database allows one person at most 5 per set in 24 hours (sql/1510). A confirmed one says from when a set no longer applies, so it stays as long as the set. Its own period is NOT DECIDED (ADR-0201 lists none), so nothing removes it."
       },
       {
         table: CALCULATION_SETTINGS,

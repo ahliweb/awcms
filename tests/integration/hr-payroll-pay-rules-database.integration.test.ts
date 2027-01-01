@@ -45,6 +45,7 @@ import {
   shareAPrincipal,
   type Login
 } from "./hr-payroll-run-fixtures";
+import { decideRetirement } from "../../src/modules/hr-payroll/application/hr-payroll-pay-calculation-store";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 
 const TENANT_A = "a9580000-0000-4000-8000-00000000001a";
@@ -559,12 +560,12 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     await percent(await otherSet("withholding", "gross"));
   });
 
-  const propose = (setId: string, who = author) =>
+  const propose = (setId: string, who = author, from = "2099-01-01") =>
     asActor(TENANT_A, who.userId, async (tx) => {
       const rows = (await tx`
         INSERT INTO awcms_hr_pay_rule_set_retirements
           (tenant_id, rule_set_id, retired_from, reason_code)
-        VALUES (${TENANT_A}, ${setId}, '2099-01-01', 'replaced')
+        VALUES (${TENANT_A}, ${setId}, ${from}::date, 'replaced')
         RETURNING id
       `) as { id: string }[];
 
@@ -637,6 +638,69 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       "fulfilled",
       "rejected"
     ]);
+  });
+
+  test("one person's proposals are limited in a window, and another can still propose", async () => {
+    const set = await createSet();
+    const again = await seedLogin(TENANT_A, author.profileId);
+
+    for (let n = 0; n < 5; n += 1) {
+      await decide(await propose(set), author, "withdrawn");
+    }
+    for (const same of [author, again]) {
+      await assertRejected(propose(set, same), /at most 5 times in 24 hours/);
+    }
+    await decide(await propose(set, publisher), publisher, "withdrawn");
+
+    // Out of the window they count no more. Only a replica writes the stamp.
+    await getAdminSql().begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        UPDATE awcms_hr_pay_rule_set_retirements
+        SET requested_at = requested_at - interval '25 hours'`;
+    });
+    await propose(set);
+  });
+
+  test("a set that a finalized run used is retired from a later date only, and then takes no terms", async () => {
+    const set = await createSet();
+    const used = await published(set);
+    const open = await draft(set);
+    const { run, employee } = await openRun();
+
+    await addLine(TENANT_A, author.userId, run, employee, {
+      element: "sample-allowance",
+      ruleVersionId: used
+    });
+    await move(TENANT_A, author.userId, run, CALCULATE);
+    await move(TENANT_A, publisher.userId, run, approve(1));
+    await move(TENANT_A, publisher.userId, run, finalize(1));
+
+    const confirm = (id: string) =>
+      withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+        decideRetirement(
+          tx,
+          TENANT_A,
+          { actorTenantUserId: publisher.userId, correlationId: "corr-960" },
+          set,
+          id,
+          "confirmed"
+        )
+      );
+    const inside = await propose(set);
+
+    expect(await confirm(inside)).toEqual({ outcome: "used_by_finalized_run" });
+    await decide(inside, author, "withdrawn");
+    expect(
+      await confirm(await propose(set, author, "2099-06-01"))
+    ).toMatchObject({ outcome: "ok", retirement: { status: "confirmed" } });
+
+    await assertRejected(draft(set), /the set is retired/);
+    await assertRejected(
+      change(author.userId, open, "citation = 'Invented clause 2'"),
+      /the set is retired/
+    );
+    await assertRejected(publish(publisher.userId, open), /the set is retired/);
   });
 
   test("the calculation settings are stamped, never deleted and not set by support", async () => {

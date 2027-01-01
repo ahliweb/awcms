@@ -16676,7 +16676,7 @@ Gated by `hr_payroll.rules.read`. What the tenant states for the calculation of 
 - **operationId**: `hrPayrollPayCalculationSettingsSet`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). States whether base pay counts in the gross and the taxable base, and the unit a prorated base pay is rounded to. No route calculates a regular run yet, so nothing reads them. The same values again change nothing. Requires an Idempotency-Key. Audited without the unit. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). States whether base pay counts in the gross and the taxable base, and the unit a prorated base pay is rounded to. No route calculates a regular run yet, so nothing reads them. The same values again change nothing. Requires an Idempotency-Key. Audited with the values before and after. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16753,7 +16753,7 @@ Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ce
 - **operationId**: `hrPayrollPayRuleSetRetirementPropose`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.rules.retire` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Proposes the first day on which the set no longer applies. It retires nothing until another person confirms it. A set has at most one open or confirmed retirement, and 20 proposals in all. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.rules.retire` (high-risk, needs an enrolled factor and a recent step-up: 403 `STEP_UP_REQUIRED`). Proposes the first day on which the set no longer applies. It retires nothing until another person confirms it. A set has at most one open or confirmed retirement. One person proposes it at most 5 times in 24 hours. A confirmed retirement closes the set for new drafts and publications (409 `PAY_RULE_SET_RETIRED`). Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16879,15 +16879,15 @@ Gated by `hr_payroll.rules.create`. The terms a tenant relies on, with a citatio
 
 **Responses**
 
-| Status | Description                                                                                                                         | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The draft.                                                                                                                          | object                                 |
-| 400    | Validation error.                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED. Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`. | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                      | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                   | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The draft.                                                                                                                                                    | object                                 |
+| 400    | Validation error.                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or PAY_RULE_LIMIT_REACHED. Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`, and PAY_RULE_SET_RETIRED. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}` — Read a pay rule version
 
@@ -16934,15 +16934,15 @@ Gated by `hr_payroll.rules.create`. Replaces all terms of a draft. Only the pers
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The edited draft.                                                                                                                                                                                              | object                                 |
-| 400    | Validation error.                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or EDIT_FOREIGN_DRAFT_FORBIDDEN.                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one). Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`. | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                              | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The edited draft.                                                                                                                                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or EDIT_FOREIGN_DRAFT_FORBIDDEN.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED or PAY_RULE_REVISION_STALE (`error.details.revision` is the current one). Also PAY_RULE_BASE_REQUIRED when the set names no base and the rule is not `fixed`, and PAY_RULE_SET_RETIRED. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                           | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/affected-runs` — List the finalized runs a pay rule version affects
 
@@ -16989,15 +16989,27 @@ Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor and a r
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                             | Schema                                 |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The published version.                                                                                                                                                                                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID, PAY_RULE_BASE_REQUIRED or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`). | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: The published version.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: RESOURCE_NOT_FOUND.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: IDEMPOTENCY_CONFLICT, PAY_RULE_VERSION_PUBLISHED, PAY_RULE_REVISION_STALE (`error.details.revision` is the current one), PAY_RULE_TERMS_INVALID, PAY_RULE_BASE_REQUIRED, PAY_RULE_SET_RETIRED or PAY_RULE_RUN_DECISIONS_MISMATCH (`error.details.affectedRuns` and `affectedRunCount` as in `affected-runs`).
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `GET /api/v1/hr-payroll/payout-accounts` — List payout accounts, masked
 
