@@ -92,7 +92,6 @@ BEGIN
 
   IF NEW.event_type = 'awcms.website_engagement.submission.withdrawn' THEN
     IF NEW.producer_module <> 'website_engagement'
-       OR NEW.aggregate_type <> 'website_engagement_submission'
        OR lower(NEW.payload->>'submissionId')
             IS DISTINCT FROM NEW.aggregate_id::text
        OR NOT EXISTS (

@@ -1084,7 +1084,7 @@ suite("inbox conversation sources, projection (#2322)", () => {
       ],
       [
         "awcms.website_engagement.submission.withdrawn",
-        "website_engagement_submission",
+        "website_engagement.submission",
         "website_engagement",
         "WORKER_WITHDRAWAL_NOT_STORED"
       ]
