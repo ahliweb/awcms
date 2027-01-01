@@ -1,0 +1,68 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md)
+
+# ADR-0210 — A restore repeats opt-outs and processing restrictions
+
+- **Status:** Accepted
+- **Date:** 2027-01-02
+- **Decision maker:** the repository owner, 2027-01-02, by a choice dialog in the orchestrator session: the replay stays strictness-only (a lift is not repeated), and this ADR is accepted, including that a repeated restriction covers all processing. The choice follows the plan on issue #2437 and [ADR-0203](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md) section 6 (a restriction has to be repeated like an erasure).
+- **Related:** Issue #2437; [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md), [ADR-0208](0208-a-restore-repeats-the-final-revocations-of-access.md), [`restore-drill.md`](../awcms/restore-drill.md).
+
+## Context
+
+A restored database has forgotten who asked to stop after the backup was made.
+Mail and messages go out again, and processing that was restricted resumes.
+
+## Decision
+
+1. Six kinds of stop are recorded in `awcms_executed_erasures` (`sql/1580`, what is in
+   force backfilled by `sql/1581`), by the database, in the stopping transaction:
+   a newsletter subscriber unsubscribed, suppressed or removed (deleted, or
+   emptied when suppressed), a WhatsApp marketing consent withdrawn, and a processing
+   restriction requested or applied. An entry names the row, or the profile for a
+   restriction. It holds no address, number, note or reason. A stop can be taken
+   back and made again, so its time is part of the entry. The backfill reads
+   deleted subscribers from the audit log and lists nothing older than the 400
+   days the ledger keeps.
+2. `erasures:replay` repeats them with the same `--actor`, dry run and `--apply`.
+   It only stops: a resubscribe, a new consent and a lifted, refused or closed
+   restriction are not listed. A stop that was taken back before the list was
+   written is repeated all the same, and a person takes it back again.
+3. A repeated restriction goes through the same steps as the first time and covers
+   all processing: the list does not carry what the person let go on. Where the
+   restored database holds an older restriction that lets something go on, or the
+   profile was merged, the replay changes nothing and counts `manual`.
+4. A removed subscriber is an erasure, so the replay removes it again through
+   the same removal as the first time. A legal hold in the restored database wins
+   (`held`, left open); a `pending` or `active` row is
+   unsubscribed all the same (`held_withdrawn`), because a hold forbids deletion,
+   not stopping mail. A suppressed address needs `EMAIL_RECIPIENT_HASH_KEYS`,
+   without it the entry is counted `manual`. The purge by age deletes rows too
+   and is recorded the same way: a replay removes such a row again, also where the
+   restored copy is not yet old enough to be purged.
+5. A repeated unsubscribe or suppression keeps the time of the first one, so the
+   retention of the row does not start again.
+6. A row or profile the restored database does not have counts as `missing`: it
+   was added after the backup, so there is nothing to mail or process there.
+
+## Alternatives
+
+- Hold all marketing and all processing until somebody reviews it: needs no list,
+  but the review has nothing to go by, because the restored database does not
+  know who stopped.
+- Carry the processing that goes on, and repeat a lift too: closer to the last
+  state, but the replay could then loosen a restriction, and the list format would
+  change.
+
+## Consequences
+
+- When the ledger entry cannot be written, the stop fails, as an erasure does.
+- The list shows stops up to its last export (hourly as shipped).
+- A repeated restriction can be broader than the one that was lost. Where less
+  is wanted, a person lifts it and records a new one. Its
+  request note, reasons and receipt time are not the original ones. The 72 hours
+  of a repeated request count from the time the entry was recorded.
+- An older release refuses a list with the new kinds as a whole, so replay with
+  the release that runs after the restore, on a migrated database.
+- Not repeated yet, still reviewed by hand (#2437): the e-mail and WhatsApp
+  suppression lists, Telegram opt-outs and bindings, comment reply unsubscribes,
+  removed push subscriptions, and the CRM follow-up stops.

@@ -28,6 +28,7 @@ import { Glob } from "bun";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { OPERATOR_ONLY_TARGETS } from "../scripts/jobs-env-allowlist";
 import { stripEnvironmentDeclaration } from "../scripts/lib/module-environment";
 import { stripComments } from "../scripts/lib/source-text";
 import { listModules } from "../src/modules";
@@ -44,6 +45,9 @@ const COMPOSITION_ROOTS: readonly string[] = [
   "scripts/data-lifecycle-erasure-notices.ts",
   "scripts/data-lifecycle-retained-profile-anonymization.ts",
   "scripts/domain-events-dispatch-email.ts",
+  // Operator command after a restore, not a job: a repeated removal of a
+  // suppressed newsletter address keeps its keyed hash (ADR-0210).
+  "scripts/erasure-replay.ts",
   "scripts/omnichannel-inbox-sla.ts",
   // Shared by the three erasure-notice jobs above: the preflight only.
   "scripts/lib/erasure-notice-dependencies.ts",
@@ -154,7 +158,12 @@ describe("the jobs that enqueue install the source and hold the ring; the job th
     const targetsOf = (file: string) =>
       Object.entries(packageScripts)
         .filter(([, command]) => command.trim() === `bun ${file}`)
-        .map(([target]) => target);
+        .map(([target]) => target)
+        // Run by hand with the application's environment; not a job.
+        .filter(
+          (target) =>
+            !OPERATOR_ONLY_TARGETS.some((entry) => entry.target === target)
+        );
     const installingTargets = installing.flatMap(targetsOf).sort();
     const email = listModules().find((module) => module.key === "email")!;
     const granted = (email.environment?.jobScoped ?? [])

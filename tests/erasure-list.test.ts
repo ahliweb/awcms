@@ -65,6 +65,32 @@ describe("parseErasureList", () => {
     ).toThrow(ErasureListError);
   });
 
+  test("reads an opt-out and a restriction, and only in their own form", () => {
+    const stops = [
+      "newsletter_unsubscribed",
+      "newsletter_suppressed",
+      "whatsapp_consent_withdrawn",
+      "processing_restriction_requested",
+      "processing_restriction_applied"
+    ].map((kind) => ({ ...lead, kind }));
+    const parsed = parseErasureList(
+      list(header, ...stops, { count: 5, manual_repeat: 0 })
+    );
+
+    expect(parsed.entries.map((entry) => entry.kind as string)).toEqual(
+      stops.map((entry) => entry.kind)
+    );
+    for (const wrong of [
+      { ...stops[0]!, id: null },
+      { ...stops[0]!, scope: "full" },
+      { ...stops[0]!, kind: "newsletter_resubscribed" }
+    ]) {
+      expect(() => parseErasureList(list(header, wrong, trailer))).toThrow(
+        "is not an entry"
+      );
+    }
+  });
+
   test("reads a revocation of access, and only in its own form", () => {
     const revoked = { ...lead, kind: "access_policy_revoked" };
 

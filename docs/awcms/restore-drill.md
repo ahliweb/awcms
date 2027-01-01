@@ -232,9 +232,10 @@ pg_class WHERE relrowsecurity` for FORCE.
    back from the same point in time, `drift` 0. After any restore also run
    `bun run security:readiness` with the production environment (not a local
    `.env`).
-7. **Replay the erasures and revocations.** A backup still holds people who were erased
-   after it was made, and access that was revoked. Before the restored database serves
-   anybody, erase and revoke again (ADR-0202, ADR-0208, ADR-0209):
+7. **Replay the erasures, revocations and stops.** A backup still holds people who were
+   erased after it was made, access that was revoked, and no record of who asked to stop.
+   Before the restored database serves anybody, erase, revoke and stop again (ADR-0202,
+   ADR-0208, ADR-0209, ADR-0210):
    - stop the scheduled `export-erasures.sh` until this step has ended with exit code `0`,
      or with exit code `2` and the copies described below: the restored ledger holds only
      what the backup held;
@@ -354,6 +355,19 @@ pg_class WHERE relrowsecurity` for FORCE.
      - The requirement comes from the replay. Without step 7 nothing asks for a new factor
        and the restored one still works, so finish step 7 before the database serves anybody;
 
+   - newsletter unsubscribes, suppressions and removals, withdrawn WhatsApp marketing consents, and
+     processing restrictions requested or applied after the backup are on the list too
+     (ADR-0210) and are counted as `stopped`, a removal as `erased`. To remove a suppressed
+     address again, add `EMAIL_RECIPIENT_HASH_KEYS` of the application to the environment
+     file. A removal under a legal hold is left open as `held`, or as `held_withdrawn` where
+     a pending or active address was unsubscribed; run again when the hold ends. A repeated
+     restriction covers all processing; where less is wanted, lift it and
+     record a new one.
+     Nothing is resubscribed or lifted: where a person took a stop back after the backup,
+     do that again by hand. A restriction counted as `manual` is an older, narrower one in
+     the restored database, or a profile that was merged: compare it with the person's
+     request and decide;
+
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
      have under that id. That person was added after the backup, or the backup is older than
@@ -403,8 +417,10 @@ pg_class WHERE relrowsecurity` for FORCE.
      --set=ON_ERROR_STOP=1 --file=deploy/backup/end-restored-access.sql
    ```
 
-   The restore also brings back consents that were withdrawn, suppressions, newsletter
-   unsubscribes, deactivations, removed group memberships and role permissions, other
+   Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents and the
+   processing restrictions. The restore still brings back e-mail and WhatsApp
+   suppressions, Telegram opt-outs, comment reply unsubscribes, CRM follow-up stops,
+   deactivations, removed group memberships and role permissions, other
    revoked access and used MFA recovery codes. The list of step 7 does not hold them. Where the database that is about to be overwritten can still be read, run these
    read-only queries on it BEFORE the restore, with the role the backup uses, and apply the
    same changes afterwards:
@@ -418,10 +434,13 @@ pg_class WHERE relrowsecurity` for FORCE.
                          'email', 'telegram_engagement', 'telegram_delivery',
                          'tenant_admin')
     ORDER BY created_at;
+   -- The next two, and the restrictions: for a backup or a list from before sql/1580.
    SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
    SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
    SELECT tenant_id, id FROM awcms_newsletter_subscribers
     WHERE unsubscribed_at > :since OR suppressed_at > :since;
+   SELECT tenant_id, id, profile_id, status FROM awcms_processing_restrictions
+    WHERE created_at > :since OR decided_at > :since;
    SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
