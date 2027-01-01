@@ -396,6 +396,20 @@ Differences from main, all the factory's. The body size answer, the unstorable t
 
 Contract: the sixteen newly limited operations reference the shared `RateLimited` (additive 429 only), acknowledged in the frozen-contract test. Evidence: `tests/route-rate-limit-step4-wave7.test.ts` (source-level, DB-free) and `tests/integration/route-rate-limit-step4-wave7.integration.test.ts` (the real handlers).
 
+### 2027-01-02: step 4 wave 8 covers tenant domains, media, form drafts, module sync and the domain event operator routes
+
+Step 4, eighth wave: 10 route files move onto `defineTenantRoute` with the same permission checks, idempotency scopes, hashes and replay, audit rows, soft delete, error codes and response shapes: `tenant/domains` (collection, item, `set-primary`), `modules/sync`, `media/enforcement`, `media/news-images/upload-sessions` (create, cancel) and `form-drafts` (collection, item, `submit`). Their read handlers move with them and are not charged. The upload session keeps signing its URL after the commit: the factory handler returns a placeholder and a wrapper signs after `await route(context)`, the shape `media/objects/{id}/download-url` already uses.
+
+Four writes cannot be expressed by the factory and call `checkRouteRateLimit` after the permission decision and before any idempotency lookup, in the helper ledger under #1993: `tenant/domains/{id}/verify` (a DNS lookup between two transactions; it keeps its own per-principal limit on lookups) and the `domain-events` consumer `pause` and `resume` and delivery `replay` (`authorizeOutboxReader`, ADR-0183).
+
+All sixteen are in the method default class `write`: none confers a grant, lifts an access restriction or spends at a paid provider. The ratchet goes from 93 to 83 files; 34 hand-rolled write handlers without a limiter remain (blog posts and pages 13, the two retired ad stubs, auth 12, sync 6, and the data lifecycle legal hold create), plus seven helper-limited routes. `POST /api/v1/access/evaluate` stays as recorded for wave 3a.
+
+Machine credentials. The factory writes declare `machineWrite: "refuse"`, which keeps the answers of the hand-rolled openings (they passed no client address).
+
+Differences from main, all the factory's. On the moved routes the body size answer, the unstorable text refusal, the `cursor` query refusal on `GET /tenant/domains`, the `status` query refusal on `GET /form-drafts`, the `502`, `503` and `400` upload session refusals (already held) and the module registry failure on `modules/sync` (`500 MODULE_REGISTRY_INVALID`) now come after the permission answer.
+
+Contract: the fifteen newly limited operations that lacked it reference the shared `RateLimited` (additive 429 only; `verify` already declared a 429), acknowledged in the frozen-contract test. Evidence: `tests/route-rate-limit-step4-wave8.test.ts` (source-level, DB-free) and `tests/integration/route-rate-limit-step4-wave8.integration.test.ts` (the real handlers).
+
 ## Appendix A — authenticated write and heavy routes with no limiter today
 
 **How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:

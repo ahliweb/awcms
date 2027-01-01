@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -72,105 +64,38 @@ const ENABLE_GUARD = {
 
 const IDEMPOTENCY_SCOPE = "media_library_enforcement_enable";
 
-type TxResult<T> =
-  { kind: "response"; response: Response } | { kind: "ok"; value: T };
-
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  const result = await withTenant<
-    TxResult<{
-      enforced: boolean;
-      ready: boolean;
-      reasons: string[];
-      detail: string[];
-    }>
-  >(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return { kind: "response", response: auth.denied };
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) => {
     const readiness = evaluateManagedMediaReadiness();
     const enforced = await isManagedMediaEnforcedForTenant(tx, tenantId);
 
-    return {
-      kind: "ok",
-      value: {
-        enforced,
-        ready: readiness.ready,
-        reasons: readiness.reasons,
-        detail: readiness.detail
-      }
-    };
-  });
-
-  // The pool gate refused before the transaction ran — forward its own
-  // `503 DATABASE_BUSY` (`Retry-After` included) rather than reading fields
-  // off it. Narrowing here is what the widened return type is for.
-  if (result instanceof Response) {
-    return result;
+    return ok({
+      enforced,
+      ready: readiness.ready,
+      reasons: readiness.reasons,
+      detail: readiness.detail
+    });
   }
+});
 
-  if (result.kind === "response") {
-    return result.response;
-  }
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: ({ request }) => {
+    const idempotencyKey = request.headers.get("idempotency-key");
 
-  return ok(result.value);
-};
+    const requestHash = computeRequestHash({
+      action: "enable_managed_media_enforcement"
+    });
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const requestHash = computeRequestHash({
-    action: "enable_managed_media_enforcement"
-  });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      ENABLE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
+    return { idempotencyKey, requestHash };
+  },
+  authorize: ENABLE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals, now }) => {
+    const { idempotencyKey, requestHash } = prepared;
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -249,5 +174,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

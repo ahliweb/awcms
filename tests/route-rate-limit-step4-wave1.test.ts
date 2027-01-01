@@ -180,7 +180,11 @@ export const POST = async () => {
     expect(Object.keys(ROUTE_RATE_LIMIT_HELPER_LEDGER)).toEqual([
       "src/pages/api/v1/reports/exports/trigger.ts#POST",
       "src/pages/api/v1/workflows/tasks/[id]/decisions.ts#POST",
-      "src/pages/api/v1/workflows/tasks/[id]/force-decision.ts#POST"
+      "src/pages/api/v1/workflows/tasks/[id]/force-decision.ts#POST",
+      "src/pages/api/v1/domain-events/consumers/[name]/pause.ts#POST",
+      "src/pages/api/v1/domain-events/consumers/[name]/resume.ts#POST",
+      "src/pages/api/v1/domain-events/deliveries/[id]/replay.ts#POST",
+      "src/pages/api/v1/tenant/domains/[id]/verify.ts#POST"
     ]);
   });
 });

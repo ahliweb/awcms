@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
+import { checkRouteRateLimit } from "../../../../../../modules/_shared/route-rate-limit";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import { withTenant } from "../../../../../../lib/database/tenant-context";
 import { resolveAuthInputs } from "../../../../../../modules/identity-access/application/access-guard";
@@ -30,7 +31,14 @@ type PauseRequestBody = { reason?: unknown };
  * `enable`/`disable` (module-management) already establishes for
  * reversible, non-destructive toggles. Still explicitly audited.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
+export const POST: APIRoute = async ({
+  request,
+  params,
+  cookies,
+  locals,
+  clientAddress,
+  routePattern
+}) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
   const name = params.name;
 
@@ -80,6 +88,19 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     }
 
     const auth = gate.auth;
+
+    // ADR-0193 step 4: after ALLOW (a refused caller never charges) and before
+    // the idempotency lookup (a replay is still a request).
+    const limited = await checkRouteRateLimit({
+      request,
+      routePattern,
+      clientAddress,
+      tenantId,
+      auth,
+      tx
+    });
+
+    if (limited) return limited;
 
     if (reason.length === 0 || reason.length > MAX_REASON_LENGTH) {
       return fail(

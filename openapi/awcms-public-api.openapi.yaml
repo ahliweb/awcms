@@ -19025,6 +19025,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/domain-events/consumers/{name}/resume:
     post:
       operationId: resumeDomainEventConsumer
@@ -19063,6 +19065,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/domain-events/deliveries:
     get:
       operationId: listDomainEventDeliveries
@@ -19244,6 +19248,8 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "413":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/domain-events/events:
     get:
       operationId: listDomainEvents
@@ -21200,6 +21206,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/form-drafts/{id}:
     get:
       operationId: getFormDraft
@@ -21280,6 +21288,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteFormDraft
       tags:
@@ -21332,6 +21342,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/form-drafts/{id}/submit:
     post:
       operationId: submitFormDraft
@@ -21375,6 +21387,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/health:
     get:
       operationId: getHealth
@@ -30934,6 +30948,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/news-images/upload-sessions:
     post:
       tags:
@@ -30969,6 +30985,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "502":
           description: News media R2 storage is not configured/enabled for this deployment.
           content:
@@ -31024,6 +31042,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/news-images/upload-sessions/{id}/finalize:
     post:
       tags:
@@ -31889,6 +31909,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/BadRequest"
   /api/v1/news-portal/ad-placements:
@@ -43735,6 +43757,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/domains/{id}:
     get:
       tags:
@@ -43814,6 +43838,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - Tenant Domains
@@ -43864,6 +43890,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/domains/{id}/set-primary:
     post:
       tags:
@@ -43908,6 +43936,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/domains/{id}/verify:
     post:
       tags:
