@@ -2385,8 +2385,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // outbox of `sql/409`, bounded per row by a RESTRICTIVE policy and a trigger
   // (`DOMAIN_EVENTS_RETENTION_FLOOR_POLICY`, `DOMAIN_EVENTS_RETENTION_TRIGGERS`).
   // UPDATE and TRUNCATE stay absent: `checkRuntimeRoleGrants` enforces the exact
-  // set both ways.
-  awcms_domain_events: ["SELECT", "INSERT", "DELETE"],
+  // set both ways. INSERT is column-only since sql/1540: see
+  // WORKER_COLUMN_GRANTS.
+  awcms_domain_events: ["SELECT", "DELETE"],
   // DELETE added by `sql/097` (Issue #468) for
   // `bun run domain-events:deliveries:purge`.
   awcms_domain_event_deliveries: ["SELECT", "INSERT", "UPDATE", "DELETE"],
@@ -3032,6 +3033,27 @@ export const WORKER_COLUMN_GRANTS: Record<
   string,
   Partial<Record<"SELECT" | "INSERT" | "UPDATE", string[]>>
 > = {
+  // sql/1540: the columns `appendDomainEvent` writes. `id`, `event_sequence` and
+  // `recorded_at` keep their defaults (log order and the retention clock).
+  awcms_domain_events: {
+    INSERT: [
+      "tenant_id",
+      "event_type",
+      "event_version",
+      "aggregate_type",
+      "aggregate_id",
+      "aggregate_version",
+      "order_key",
+      "correlation_id",
+      "causation_id",
+      "producer_module",
+      "schema_ref",
+      "actor_tenant_user_id",
+      "actor_profile_id",
+      "payload",
+      "occurred_at"
+    ]
+  },
   // The #1145 audit, M4 and L-5: the social enqueue path and dispatcher honour a
   // tenant's decision to switch the module off, so they read the enablement flag.
   // Exactly the columns `resolveModuleEnabled` selects; never `disable_reason`
@@ -4742,6 +4764,12 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     table: "awcms_omes_jobs",
     expression:
       "((state = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text])) AND (updated_at < (now() - '14 days'::interval)) AND (operation_request_id IS NULL) AND (NOT (EXISTS ( SELECT 1 FROM awcms_omes_worker_results r WHERE ((r.tenant_id = awcms_omes_jobs.tenant_id) AND (r.server_id = awcms_omes_jobs.server_id) AND (r.idempotency_key = awcms_omes_jobs.idempotency_key))))))"
+  },
+  // sql/1540: an inbox conversation is purged only past the shortest retention
+  // its descriptor allows.
+  {
+    table: "awcms_inbox_conversations",
+    expression: "(last_inbound_at < (now() - '30 days'::interval))"
   }
 ].map(({ table, expression }) => ({
   table,
@@ -5572,16 +5600,24 @@ export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
- * sql/1520 (Issue #2561): the worker role appends a reply event of an inbox
- * source only for a registered (source key, module) pair.
+ * sql/1520 (Issue #2561) and sql/1540: which events the worker role may append
+ * where the conversation projection reads them, and the clock of its
+ * conversation delete floor (`AGE_PURGE_FLOOR_POLICIES`).
  */
-export const INBOX_WORKER_REPLY_TRIGGERS: readonly PinnedTrigger[] = [
+export const INBOX_WORKER_WRITE_TRIGGERS: readonly PinnedTrigger[] = [
   {
     table: "awcms_domain_events",
     trigger: "awcms_domain_events_inbox_worker_reply",
     fn: "awcms_inbox_guard_worker_reply_event",
     events: "insert",
-    body: "BEGIN IF NEW.event_type <> 'awcms.inbox_source.reply.recorded' OR NOT awcms_inbox_is_worker() THEN RETURN NEW; END IF; IF NOT EXISTS ( SELECT 1 FROM public.awcms_inbox_worker_reply_sources s WHERE s.source_key = NEW.payload->>'sourceKey' AND s.module_key = NEW.producer_module ) THEN RAISE EXCEPTION 'awcms_inbox: WORKER_REPLY_SOURCE_NOT_REGISTERED' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
+    body: "BEGIN IF NEW.event_type NOT IN ( 'awcms.inbox_source.reply.recorded', 'awcms.inbox_source.consent.changed', 'awcms.inbox_source.contact.erased', 'awcms.telegram_engagement.consent.changed', 'awcms.website_engagement.submission.withdrawn' ) OR NOT awcms_inbox_is_worker() OR pg_has_role( current_user, (SELECT c.relowner FROM pg_class c WHERE c.oid = TG_RELID), 'USAGE' ) THEN RETURN NEW; END IF; IF NEW.event_type = 'awcms.telegram_engagement.consent.changed' THEN RAISE EXCEPTION 'awcms_inbox: WORKER_EVENT_TYPE_REFUSED' USING ERRCODE = '42501'; END IF; IF NEW.event_type = 'awcms.website_engagement.submission.withdrawn' THEN IF NEW.producer_module <> 'website_engagement' OR NEW.aggregate_type <> 'website_engagement_submission' OR lower(NEW.payload->>'submissionId') IS DISTINCT FROM NEW.aggregate_id::text OR NOT EXISTS ( SELECT 1 FROM public.awcms_engagement_submissions w WHERE w.tenant_id = NEW.tenant_id AND w.id = NEW.aggregate_id AND w.status = 'withdrawn' ) THEN RAISE EXCEPTION 'awcms_inbox: WORKER_WITHDRAWAL_NOT_STORED' USING ERRCODE = '42501'; END IF; RETURN NEW; END IF; IF NOT EXISTS ( SELECT 1 FROM public.awcms_inbox_worker_reply_sources s WHERE s.source_key = NEW.payload->>'sourceKey' AND s.module_key = NEW.producer_module AND s.event_type = NEW.event_type ) THEN RAISE EXCEPTION 'awcms_inbox: WORKER_SOURCE_EVENT_NOT_REGISTERED' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_inbox_conversations",
+    trigger: "awcms_inbox_conversations_worker_inbound_guard",
+    fn: "awcms_inbox_conversations_worker_inbound_guard",
+    events: "update",
+    body: "BEGIN IF NEW.last_inbound_at < OLD.last_inbound_at AND awcms_inbox_is_worker() THEN RAISE EXCEPTION 'awcms_inbox: WORKER_INBOUND_TIME_ONLY_MOVES_FORWARD' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -5789,6 +5825,19 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     triggers: [
       "awcms_domain_events_delete_floor",
       "awcms_domain_events_inbox_worker_reply"
+    ]
+  },
+  {
+    // sql/1540 pins the inbound-time guard above; sql/384 (the three guards) and
+    // sql/418 (the wake hints) are the rest of the set.
+    table: "awcms_inbox_conversations",
+    triggers: [
+      "awcms_inbox_conversations_guard",
+      "awcms_inbox_conversations_state_provenance",
+      "awcms_inbox_conversations_wake_insert",
+      "awcms_inbox_conversations_wake_update",
+      "awcms_inbox_conversations_worker_guard",
+      "awcms_inbox_conversations_worker_inbound_guard"
     ]
   },
 
@@ -13053,7 +13102,7 @@ export async function checkWorkerSetupRoleGrants(
 
       for (const pin of [
         ...DOMAIN_EVENTS_RETENTION_TRIGGERS,
-        ...INBOX_WORKER_REPLY_TRIGGERS
+        ...INBOX_WORKER_WRITE_TRIGGERS
       ]) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -17887,7 +17936,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
   ENGAGEMENT_SUBMISSION_TRIGGERS,
-  INBOX_WORKER_REPLY_TRIGGERS,
+  INBOX_WORKER_WRITE_TRIGGERS,
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,

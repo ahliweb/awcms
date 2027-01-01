@@ -180,7 +180,8 @@ describeOrSkip(
             has_table_privilege(${APP_ROLE_NAME}, ${ledger.table}, 'TRUNCATE') AS app_trunc,
             has_table_privilege('awcms_worker', ${ledger.table}, 'DELETE') AS worker_del,
             has_table_privilege('awcms_worker', ${ledger.table}, 'UPDATE') AS worker_upd,
-            has_table_privilege('awcms_worker', ${ledger.table}, 'INSERT') AS worker_ins
+            -- column-only on the outbox since sql/1540
+            has_any_column_privilege('awcms_worker', ${ledger.table}, 'INSERT') AS worker_ins
         `) as Record<string, boolean>[];
 
         expect({ table: ledger.table, ...rows[0] } as Record<

@@ -140,3 +140,16 @@ only for such a source.
 The guard covers reply events only. No neutral source should be declared until
 the other event types the worker role can append are restricted too. Without a
 separate worker login the guard does not apply.
+
+## Amendment — further limits on what the worker role writes
+
+`sql/1540` applies the same registration rule to the neutral consent and erasure
+events: one row per (source key, event type) in
+`awcms_inbox_worker_reply_sources`, with the producer module. A row of
+`sql/1520` keeps meaning the reply event. This meets the condition of the
+amendment above, that the other event types are restricted before a neutral
+source is declared, for the types that decide customer state and response times.
+The worker role also appends no Telegram consent event, appends a website
+withdrawal event only for a submission stored as withdrawn, sets neither `id`,
+`event_sequence` nor `recorded_at` of a new event, and deletes only a
+conversation that has been quiet for 30 days.
