@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:d594e2548d2e37f0ee93bf9a4e1e17d19abd2b632217a21920dd0231ab039ab4 -->
+<!-- i18n-source-hash: sha256:27e8c53f7ce531214d59fa0c0dee91ba55b1f216bfa37027779a6d5779a60f03 -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
@@ -202,6 +202,7 @@ Migrasinya hanya menambah. Rilis sebelumnya mengabaikan tabel dan kolom baru.
 - **Satu node bermasalah dengan kuncinya:** kembalikan ke `shared` dan pulihkan nilai lama di node, selama masa peralihan terbuka.
 - **Seluruh rilis ditarik setelah ada node yang pindah:** rilis sebelumnya hanya mengenal rahasia bersama, jadi node yang sudah pindah ditolak sampai nilai lamanya dipulihkan. Simpan rahasia bersama di server dan siapkan untuk setiap node sampai tanggal akhir.
 - **Setelah tanggal akhir:** mundurkan tanggalnya, selama rahasia bersama masih ada. Setelah dihapus tidak ada jalan kembali kecuali rahasia bersama baru di setiap node.
+- **`security:readiness` setelah `sql/1560`:** rilis sebelumnya tidak mengenal hak `awcms_sync_node_keys` yang dipersempit, jadi pemeriksaan hak peran runtime-nya gagal dan menyebut tabel itu. Itu wajar pada rollback; aplikasi yang berjalan tidak membaca tabel tersebut. Jangan melebarkan hak agar pemeriksaan lama lolos.
 
 ## Konsekuensi
 
@@ -265,8 +266,12 @@ Slice 1 sampai 3 berurutan. Slice 5 harus terbit sebelum ada operator yang dimin
 Keputusan di atas tidak berubah. Yang ditetapkan atau digeser oleh slice pertama:
 
 - **Migrasi** `1560_awcms_sync_node_keys_schema.sql`; 1120 sudah terpakai. Nomor yang disebut untuk slice berikutnya juga sudah terpakai, jadi masing-masing mengambil nomor kosong berikutnya.
-- **`INSERT` menunggu slice 3** (bagian 2 menyebutnya). Belum ada yang menerbitkan kunci, jadi `awcms_app` belum mendapatkannya. Slice 3 memberikannya lewat migrasinya, bersama kode yang menulis dan deklarasi `boundedByDesign` bagian 9 di deskriptor modul (deskriptor hanya boleh mendeklarasikan tabel yang ditulis kodenya).
+- **`INSERT` menunggu slice 3** (bagian 2 menyebutnya). Belum ada yang menerbitkan kunci, jadi `awcms_app` belum mendapatkannya. Slice 3 memberikannya lewat migrasinya sebagai `INSERT` tingkat kolom pada kolom yang dibutuhkan kunci baru, bukan pada tabel, bersama kode yang menulis dan deklarasi `boundedByDesign` bagian 9 di deskriptor modul (deskriptor hanya boleh mendeklarasikan tabel yang ditulis kodenya).
 - **Id kunci di kabel dan di baris yang ditandatangani:** 32 digit heksadesimal huruf kecil yang dibawa teks kunci, tanpa tanda hubung. Node membacanya dari kuncinya sendiri.
 - **Fungsi pembaca:** `awcms_sync_node_keys_live(tenant, node_code)`, milik peran NOLOGIN `awcms_sync_node_key_reader`.
 - **`config:validate`** memeriksa ring yang diisi. Menerima ring tanpa rahasia bersama (bagian 9) digeser ke slice 2, slice pertama yang rutenya menerima kunci node; sebelum itu, deployment seperti itu tidak bisa sinkron.
-- **`security:readiness`** mematok hak, fungsi, trigger, dan peran pemilik. Dua pemeriksaan yang butuh kunci hidup (ring hilang atau dipakai bersama, kunci yang tidak terdekripsi) digeser ke slice 3, slice pertama yang menerbitkan kunci.
+- **`security:readiness`** mematok hak, fungsi, trigger, dan peran pemilik, serta persis kolom yang boleh di-update `awcms_app`. Dua pemeriksaan yang butuh kunci hidup (ring hilang atau dipakai bersama, kunci yang tidak terdekripsi) digeser ke slice 3, slice pertama yang menerbitkan kunci.
+- **Bentuk tersimpan:** database hanya menerima amplop `field-encryption.ts` (`v2:…`, paling banyak 1024 karakter) untuk kunci yang belum dicabut, jadi kunci yang tidak pernah dienkripsi tidak bisa disimpan. Versi amplop berikutnya membutuhkan migrasi pada check itu.
+- **Terikat juga pada node:** associated data-nya adalah tujuan `sync_storage.node_key`, tenant, dan `<id node>:<id kunci>` sebagai id baris (`syncNodeKeyFieldContext`), bukan id kunci saja seperti bagian 2. Ciphertext atau baris yang dipindah ke node lain tidak dapat didekripsi.
+- **Pelaku dan akhir masa:** `created_by` dan `revoked_by` adalah tenant user dari tenant yang sama (kunci asing gabungan), dan pencabutan wajib beralasan. Baris yang sudah dicabut final di semua kolom, `first_used_at` ditulis sekali dan `overlap_days` tidak berubah setelah dibuat.
+- **Yang diterima fungsi v3:** kode node yang hanya ASCII tercetak (node dengan karakter lain pada kodenya harus diganti nama sebelum bisa menandatangani versi 3), teks kunci persis `awcmsn_<id kunci>_<43 karakter base64url>` dengan id kunci dari baris yang ditandatangani, dan tanda tangan 64 digit heksadesimal huruf kecil.

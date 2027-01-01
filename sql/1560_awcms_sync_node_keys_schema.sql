@@ -12,7 +12,8 @@
 --     and end. It has no DELETE. It has no INSERT yet: nothing issues a key, so
 --     the migration of the slice that does grants it. `awcms_worker` gets
 --     nothing.
---   * A trigger keeps a key from moving, coming back or lasting longer, and lets
+--   * A trigger keeps a key from moving, coming back or lasting longer (a
+--     revoked row is final, the first use is written once), and lets
 --     `awcms_app` change the ciphertext only to NULL.
 --   * `awcms_sync_nodes` gets the scheme of the node and the two report columns.
 --
@@ -56,12 +57,23 @@ CREATE TABLE IF NOT EXISTS awcms_sync_node_keys (
         ciphertext IS NOT NULL
         AND ring_key_id IS NOT NULL
         AND ring_key_id = split_part(ciphertext, ':', 2)
+        -- The envelope form of field-encryption.ts, so that a key that was
+        -- never encrypted cannot be stored.
+        AND ciphertext ~ '^v2:[a-z0-9]{1,8}:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$'
+        AND char_length(ciphertext) <= 1024
       ELSE ciphertext IS NULL AND ring_key_id IS NULL
     END
   ),
   CONSTRAINT awcms_sync_node_keys_revocation_check CHECK (
-    revoked_at IS NOT NULL OR (revoked_by IS NULL AND revoke_reason IS NULL)
+    (revoked_at IS NULL AND revoked_by IS NULL AND revoke_reason IS NULL)
+    OR (revoked_at IS NOT NULL AND revoke_reason IS NOT NULL)
   ),
+  CONSTRAINT awcms_sync_node_keys_created_by_fk
+    FOREIGN KEY (tenant_id, created_by)
+    REFERENCES awcms_tenant_users (tenant_id, id),
+  CONSTRAINT awcms_sync_node_keys_revoked_by_fk
+    FOREIGN KEY (tenant_id, revoked_by)
+    REFERENCES awcms_tenant_users (tenant_id, id),
   CONSTRAINT awcms_sync_node_keys_reason_check
     CHECK (char_length(revoke_reason) BETWEEN 1 AND 500)
 );
@@ -72,6 +84,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS awcms_sync_node_keys_slot_key
 
 CREATE INDEX IF NOT EXISTS awcms_sync_node_keys_node_idx
   ON awcms_sync_node_keys (tenant_id, node_id);
+
+CREATE INDEX IF NOT EXISTS awcms_sync_node_keys_created_by_idx
+  ON awcms_sync_node_keys (tenant_id, created_by);
+
+CREATE INDEX IF NOT EXISTS awcms_sync_node_keys_revoked_by_idx
+  ON awcms_sync_node_keys (tenant_id, revoked_by)
+  WHERE revoked_by IS NOT NULL;
 
 ALTER TABLE awcms_sync_node_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE awcms_sync_node_keys FORCE ROW LEVEL SECURITY;
@@ -106,16 +125,20 @@ BEGIN
      OR NEW.node_id IS DISTINCT FROM OLD.node_id
      OR NEW.slot IS DISTINCT FROM OLD.slot
      OR NEW.created_at IS DISTINCT FROM OLD.created_at
-     OR NEW.created_by IS DISTINCT FROM OLD.created_by THEN
+     OR NEW.created_by IS DISTINCT FROM OLD.created_by
+     OR NEW.overlap_days IS DISTINCT FROM OLD.overlap_days THEN
     RAISE EXCEPTION 'a sync node key does not change its identity or creation'
       USING ERRCODE = '23514';
   END IF;
 
-  IF OLD.revoked_at IS NOT NULL
-     AND (NEW.revoked_at IS DISTINCT FROM OLD.revoked_at
-          OR NEW.revoked_by IS DISTINCT FROM OLD.revoked_by
-          OR NEW.revoke_reason IS DISTINCT FROM OLD.revoke_reason) THEN
+  IF OLD.revoked_at IS NOT NULL AND NEW IS DISTINCT FROM OLD THEN
     RAISE EXCEPTION 'a revoked sync node key is final'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD.first_used_at IS NOT NULL
+     AND NEW.first_used_at IS DISTINCT FROM OLD.first_used_at THEN
+    RAISE EXCEPTION 'the first use of a sync node key is written once'
       USING ERRCODE = '23514';
   END IF;
 

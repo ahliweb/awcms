@@ -192,6 +192,21 @@ const V3_PATH_PATTERN = /^\/[!-"$->@-~]*$/;
 const V3_KEY_ID_PATTERN = /^[0-9a-f]{32}$/;
 const V3_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const V3_NONCE_PATTERN = /^[A-Za-z0-9_.:-]{16,128}$/;
+/** Printable ASCII: the code travels in a header. */
+const V3_NODE_CODE_PATTERN = /^[ -~]+$/;
+/** The 32 random bytes of a key text, base64url without padding. */
+const V3_KEY_RANDOM_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const V3_SIGNATURE_PATTERN = /^[0-9a-f]{64}$/;
+
+/** `awcmsn_<key id>_<random>`, with the key id of the signed lines. */
+function isSyncNodeKeyText(key: string, keyId: string): boolean {
+  const prefix = `awcmsn_${keyId}_`;
+
+  return (
+    key.startsWith(prefix) &&
+    V3_KEY_RANDOM_PATTERN.test(key.slice(prefix.length))
+  );
+}
 
 export type SyncSignatureV3Input = {
   method: string;
@@ -218,8 +233,7 @@ export function buildSyncSignatureMaterialV3(
     !V3_METHOD_PATTERN.test(method) ||
     !V3_PATH_PATTERN.test(path) ||
     !isTenantIdUuid(tenantId) ||
-    nodeCode === "" ||
-    /[\r\n\0]/.test(nodeCode) ||
+    !V3_NODE_CODE_PATTERN.test(nodeCode) ||
     !V3_KEY_ID_PATTERN.test(keyId) ||
     !V3_TIMESTAMP_PATTERN.test(timestamp) ||
     !V3_NONCE_PATTERN.test(nonce)
@@ -247,20 +261,26 @@ export function computeSyncSignatureV3(
 ): string {
   const material = buildSyncSignatureMaterialV3(input);
 
-  if (material === null || key === "") {
-    throw new Error("computeSyncSignatureV3: a signed field is malformed.");
+  if (material === null || !isSyncNodeKeyText(key, input.keyId)) {
+    throw new Error(
+      "computeSyncSignatureV3: a signed field or the key is malformed."
+    );
   }
 
   return createHmac("sha256", key).update(material).digest("hex");
 }
 
-/** Fail-closed: a malformed field, an empty key or a wrong signature is `false`. */
+/** Fail-closed: a malformed field, key or signature, or a wrong one, is `false`. */
 export function verifySyncSignatureV3(
   key: string,
   input: SyncSignatureV3Input,
   providedSignature: string
 ): boolean {
-  if (key === "" || buildSyncSignatureMaterialV3(input) === null) {
+  if (
+    buildSyncSignatureMaterialV3(input) === null ||
+    !isSyncNodeKeyText(key, input.keyId) ||
+    !V3_SIGNATURE_PATTERN.test(providedSignature)
+  ) {
     return false;
   }
 

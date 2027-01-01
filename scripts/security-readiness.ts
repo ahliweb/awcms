@@ -99,6 +99,7 @@ import {
 } from "./lib/channel-secret-access-readiness";
 import {
   findSyncNodeKeyRightFindings,
+  SYNC_NODE_KEY_APP_UPDATE_COLUMNS,
   SYNC_NODE_KEY_FUNCTION,
   SYNC_NODE_KEY_GUARD_TRIGGER,
   SYNC_NODE_KEY_READER_COLUMN_GRANTS,
@@ -1132,12 +1133,15 @@ export const GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<string, string[]> = {
 const RLS_FREE_TABLES = new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES));
 
 /**
- * Narrowed tenant tables whose UPDATE is column-level by design. Each must have
- * its own check of the exact column set, because this one does not compare it.
+ * Narrowed tenant tables whose UPDATE is column-level by design, with the exact
+ * columns `awcms_app` may update.
  */
-const COLUMN_UPDATE_NARROWED_TABLES: ReadonlySet<string> = new Set([
-  SYNC_NODE_KEY_TABLE
-]);
+const NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<
+  string,
+  readonly string[]
+> = {
+  [SYNC_NODE_KEY_TABLE]: SYNC_NODE_KEY_APP_UPDATE_COLUMNS
+};
 
 /**
  * Tenant-scoped tables whose runtime privileges are deliberately NARROWER than
@@ -2104,7 +2108,10 @@ export async function checkRuntimeRoleGrants(
     // `has_column_privilege` is true for a table-wide grant as well, so this is
     // the effective set, not only the column-level ACL.
     const updatableColumns = new Map<string, string[]>();
-    const columnGrantTables = Object.keys(columnUpdateGrants);
+    const columnGrantTables = [
+      ...Object.keys(columnUpdateGrants),
+      ...Object.keys(NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS)
+    ];
 
     if (columnGrantTables.length > 0) {
       const columnRows = (await sql`
@@ -2241,12 +2248,31 @@ export async function checkRuntimeRoleGrants(
         if (row.col_refs && !row.refs) excess.push("column-level REFERENCES");
         if (row.col_ins && !privileges.INSERT)
           excess.push("column-level INSERT");
-        if (
-          row.col_upd &&
-          !privileges.UPDATE &&
-          !COLUMN_UPDATE_NARROWED_TABLES.has(row.relname)
-        )
-          excess.push("column-level UPDATE");
+        const narrowedColumns =
+          NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS[row.relname];
+
+        if (narrowedColumns === undefined) {
+          if (row.col_upd && !privileges.UPDATE)
+            excess.push("column-level UPDATE");
+        } else {
+          // A table-wide UPDATE is already excess against the declaration above.
+          const actual = updatableColumns.get(row.relname) ?? [];
+          const extra = actual.filter(
+            (column) => !narrowedColumns.includes(column)
+          );
+          const absent = narrowedColumns.filter(
+            (column) => !actual.includes(column)
+          );
+
+          if (extra.length > 0) {
+            excess.push(`UPDATE on column(s) ${extra.join(", ")}`);
+          }
+          if (absent.length > 0) {
+            underGranted.push(
+              `${row.relname} (missing column-level UPDATE on ${absent.join(", ")})`
+            );
+          }
+        }
 
         if (excess.length > 0) {
           overGranted.push(

@@ -15,7 +15,7 @@ import {
 } from "../src/modules/sync-storage/domain/sync-hmac";
 
 const KEY =
-  "awcmsn_000102030405060708090a0b0c0d0e0f_test-vector-only-not-a-real-key-000000000";
+  "awcmsn_000102030405060708090a0b0c0d0e0f_test-vector-only-not-a-real-key-00000000000";
 
 const BASE: SyncSignatureV3Input = {
   method: "POST",
@@ -32,7 +32,7 @@ const VECTORS: readonly [string, SyncSignatureV3Input, string][] = [
   [
     "a push with a JSON body",
     BASE,
-    "4662d1a000af5144e3e90270a9b6288ff4815279b21ec940f6c842470e2cd39a"
+    "ad14a541d0527f409e07c0e922226b3491aa75ff61a51cea7b96fdf93477447d"
   ],
   [
     "a GET with an empty body",
@@ -43,19 +43,19 @@ const VECTORS: readonly [string, SyncSignatureV3Input, string][] = [
       nonce: "nonce_0000.000:2",
       body: ""
     },
-    "413cca491ae98bfb038dc01baa5989f393e7c75a28f5c578a0d543019a4ce365"
+    "815783b7070fafb20b1f455a30f9f54a09e020e566a299c4c8eeb31bf071d8bb"
   ],
   [
-    "non-ASCII node code and body",
+    "printable node code and non-ASCII body",
     {
       ...BASE,
       path: "/api/v1/sync/objects",
-      nodeCode: "gudang:é",
+      nodeCode: "gudang: utama/1",
       timestamp: "2027-12-31T23:59:59Z",
       nonce: "nonce-0000000003",
       body: '{"note":"héllo ☃"}'
     },
-    "e5f771369690bc96469e81d82922392506c0e0daa1b78e50751601f199f28e53"
+    "656895b19bcdbc2cb58369ff94f7f99b3ae46ef14e7b73932abc6d19ca8bb972"
   ]
 ];
 
@@ -112,6 +112,25 @@ describe("sync signature v3", () => {
     expect(verifySyncSignatureV3("", BASE, signature)).toBe(false);
     expect(verifySyncSignatureV3(KEY, BASE, signature.slice(2))).toBe(false);
     expect(verifySyncSignatureV3(KEY, BASE, "")).toBe(false);
+    expect(verifySyncSignatureV3(KEY, BASE, signature.toUpperCase())).toBe(
+      false
+    );
+  });
+
+  test("refuses a key text that is not the key of the signed key id", () => {
+    const random = KEY.slice(-43);
+
+    for (const key of [
+      "",
+      random,
+      `awcmsn_${"f".repeat(32)}_${random}`,
+      KEY.slice(0, -1),
+      `${KEY}0`,
+      `${KEY.slice(0, -1)}+`
+    ]) {
+      expect(() => computeSyncSignatureV3(key, BASE)).toThrow();
+      expect(verifySyncSignatureV3(key, BASE, VECTORS[0]![2])).toBe(false);
+    }
   });
 
   test("a v2 signature is not a v3 signature", () => {
@@ -139,6 +158,8 @@ describe("sync signature v3", () => {
       { nodeCode: "" },
       { nodeCode: "a\nb" },
       { nodeCode: "a\rb" },
+      { nodeCode: "gudang:é" },
+      { nodeCode: "a\tb" },
       { keyId: "00010203-0405-0607-0809-0a0b0c0d0e0f" },
       { keyId: "F".repeat(32) },
       { timestamp: "2027-01-02T03:04:05.000Z" },

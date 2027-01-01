@@ -8,6 +8,7 @@
 import {
   resolveKeyRing,
   STRICT_KEY_RING_OPTIONS,
+  type FieldContext,
   type KeyRingResult
 } from "../../../lib/security/field-encryption";
 
@@ -21,4 +22,23 @@ export function resolveSyncNodeKeyRing(
     },
     STRICT_KEY_RING_OPTIONS
   );
+}
+
+export const SYNC_NODE_KEY_PURPOSE = "sync_storage.node_key";
+
+/**
+ * What a stored key is bound to: tenant, node and key. A ciphertext that is
+ * copied to another row, or a row that is moved to another node, does not
+ * decrypt. The ids are the texts the database returns.
+ */
+export function syncNodeKeyFieldContext(
+  tenantId: string,
+  nodeId: string,
+  keyId: string
+): FieldContext {
+  return {
+    purpose: SYNC_NODE_KEY_PURPOSE,
+    tenantId,
+    rowId: `${nodeId}:${keyId}`
+  };
 }
