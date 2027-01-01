@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 528   |
+| Migrations                          | 530   |
 | `awcms_*` tables                    | 328   |
 | Tables with `FORCE` RLS             | 305   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1571  |
+| Test files                          | 1572  |
 | Route files                         | 805   |
-| ADR                                 | 420   |
+| ADR                                 | 422   |
 
 ### Modules
 
@@ -594,6 +594,8 @@
 | 526 | `sql/1540_awcms_worker_write_limits.sql`                                  |
 | 527 | `sql/1550_awcms_inbox_website_withdrawal_aggregate_type.sql`              |
 | 528 | `sql/1560_awcms_sync_node_keys_schema.sql`                                |
+| 529 | `sql/1580_awcms_executed_erasures_stops.sql`                              |
+| 530 | `sql/1581_awcms_executed_erasures_stops_backfill.sql`                     |
 
 ### Tables & Row-Level Security
 
@@ -934,7 +936,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1034       |
 | `e2e`         | 66         |
-| `integration` | 469        |
+| `integration` | 470        |
 | `unit`        | 2          |
 
 ### Routes

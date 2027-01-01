@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:1244e6b20f4f9baed71abc8bef35b0f4fa351158ba7629e6b61ccbc75b1c93b2 -->
+<!-- i18n-source-hash: sha256:651992c9a9d2bab4b6d7eb8718e828513a2ef83936ba99ef0bd5814e752b976a -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -17,8 +17,9 @@ langkah 1, `sql/1250`), purge baris Telegram, push, WhatsApp, dan surel (#2463, 
 permintaan komisi, dan prospek (#2463, langkah 5; `sql/1310` dan `sql/1311`), catatan
 permintaan subjek data (#2463; `sql/1320`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
 pengguna dan daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai
-pembacaan sensitif). **Belum dibangun:** penggajian (bagian 5) dan
-pengulangan setelah pemulihan (#2437). Purge yang tetap tanpa pertanyaan berada di luar
+pembacaan sensitif). Pengulangan setelah pemulihan ada di
+[ADR-0210](0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md) (#2437).
+**Belum dibangun:** penggajian (bagian 5). Purge yang tetap tanpa pertanyaan berada di luar
 cakupan (bagian 7 butir 9). Semua itu bukan pengaman sebelum
 dibangun.
 
