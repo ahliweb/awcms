@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "b34ef90dbe5cd76c7c361f28a78b4251e55e9fda7e2da9c7e642fc4ae68522aa",
-  "contentSha256": "9bbf7f6e84e580cf620e0aa44ca75e3fb016447c6e41749e732d490897fb76c2",
+  "contractSha256": "04930e0aec5501215926ec9690be9cc658dc54707b7706adab42a77d6bd110d6",
+  "contentSha256": "cc0e117c63a553886502ab61dd7f3e372bbea09158370d7a5e6e3387f0214a9c",
   "summary": {
     "operations": 856,
     "fixtures": 2237,
@@ -4151,6 +4151,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogDeleteAd"
@@ -4587,6 +4590,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateInternalTagLinkSettings",
@@ -4683,6 +4689,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogCreateMenu",
@@ -4729,6 +4738,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateMenu",
@@ -4777,6 +4789,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogDeleteMenu"
@@ -7297,6 +7312,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateSettings",
@@ -7365,6 +7383,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogCreateTemplate",
@@ -7400,6 +7421,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateTemplate",
@@ -7437,6 +7461,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogDeleteTemplate"
@@ -7517,6 +7544,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogCreateTerm",
@@ -7561,6 +7591,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateTerm",
@@ -7600,6 +7633,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogDeleteTerm"
@@ -7648,6 +7684,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateTheme",
@@ -7713,6 +7752,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogCreateWidget",
@@ -7749,6 +7791,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateWidget",
@@ -7788,6 +7833,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogDeleteWidget"

@@ -699,6 +699,30 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/workflows/tasks/{id}/reassign":
           "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/ads/{id}":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/internal-tag-links/settings":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/menus":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/menus/{id}":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/settings":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/templates":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/templates/{id}":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/terms":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/terms/{id}":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/theme":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/widgets":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/blog/widgets/{id}":
+          "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/offices/{id}/restore":
           "ADR-0193 step 4 wave 5 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/workflows/definitions":

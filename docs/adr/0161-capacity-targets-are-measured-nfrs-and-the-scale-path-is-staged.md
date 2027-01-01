@@ -90,9 +90,12 @@ This is a dated note. The Decision text above is not rewritten. It restates how 
 - **No invariant relaxed.** Cacheability stays a fail-closed allow-list per surface (§6, ADR-0042). Raising `APP_PROCESS_COUNT` above 1 stays gated by ADR-0172 and does not substitute for the hit ratio or for lowering CPU per request.
 - **Where the comparison is documented.** [`load-testing.md`](../awcms/load-testing.md) (the "Comparing with ADR-0161" table) carries the matching wording.
 
-## Amendment 2026-12-30 (Proposed): which reads may use a replica at S2
+## Amendment 2026-12-30 (Accepted 2027-01-02): which reads may use a replica at S2
 
-**This amendment is Proposed. It binds nobody until the owner accepts it.** It drafts the read-routing part of the "decision on replica topology" that §4 asks for before S2 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)). It adds no replica and no code, and it does not start S2.
+- **Decision maker:** the owner, in the standard choice dialog of 2027-01-02 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)): "Accept (Recommended)".
+- **Accepted:** the amendment as proposed on 2026-12-30, with the 5-second limit unchanged. The acceptance adds no replica and no code.
+
+**This amendment is Accepted (2027-01-02).** It drafts the read-routing part of the "decision on replica topology" that §4 asks for before S2 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)). It adds no replica and no code, and it does not start S2.
 
 **Why a rule is needed.** PostgreSQL streaming replication is asynchronous by default. A request that writes and then reads from a standby can get the old value: a record just saved, or a permission just revoked.
 
@@ -158,6 +161,6 @@ Part A must end within the 30 seconds of the delay. Past that, step 3 fails; it 
 
 ### Open for the owner
 
-- Accept, change or refuse this amendment.
-- The 5-second limit.
+- Accepted 2027-01-02 as proposed (see the decision record above).
+- The 5-second limit: accepted with the amendment on 2027-01-02.
 - The topology itself (how many standbys, where, and failover) stays open and waits for the measured baseline (#1283).

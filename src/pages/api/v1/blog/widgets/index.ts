@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -34,89 +26,50 @@ const CONFIGURE_GUARD = {
 };
 
 /** `GET /api/v1/blog/widgets` (Issue #542) — list this tenant's non-deleted widgets, `?position=` optional filter. */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  prepare: ({ url }) => {
+    const positionParam = url.searchParams.get("position");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const positionParam = url.searchParams.get("position");
-
-  if (positionParam !== null && !isWidgetPosition(positionParam)) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "position must be one of header, sidebar, footer, content_before, content_after."
-    );
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (positionParam !== null && !isWidgetPosition(positionParam)) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "position must be one of header, sidebar, footer, content_before, content_after."
+      );
     }
+    return { positionParam };
+  },
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, prepared }) => {
+    const { positionParam } = prepared;
 
     const widgets = await listWidgets(tx, tenantId, {
       position: positionParam ?? undefined
     });
 
     return ok({ widgets });
-  });
-};
+  }
+});
 
 /** `POST /api/v1/blog/widgets` (Issue #542) — create a widget. Not idempotent. */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateCreateWidgetInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const validation = validateCreateWidgetInput(bodyRead.value);
+    return { validation };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -153,5 +106,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(widget);
-  });
-};
+  }
+});

@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -34,74 +26,55 @@ const CONFIGURE_GUARD = {
 };
 
 /** `PATCH /api/v1/blog/menus/{id}` (Issue #542). `name` and/or `items` (full replace) may be sent independently. */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
+export const PATCH = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const id = params.id;
+    if (!id) return fail(400, "VALIDATION_ERROR", "Menu id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const bodyRead = await readJsonBody<Record<string, unknown>>(request);
 
-  if (!id) {
-    return fail(400, "VALIDATION_ERROR", "Menu id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody<Record<string, unknown>>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = bodyRead.value;
-  const record = body ?? {};
-
-  if (
-    record.name !== undefined &&
-    (typeof record.name !== "string" || record.name.trim().length === 0)
-  ) {
-    return fail(400, "VALIDATION_ERROR", "name must be a non-empty string.");
-  }
-
-  let items: MenuItemInput[] | undefined;
-
-  if (record.items !== undefined) {
-    const itemsResult = validateMenuItemsInput(record.items);
-
-    if (!itemsResult.valid) {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "Menu items are invalid.",
-        {},
-        itemsResult.errors
-      );
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
 
-    items = itemsResult.value;
-  }
+    const body = bodyRead.value;
+    const record = body ?? {};
 
-  const name = typeof record.name === "string" ? record.name.trim() : undefined;
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (
+      record.name !== undefined &&
+      (typeof record.name !== "string" || record.name.trim().length === 0)
+    ) {
+      return fail(400, "VALIDATION_ERROR", "name must be a non-empty string.");
     }
+
+    let items: MenuItemInput[] | undefined;
+
+    if (record.items !== undefined) {
+      const itemsResult = validateMenuItemsInput(record.items);
+
+      if (!itemsResult.valid) {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "Menu items are invalid.",
+          {},
+          itemsResult.errors
+        );
+      }
+
+      items = itemsResult.value;
+    }
+
+    const name =
+      typeof record.name === "string" ? record.name.trim() : undefined;
+    return { id, items, name };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { id, items, name } = prepared;
+    const correlationId = locals.correlationId;
 
     const updated = await updateMenu(tx, tenantId, id, name);
 
@@ -146,56 +119,30 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
       items: currentItems.items,
       itemsTruncated: currentItems.truncated
     });
-  });
-};
+  }
+});
 
 /** `DELETE /api/v1/blog/menus/{id}` (Issue #542) — soft-delete. `reason` required, same convention as posts/pages/terms/templates. Menu items stay in place (no FK to worry about — RLS scopes them, and a soft-deleted menu's items are simply unreachable through the menu list). */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
+export const DELETE = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const id = params.id;
+    if (!id) return fail(400, "VALIDATION_ERROR", "Menu id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const bodyRead = await readJsonBody(request);
 
-  if (!id) {
-    return fail(400, "VALIDATION_ERROR", "Menu id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateDeleteReasonInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const validation = validateDeleteReasonInput(bodyRead.value);
+    return { id, validation };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { id, validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -238,5 +185,5 @@ export const DELETE: APIRoute = async ({
     });
 
     return ok({ id, deleted: true });
-  });
-};
+  }
+});

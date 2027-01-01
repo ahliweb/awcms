@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:1acf51d1591c3b104f7756fddf54e0ae6f74f147b1b3d24ced57722b7ab33621 -->
+<!-- i18n-source-hash: sha256:8f00916aeffbfa1416a7b58cc82c62007ad53eadb89f5495cc11575ba3c106b4 -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -387,6 +387,16 @@ Kredensial mesin. Sepuluh tulis factory di balik guard selain baca mendeklarasik
 Perbedaan dari main, semuanya bawaan factory. Pada route factory, jawaban ukuran body, penolakan teks yang tak dapat disimpan, serta penolakan kueri `status`, `cursor`, dan `lifecycleStatus` kini datang setelah jawaban izin (ditahan oleh `prepare`): pemanggil tanpa izin mendapat `403` dan satu baris decision log, bukan `400` atau `413` yang mendahului pemeriksaan, dan jam permintaan diambil sebelum body dibaca.
 
 Kontrak: tiga belas operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya penambahan 429), diakui di uji kontrak beku. Bukti: `tests/route-rate-limit-step4-wave6.test.ts` (tingkat sumber, tanpa DB) dan `tests/integration/route-rate-limit-step4-wave6.integration.test.ts` (handler asli).
+
+### 2027-01-02: langkah 4 gelombang 7 memindahkan route konfigurasi dan taksonomi blog ke factory
+
+Langkah 4, gelombang ketujuh, sebagian dari satu modul: 13 berkas route di bawah `src/pages/api/v1/blog` untuk iklan, menu, widget, templat, term, tema, pengaturan, dan pengaturan tautan tag internal pindah ke `defineTenantRoute` dengan pemeriksaan izin, baris audit, soft delete, antrean purge cache, kode galat, dan bentuk respons yang sama. Handler baca di berkas tersebut ikut pindah dan tidak dikenai biaya. Enam belas handler tulis menjadi terbatasi, semuanya di kelas bawaan metode `write`: mereka mengubah presentasi dan taksonomi situs, dan tidak satu pun memberikan grant atau mengangkat pembatasan. Stub pensiun `POST /blog/ads` dan `PATCH /blog/ads/{id}` (`410`, dijawab sebelum autentikasi apa pun) tidak punya principal dan tetap seperti semula, walaupun hitungan tulisan tangan mencakupnya. Ratchet turun dari 106 ke 93 berkas; tersisa 50 handler tulis tulisan tangan tanpa limiter (post dan halaman blog 13, dua stub iklan pensiun, auth 12, sync 6, tenant 5, dan 12 di 5 modul kecil), ditambah tiga route yang dibatasi helper.
+
+Kredensial mesin. Enam belas tulis factory mendeklarasikan `machineWrite: "refuse"`, yang mempertahankan jawaban pembukaan tulisan tangan (tidak meneruskan alamat klien).
+
+Perbedaan dari main, semuanya bawaan factory. Jawaban ukuran body, penolakan teks yang tak dapat disimpan, serta validasi body dan kueri yang tadinya mendahului pemeriksaan izin (`PATCH` pada term, templat, menu, widget, pengaturan, dan pengaturan tautan tag; pemeriksaan kueri `GET` pada term dan widget) kini datang setelah jawaban izin: pemanggil tanpa izin mendapat `403` dan satu baris decision log.
+
+Kontrak: enam belas operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya penambahan 429), diakui di uji kontrak beku. Bukti: `tests/route-rate-limit-step4-wave7.test.ts` (tingkat sumber, tanpa DB) dan `tests/integration/route-rate-limit-step4-wave7.integration.test.ts` (handler asli).
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 
