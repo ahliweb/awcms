@@ -376,6 +376,8 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_sync_aggregate_versions",
     "awcms_sync_conflicts",
     "awcms_sync_inbox",
+    // sql/1560 (ADR-0200): no literal writer until keys can be issued
+    "awcms_sync_node_keys",
     "awcms_sync_nodes",
     "awcms_sync_push_batches"
   ],
