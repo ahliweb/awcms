@@ -38,17 +38,20 @@ REVOKE ALL ON awcms_inbox_worker_reply_sources
   FROM PUBLIC, awcms_app, awcms_worker, awcms_setup;
 GRANT SELECT ON awcms_inbox_worker_reply_sources TO awcms_worker;
 
+-- No WHEN clause on the trigger: `security:readiness` pins guard triggers and
+-- refuses one, so the event type is tested in the function. A missing
+-- `sourceKey` matches no row, so it is refused too.
 CREATE OR REPLACE FUNCTION awcms_inbox_guard_worker_reply_event()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $function$
 BEGIN
-  IF NOT awcms_inbox_is_worker() THEN
+  IF NEW.event_type <> 'awcms.inbox_source.reply.recorded'
+     OR NOT awcms_inbox_is_worker() THEN
     RETURN NEW;
   END IF;
 
-  -- A missing sourceKey matches no row, so it is refused too.
   IF NOT EXISTS (
     SELECT 1 FROM public.awcms_inbox_worker_reply_sources s
      WHERE s.source_key = NEW.payload->>'sourceKey'
@@ -67,5 +70,4 @@ DROP TRIGGER IF EXISTS awcms_domain_events_inbox_worker_reply
 CREATE TRIGGER awcms_domain_events_inbox_worker_reply
   BEFORE INSERT ON awcms_domain_events
   FOR EACH ROW
-  WHEN (NEW.event_type = 'awcms.inbox_source.reply.recorded')
   EXECUTE FUNCTION awcms_inbox_guard_worker_reply_event();

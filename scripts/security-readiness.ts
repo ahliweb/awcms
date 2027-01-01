@@ -5570,6 +5570,20 @@ export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/**
+ * sql/1520 (Issue #2561): the worker role appends a reply event of an inbox
+ * source only for a registered (source key, module) pair.
+ */
+export const INBOX_WORKER_REPLY_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_domain_events",
+    trigger: "awcms_domain_events_inbox_worker_reply",
+    fn: "awcms_inbox_guard_worker_reply_event",
+    events: "insert",
+    body: "BEGIN IF NEW.event_type <> 'awcms.inbox_source.reply.recorded' OR NOT awcms_inbox_is_worker() THEN RETURN NEW; END IF; IF NOT EXISTS ( SELECT 1 FROM public.awcms_inbox_worker_reply_sources s WHERE s.source_key = NEW.payload->>'sourceKey' AND s.module_key = NEW.producer_module ) THEN RAISE EXCEPTION 'awcms_inbox: WORKER_REPLY_SOURCE_NOT_REGISTERED' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
+  }
+];
+
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     // sql/1180 (Issue #2404): no trigger may drop or rewrite a ledger entry.
@@ -5747,10 +5761,13 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     triggers: ["awcms_sync_conflicts_resolve_guard"]
   },
   {
-    // sql/993 (Issue #1694): the worker's DELETE floor on the outbox, and the
-    // table's ONLY trigger.
+    // sql/993 (Issue #1694): the worker's DELETE floor on the outbox.
+    // sql/1520 (Issue #2561): the worker's guard on inbox reply events.
     table: "awcms_domain_events",
-    triggers: ["awcms_domain_events_delete_floor"]
+    triggers: [
+      "awcms_domain_events_delete_floor",
+      "awcms_domain_events_inbox_worker_reply"
+    ]
   },
 
   // Issue #1937. Every remaining table that carries a trigger this file pins.
@@ -13012,7 +13029,10 @@ export async function checkWorkerSetupRoleGrants(
 
       if (eventsFloor) findings.push(eventsFloor);
 
-      for (const pin of DOMAIN_EVENTS_RETENTION_TRIGGERS) {
+      for (const pin of [
+        ...DOMAIN_EVENTS_RETENTION_TRIGGERS,
+        ...INBOX_WORKER_REPLY_TRIGGERS
+      ]) {
         const finding = await pinTriggerFunction(sql, pin);
 
         if (finding) findings.push(finding);
@@ -17839,6 +17859,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
   ENGAGEMENT_SUBMISSION_TRIGGERS,
+  INBOX_WORKER_REPLY_TRIGGERS,
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,
