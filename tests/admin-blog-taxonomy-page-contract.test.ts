@@ -193,7 +193,7 @@ describe("/admin/blog-taxonomy permission gates", () => {
     // requiring the header, this fails and forces the screen to follow.
     for (const route of ROUTES) {
       expect(
-        expectCode(await read(route), "authorizeInTransaction").toLowerCase()
+        expectCode(await read(route), "defineTenantRoute").toLowerCase()
       ).not.toContain("idempotency-key");
     }
   });

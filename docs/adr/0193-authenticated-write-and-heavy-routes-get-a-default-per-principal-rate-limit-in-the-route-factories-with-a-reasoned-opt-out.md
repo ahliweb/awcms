@@ -386,6 +386,16 @@ Differences from main, all the factory's. On the factory routes the body size an
 
 Contract: the thirteen newly limited operations reference the shared `RateLimited` (additive 429 only), acknowledged in the frozen-contract test. Evidence: `tests/route-rate-limit-step4-wave6.test.ts` (source-level, DB-free) and `tests/integration/route-rate-limit-step4-wave6.integration.test.ts` (the real handlers).
 
+### 2027-01-02: step 4 wave 7 moves the blog configuration and taxonomy routes onto the factories
+
+Step 4, seventh wave, part of one module: the 13 route files under `src/pages/api/v1/blog` for ads, menus, widgets, templates, terms, theme, settings and internal tag link settings move onto `defineTenantRoute` with the same permission checks, audit rows, soft delete, cache purge enqueues, error codes and response shapes. The read handlers in those files move with them and are not charged. Sixteen write handlers become limited, all in the method default class `write`: they edit a site's presentation and taxonomy and none confers a grant or lifts a restriction. The retired `POST /blog/ads` and `PATCH /blog/ads/{id}` stubs (`410`, answered before any authentication) have no principal and stay as they are, although the hand-rolled count includes them. The ratchet goes from 106 to 93 files; 50 hand-rolled write handlers without a limiter remain (blog posts and pages 13, the two retired ad stubs, auth 12, sync 6, tenant 5, and 12 in 5 smaller modules), plus three helper-limited routes.
+
+Machine credentials. The sixteen factory writes declare `machineWrite: "refuse"`, which keeps the answers of the hand-rolled openings (they passed no client address).
+
+Differences from main, all the factory's. The body size answer, the unstorable text refusal and the body and query validation that preceded the permission check (`PATCH` on terms, templates, menus, widgets, settings and tag link settings; the `GET` query checks on terms and widgets) now come after the permission answer: an unauthorized caller gets `403` and a decision-log row.
+
+Contract: the sixteen newly limited operations reference the shared `RateLimited` (additive 429 only), acknowledged in the frozen-contract test. Evidence: `tests/route-rate-limit-step4-wave7.test.ts` (source-level, DB-free) and `tests/integration/route-rate-limit-step4-wave7.integration.test.ts` (the real handlers).
+
 ## Appendix A — authenticated write and heavy routes with no limiter today
 
 **How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:
