@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:35f48942f5252b58b41ce022ec696e2b65ff1614ffbc2d1a05debecb84b982be -->
+<!-- i18n-source-hash: sha256:1ce2f32d180fb59a25411547d460071d681b97356a2032801e871126fb8d89f5 -->
 
 # Deploy Coolify
 
@@ -552,8 +552,11 @@ akan merusak penulisannya kecuali operator juga memilih `--user`).
 Tidak ada job lain yang menulis ke filesystem (job object-sync, news-media, dan
 OMES hanya membaca). `*_ROOT_PATH` di luar `var/` sudah dicatat sebagai
 peringatan oleh runner; dengan root read-only ia kini juga gagal pada penulisan
-pertama, sehingga peringatan itu menjadi sinyal dini. `/tmp` adalah tmpfs 64 MB
-dan dihitung terhadap batas memori.
+pertama, sehingga peringatan itu menjadi sinyal dini.
+`data-lifecycle:archive-purge` ditolak (exit 1) bila
+`DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` menunjuk ke luar `var/` atau memuat `..`,
+karena ia menghapus baris yang sudah diarsipkannya (Issue #1397). `/tmp` adalah
+tmpfs 64 MB dan dihitung terhadap batas memori.
 
 **Batas memori dan CPU.** Bawaan 512 MB dan 1 CPU untuk setiap job, diatur di
 host (environment cron): `JOB_MEMORY` dan `JOB_CPUS` untuk semua job, serta

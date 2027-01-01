@@ -37,7 +37,10 @@ case "$1" in
   rm) exit 0 ;;
   inspect)
     case "$*" in
-      *Config.Env*) printf 'APP_URL=https://example.test\\nDATABASE_URL=postgres://app:app@db/awcms\\n' ;;
+      *Config.Env*)
+        printf 'APP_URL=https://example.test\\nDATABASE_URL=postgres://app:app@db/awcms\\n'
+        if [ -n "\${FAKE_APP_ENV:-}" ]; then printf '%s\\n' "$FAKE_APP_ENV"; fi
+        ;;
       *) echo fake-container-id ;;
     esac
     ;;
@@ -340,6 +343,66 @@ describe("run-job.sh data directory ownership pre-flight", () => {
     } finally {
       rmSync(box.dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("run-job.sh archive path pre-flight (Issue #1397)", () => {
+  const uid = process.getuid?.() ?? 1000;
+  const gid = process.getgid?.() ?? 1000;
+  const PURGE = "data-lifecycle:archive-purge";
+
+  function attempt(path_: string, job = PURGE) {
+    const box = sandbox();
+    try {
+      const result = run(
+        box,
+        {
+          JOB_USER: `${uid}:${gid}`,
+          FAKE_APP_ENV: `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH=${path_}`
+        },
+        job
+      );
+
+      return { ...result, started: jobStarted(box) };
+    } finally {
+      rmSync(box.dir, { recursive: true, force: true });
+    }
+  }
+
+  test.each([
+    "/tmp/archive",
+    "/home/bun/app/data",
+    "archive",
+    "./var/../archive",
+    "/home/bun/app/var/../../archive"
+  ])(
+    "the purge is refused for %s, which would not outlive the run",
+    (value) => {
+      const result = attempt(value);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("refusing to run");
+      expect(result.started).toBe(false);
+    }
+  );
+
+  test.each([
+    "./var/data-lifecycle-archive",
+    "var/archive",
+    "/home/bun/app/var/archive",
+    ""
+  ])("the purge runs for %j", (value) => {
+    const result = attempt(value);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.started).toBe(true);
+  });
+
+  test("another job only warns", () => {
+    const result = attempt("/tmp/archive", "email:dispatch");
+
+    expect(result.exitCode).toBe(0);
+    expect(result.started).toBe(true);
   });
 });
 

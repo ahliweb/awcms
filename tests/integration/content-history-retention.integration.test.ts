@@ -135,15 +135,6 @@ function provider(removed: number | null, secret: string) {
   });
 }
 
-function statusTransition(days: number) {
-  return seed("awcms_tenant_status_transitions", {
-    tenant_id: text(TENANT),
-    from_status: text("active"),
-    to_status: text("suspended"),
-    created_at: ago(days)
-  });
-}
-
 async function present(table: string, ids: string[]): Promise<string[]> {
   const rows = (await getAdminSql().unsafe(`SELECT id FROM ${table}`)) as {
     id: string;
@@ -208,7 +199,6 @@ suite("retention of content and configuration (#1397)", () => {
       const emptyMenu = await menu(181);
       const usedMenu = await menu(181);
       await menuItem(usedMenu);
-      const history = await statusTransition(5000);
 
       expect((await run()).descriptorFailures).toEqual([]);
 
@@ -218,9 +208,6 @@ suite("retention of content and configuration (#1397)", () => {
       expect(await present("awcms_blog_menus", [emptyMenu, usedMenu])).toEqual([
         usedMenu
       ]);
-      expect(
-        await present("awcms_tenant_status_transitions", [history])
-      ).toEqual([history]);
     }
   );
 
@@ -276,14 +263,6 @@ suite("retention of content and configuration (#1397)", () => {
       /are kept/
     );
     expect(await present("awcms_blog_revisions", page)).toEqual(page);
-  });
-
-  workerTest("the worker cannot delete a history kept forever", async () => {
-    await statusTransition(5000);
-
-    await expect(
-      deleteAsWorker("awcms_tenant_status_transitions")
-    ).rejects.toThrow(/permission denied/);
   });
 
   workerTest("the worker cannot read an SSO secret", async () => {

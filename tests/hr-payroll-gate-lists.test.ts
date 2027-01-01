@@ -274,7 +274,8 @@ describe("PAYROLL_NOT_COUNTED_DELEGATED_TABLES", () => {
       notCountedPayrollDelegated: {
         "hr_payroll.compensation": 250,
         "hr_payroll.periods": 250
-      }
+      },
+      archiveStoreMissing: []
     });
 
     expect(outcome.status).toBe("success");
@@ -296,7 +297,8 @@ describe("PAYROLL_NOT_COUNTED_DELEGATED_TABLES", () => {
         tenantsHitPassLimit: [],
         descriptorFailures: ["t1:other.table"],
         knownUnreadableDelegated: [],
-        notCountedPayrollDelegated: { "hr_payroll.compensation": 1 }
+        notCountedPayrollDelegated: { "hr_payroll.compensation": 1 },
+        archiveStoreMissing: []
       }).status
     ).toBe("partial");
   });

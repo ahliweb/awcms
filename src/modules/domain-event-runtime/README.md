@@ -186,7 +186,7 @@ Tenant-scoped, RLS tenant-isolated tables:
 - `awcms_domain_event_consumer_effects` — generic per-consumer idempotency
   marker.
 - `awcms_domain_event_consumer_state` — per-(tenant, consumer) pause flag.
-- `awcms_domain_event_replays` — append-only replay audit trail.
+- `awcms_domain_event_replays` — append-only replay audit trail; a row is archived, then deleted, after 180 days (`sql/1590`, Issue #1397).
 - `awcms_domain_event_activity_daily` — reference read-model rollup.
 
 The same migration also introduces the generic `awcms_idempotency_keys`

@@ -60,6 +60,7 @@ function result(
     descriptorFailures: [],
     knownUnreadableDelegated: [],
     notCountedPayrollDelegated: {},
+    archiveStoreMissing: [],
     ...overrides
   };
 }

@@ -24,6 +24,10 @@
  * grows. The replay row itself is the audit record of a manual operator action,
  * so the answer is to skip the delivery, not to widen the delete.
  *
+ * That record is not kept forever (Issue #1397): `data-lifecycle:archive-purge`
+ * archives and deletes it after 180 days, and from then on a SETTLED replay
+ * delivery may age out here. The dead-lettered original never does.
+ *
  * ## 3. A row another DELIVERY references may not go either
  *
  * `replay_of_delivery_id` is a self-foreign-key: a replay attempt is a new row

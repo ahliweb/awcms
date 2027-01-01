@@ -1,7 +1,9 @@
 /**
  * Issue #1346 / `sql/409` — the remaining append-only ledgers are append-only to
- * the runtime role, and the one retention DELETE among them still works as the
- * worker role.
+ * the runtime role, and the retention DELETEs among them still work as the
+ * worker role. Since Issue #1397 (`sql/1590`) the assignment events are
+ * archived and then deleted: the worker holds DELETE, SELECT and the mark
+ * column, and a floor policy limits it to marked rows older than 730 days.
  *
  * Follows `audit-events-append-only.integration.test.ts` (`sql/408`). Everything
  * runs as a REAL login (`awcms_app`, `awcms_worker`), not `SET ROLE` from a
@@ -72,6 +74,11 @@ type Ledger = {
    */
   workerDeletes: boolean | "floor";
   workerInserts: boolean;
+  /**
+   * For a floor that also wants the archive mark (`sql/1590`): the age column
+   * and the period. The only column the worker may then update is the mark.
+   */
+  archiveFloor?: { ageColumn: string; days: number };
 };
 
 const LEDGERS: Ledger[] = [
@@ -102,8 +109,9 @@ const LEDGERS: Ledger[] = [
   {
     table: "awcms_business_scope_assignment_events",
     column: "reason",
-    workerDeletes: false,
+    workerDeletes: "floor",
     workerInserts: true,
+    archiveFloor: { ageColumn: "occurred_at", days: 730 },
     insert: (tx, tenant) =>
       tx`
         INSERT INTO awcms_business_scope_assignment_events
@@ -198,6 +206,23 @@ describeOrSkip(
           worker_upd: false,
           worker_ins: ledger.workerInserts
         });
+
+        if (ledger.archiveFloor) {
+          // `has_table_privilege` does not see column grants.
+          const columns = (await getAdminSql()`
+            SELECT a.attname AS name,
+              has_column_privilege('awcms_worker', a.attrelid, a.attnum, 'UPDATE') AS worker,
+              has_column_privilege(${APP_ROLE_NAME}, a.attrelid, a.attnum, 'UPDATE') AS app
+            FROM pg_attribute a
+            WHERE a.attrelid = ${ledger.table}::regclass
+              AND a.attnum > 0 AND NOT a.attisdropped
+          `) as { name: string; worker: boolean; app: boolean }[];
+
+          expect(columns.filter((c) => c.worker).map((c) => c.name)).toEqual([
+            "archived_at"
+          ]);
+          expect(columns.filter((c) => c.app)).toEqual([]);
+        }
       }
     });
 
@@ -298,7 +323,57 @@ describeOrSkip(
           );
         }
 
-        if (ledger.workerDeletes === "floor") {
+        if (ledger.archiveFloor) {
+          const { ageColumn, days } = ledger.archiveFloor;
+          const add = async (
+            tenant: string,
+            age: number,
+            marked: boolean
+          ): Promise<string> => {
+            const rows = (await getAdminSql().unsafe(
+              `INSERT INTO ${ledger.table}
+                 (tenant_id, assignment_id, event_type, ${ageColumn}, archived_at)
+               VALUES ($1, $2, 'granted',
+                       now() - make_interval(days => $3::int),
+                       CASE WHEN $4::boolean THEN now() END)
+               RETURNING id`,
+              [tenant, ASSIGNMENT_IDS[tenant], age, marked]
+            )) as { id: string }[];
+
+            return rows[0]!.id;
+          };
+          const remaining = async (): Promise<string[]> => {
+            const rows = (await getAdminSql().unsafe(
+              `SELECT id FROM ${ledger.table}`
+            )) as { id: string }[];
+
+            return rows.map((row) => row.id);
+          };
+
+          const before = await remaining();
+          const oldUnmarked = await add(TENANT_A, days + 1, false);
+          const youngMarked = await add(TENANT_A, days - 1, true);
+          const oldMarked = await add(TENANT_A, days + 1, true);
+          const foreign = await add(TENANT_B, days + 1, true);
+
+          await withTenantOrThrow(
+            worker,
+            TENANT_A,
+            (tx) =>
+              tx.unsafe(
+                `DELETE FROM ${ledger.table}`
+              ) as unknown as Promise<unknown>
+          );
+
+          // The unconditional DELETE takes the one marked row that is old
+          // enough. The unmarked, the too young, the fresh ones of both
+          // tenants and the other tenant's row stay.
+          const left = await remaining();
+          expect(left).not.toContain(oldMarked);
+          expect(left.sort()).toEqual(
+            [...before, oldUnmarked, youngMarked, foreign].sort()
+          );
+        } else if (ledger.workerDeletes === "floor") {
           // The verb is held, the rows are not: a fresh event is below the
           // 120-day floor, so the policy hides it from the worker's DELETE.
           // Nothing is deleted in either tenant and nothing raises.

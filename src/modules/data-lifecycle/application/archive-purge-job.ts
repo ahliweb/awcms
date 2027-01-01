@@ -118,7 +118,8 @@ import {
 import { getCursor, upsertCursor } from "./cursor-store";
 import {
   findArchivedThroughCursor,
-  insertArchiveManifest
+  insertArchiveManifest,
+  markArchiveManifestStatus
 } from "./manifest-store";
 import { recordLifecycleRun } from "./run-record-store";
 
@@ -135,6 +136,19 @@ export class MissingPrimaryKeyError extends Error {
       `data-lifecycle archive/purge: table "${table}" has no primary key; the generic engine cannot purge it in bounded batches. Refusing to execute.`
     );
     this.name = "MissingPrimaryKeyError";
+  }
+}
+
+/**
+ * The artifact did not read back as it was written. Nothing is marked, so
+ * nothing of the batch is purged. A named class for `lifecycleFailureCode`.
+ */
+export class ArchiveVerificationError extends Error {
+  constructor(descriptorKey: string) {
+    super(
+      `data-lifecycle archive: the artifact of descriptor "${descriptorKey}" did not pass verification. Refusing to mark or purge.`
+    );
+    this.name = "ArchiveVerificationError";
   }
 }
 
@@ -235,10 +249,11 @@ async function markArchivedRows(
 }
 
 /**
- * One bounded archive pass: SELECT (in a tenant transaction) -> write (OUTSIDE
- * any DB transaction, ADR-0006-style provider boundary) -> record manifest +
- * advance cursor (in a new tenant transaction). Returns `{ count: 0 }` once
- * nothing is left to archive (or the descriptor is held).
+ * One bounded archive pass: SELECT (in a tenant transaction) -> write and read
+ * back (OUTSIDE any DB transaction, ADR-0006-style provider boundary) -> record
+ * manifest + advance cursor (in a new tenant transaction). Returns
+ * `{ count: 0 }` once nothing is left to archive (or the descriptor is held).
+ * Throws when the artifact does not verify (Issue #1397).
  *
  * TOCTOU fix: holds are re-fetched FRESH inside this pass's own transaction,
  * every time this function is called — `runBoundedBatches` calls it once per
@@ -336,14 +351,25 @@ export async function runGenericArchivePass(
     schemaVersion: DATA_LIFECYCLE_ARCHIVE_SCHEMA_VERSION,
     rows: selection.rows,
     cursorRangeStart: rangeStart,
-    cursorRangeEnd: newCursorValue
+    cursorRangeEnd: newCursorValue,
+    requireStore: descriptor.archive.requiresConfiguredStore === true
   });
+
+  if (
+    writeResult.rowCount !== selection.rows.length ||
+    !(await archivePort.verify(
+      writeResult.artifactLocation,
+      writeResult.checksumHex
+    ))
+  ) {
+    throw new ArchiveVerificationError(descriptor.key);
+  }
 
   const archived = await withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
-      await insertArchiveManifest(tx, tenantId, {
+      const manifest = await insertArchiveManifest(tx, tenantId, {
         descriptorKey: descriptor.key,
         archivePort: archivePort.kind,
         artifactLocation: writeResult.artifactLocation,
@@ -356,6 +382,7 @@ export async function runGenericArchivePass(
         restoreProcedureRef: writeResult.restoreProcedureRef,
         correlationId
       });
+      await markArchiveManifestStatus(tx, tenantId, manifest.id, "verified");
       await upsertCursor(tx, tenantId, descriptor.key, "archive", {
         cursorValue: newCursorValue,
         status: "in_progress"
@@ -389,6 +416,98 @@ export async function runGenericArchivePass(
 }
 
 /**
+ * The manifests of one descriptor whose cursor range holds the row `r`. The
+ * stored range went through a JS `Date`, so it is cut to milliseconds: hence
+ * the millisecond added to its end.
+ */
+function coveringManifestSql(
+  tenantColumn: string,
+  cursorColumn: string,
+  keyParameter: number
+): string {
+  return `SELECT 1 FROM awcms_data_lifecycle_archive_manifests AS m WHERE m.tenant_id = r.${tenantColumn} AND m.descriptor_key = $${keyParameter} AND m.status <> 'deleted' AND r.${cursorColumn} >= m.cursor_range_start AND r.${cursorColumn} < m.cursor_range_end + interval '1 millisecond'`;
+}
+
+/** What reading back the artifacts behind a purge found. */
+export type ArchiveCover = {
+  /** Manifests whose artifact verified just now. */
+  verifiedManifestIds: string[];
+  /** Artifacts that did not verify, plus due rows that no manifest covers. */
+  problems: number;
+};
+
+/**
+ * A row marked by an earlier run may have outlived its artifact (Issue #1397).
+ * Reads back every artifact whose range overlaps the marked rows that are due.
+ * The purge accepts a row only if a manifest covers it and every manifest that
+ * does was verified here, so the artifact that holds the row is among them.
+ */
+export async function verifyArchiveCover(
+  sql: Bun.SQL,
+  descriptor: HighVolumeTableDescriptor,
+  tenantId: string,
+  cutoff: Date,
+  archivePort: ArchivePort
+): Promise<ArchiveCover> {
+  const { table, cursorColumn, where, archivedColumn, params } =
+    purgeCandidates(descriptor, tenantId, cutoff);
+  const tenantColumn = assertSafeIdentifier(
+    descriptor.tenantColumn ?? "tenant_id",
+    "column"
+  );
+  const due = `${where} AND r.${archivedColumn} IS NOT NULL`;
+
+  const found = await withTenantOrThrow(
+    sql,
+    tenantId,
+    async (tx) => {
+      const [range] = (await tx.unsafe(
+        `SELECT min(r.${cursorColumn}) AS first, max(r.${cursorColumn}) AS last FROM ${table} AS r WHERE ${due}`,
+        [...params]
+      )) as { first: Date | null; last: Date | null }[];
+
+      if (!range?.first || !range.last) return { manifests: [], uncovered: 0 };
+
+      const values = [...params];
+      const [count] = (await tx.unsafe(
+        `SELECT count(*)::int AS uncovered FROM ${table} AS r WHERE ${due} AND NOT EXISTS (${coveringManifestSql(tenantColumn, cursorColumn, values.push(descriptor.key))})`,
+        values
+      )) as { uncovered: number }[];
+      const manifests = (await tx.unsafe(
+        `SELECT m.id, m.artifact_location, m.checksum_hex FROM awcms_data_lifecycle_archive_manifests AS m WHERE m.tenant_id = $1 AND m.descriptor_key = $2 AND m.status <> 'deleted' AND m.cursor_range_start < $3::timestamptz + interval '1 millisecond' AND m.cursor_range_end + interval '1 millisecond' > $4`,
+        [tenantId, descriptor.key, range.last, range.first]
+      )) as {
+        id: string;
+        artifact_location: string;
+        checksum_hex: string;
+      }[];
+
+      return { manifests, uncovered: count?.uncovered ?? 0 };
+    },
+    { workClass: "maintenance" }
+  );
+
+  // Outside any transaction: reading artifacts is the provider's I/O.
+  const verifiedManifestIds: string[] = [];
+  let problems = found.uncovered;
+
+  for (const manifest of found.manifests) {
+    if (
+      await archivePort.verify(
+        manifest.artifact_location,
+        manifest.checksum_hex
+      )
+    ) {
+      verifiedManifestIds.push(manifest.id);
+    } else {
+      problems += 1;
+    }
+  }
+
+  return { verifiedManifestIds, problems };
+}
+
+/**
  * One bounded purge pass — pure DB operation (no external I/O), so
  * SELECT+DELETE+cursor-advance all happen in ONE transaction, mirroring
  * `purgeExpiredAuditEvents`'s bounded-DELETE-with-RETURNING shape.
@@ -401,7 +520,9 @@ export async function runGenericPurgePass(
   descriptor: HighVolumeTableDescriptor,
   tenantId: string,
   cutoff: Date,
-  correlationId: string
+  correlationId: string,
+  /** From `verifyArchiveCover`; required with `requiresConfiguredStore`. */
+  verifiedManifestIds?: readonly string[]
 ): Promise<{ count: number }> {
   if (descriptor.deletion.mode !== "hard_delete") {
     throw new Error(
@@ -412,6 +533,13 @@ export async function runGenericPurgePass(
   if (descriptor.cursorColumnType === "date" && descriptor.archive.archivable) {
     throw new Error(
       `data-lifecycle archive/purge: descriptor "${descriptor.key}" has a date cursor and is archivable; rows sharing a day cannot be resumed safely (purge without archive). Refusing to execute.`
+    );
+  }
+
+  const needsCover = descriptor.archive.requiresConfiguredStore === true;
+  if (needsCover && !verifiedManifestIds) {
+    throw new Error(
+      `data-lifecycle archive/purge: descriptor "${descriptor.key}" needs the verified artifacts of its rows. Refusing to execute.`
     );
   }
 
@@ -466,6 +594,19 @@ export async function runGenericPurgePass(
       const archivedOnly = archivedThroughBound
         ? ` AND r.${cursorColumn} <= ${cursorBoundSql(descriptor.cursorColumnType, values.push(archivedThroughBound))}`
         : "";
+      let covered = "";
+      if (needsCover) {
+        const manifests = coveringManifestSql(
+          assertSafeIdentifier(
+            descriptor.tenantColumn ?? "tenant_id",
+            "column"
+          ),
+          cursorColumn,
+          values.push(descriptor.key)
+        );
+        const verified = values.push(verifiedManifestIds!.join(","));
+        covered = ` AND EXISTS (${manifests}) AND NOT EXISTS (${manifests} AND m.id::text <> ALL (string_to_array($${verified}, ',')))`;
+      }
       // The condition stands in both places. The inner one picks the batch; the
       // outer one is asked again when another transaction changed the row in
       // between (READ COMMITTED), for example a subscriber who confirms now.
@@ -474,7 +615,7 @@ export async function runGenericPurgePass(
          WHERE ${where}
            AND (${pkColumns}) IN (
              SELECT ${pkColumns} FROM ${table} AS r
-             WHERE ${where}${archivedOnly}
+             WHERE ${where}${archivedOnly}${covered}
              ORDER BY r.${cursorColumn} ASC
              LIMIT $${values.push(descriptor.batchLimit)}
            )
@@ -656,6 +797,12 @@ export type DataLifecycleArchivePurgeResult = {
    * not a list of tenants: it applies to every tenant on every run.
    */
   notCountedPayrollDelegated: Record<string, number>;
+  /**
+   * `<tenantId>:<descriptorKey>` for tables with rows due that were left alone
+   * because there is no archive store (`archive.requiresConfiguredStore`,
+   * Issue #1397): none configured, or none in place. Makes the job `partial`.
+   */
+  archiveStoreMissing: string[];
 };
 
 /**
@@ -685,6 +832,13 @@ export function summarizeArchivePurgeOutcome(
     };
   }
 
+  if (result.archiveStoreMissing.length > 0) {
+    return {
+      status: "partial",
+      detail: `Nothing archived or purged for ${result.archiveStoreMissing.length} table(s) with rows due, because DATA_LIFECYCLE_ARCHIVE_ROOT_PATH is not set or has no .awcms-archive-store file (tenant:descriptor): ${result.archiveStoreMissing.join(", ")}`
+    };
+  }
+
   const known = result.knownUnreadableDelegated.length;
   const payroll = Object.entries(result.notCountedPayrollDelegated);
   const details = [
@@ -709,6 +863,12 @@ export function summarizeArchivePurgeOutcome(
 export type RunArchivePurgeOptions = {
   now?: Date;
   archivePort: ArchivePort;
+  /**
+   * Whether the operator named the archive store. Absent means no: a table with
+   * `archive.requiresConfiguredStore` is then neither archived nor purged. The
+   * port's `isStoreReady` has to agree.
+   */
+  archiveStoreConfigured?: boolean;
   tenants?: TenantRow[];
   maxPasses?: number;
 };
@@ -748,6 +908,7 @@ export async function runDataLifecycleArchivePurge(
   const descriptorFailures: string[] = [];
   const knownUnreadableDelegated: string[] = [];
   const notCountedPayrollDelegated: Record<string, number> = {};
+  const archiveStoreMissing: string[] = [];
 
   for (const tenant of tenants) {
     if (ctx.signal?.aborted) {
@@ -851,8 +1012,25 @@ export async function runDataLifecycleArchivePurge(
         let archivedThisRun = 0;
         let purgedThisRun = 0;
         let hitPassLimit = false;
+        let coverProblems = 0;
+        const storeMissing =
+          descriptor.archive.requiresConfiguredStore === true &&
+          (options.archiveStoreConfigured !== true ||
+            !(await options.archivePort.isStoreReady()));
 
-        if (!ctx.dryRun) {
+        // Only when rows wait, so a new deployment raises no alarm.
+        if (storeMissing && snapshot.eligibleCount > snapshot.heldCount) {
+          archiveStoreMissing.push(`${tenant.id}:${descriptor.key}`);
+          log("warning", "data_lifecycle.archive_store_missing", {
+            moduleKey: DATA_LIFECYCLE_MODULE_KEY,
+            tenantId: tenant.id,
+            descriptorKey: descriptor.key,
+            dueCount: snapshot.eligibleCount - snapshot.heldCount,
+            correlationId: ctx.correlationId
+          });
+        }
+
+        if (!ctx.dryRun && !storeMissing) {
           if (descriptor.archive.archivable) {
             const archiveOutcome = await runBoundedBatches(
               () =>
@@ -870,6 +1048,17 @@ export async function runDataLifecycleArchivePurge(
             hitPassLimit ||= archiveOutcome.hitPassLimit;
           }
 
+          const cover = descriptor.archive.requiresConfiguredStore
+            ? await verifyArchiveCover(
+                sql,
+                descriptor,
+                tenant.id,
+                cutoff,
+                options.archivePort
+              )
+            : undefined;
+          coverProblems = cover?.problems ?? 0;
+
           const purgeOutcome = await runBoundedBatches(
             () =>
               runGenericPurgePass(
@@ -877,12 +1066,25 @@ export async function runDataLifecycleArchivePurge(
                 descriptor,
                 tenant.id,
                 cutoff,
-                ctx.correlationId
+                ctx.correlationId,
+                cover?.verifiedManifestIds
               ),
             { signal: ctx.signal, maxPasses: options.maxPasses }
           );
           purgedThisRun = purgeOutcome.totalCount;
           hitPassLimit ||= purgeOutcome.hitPassLimit;
+        }
+
+        // The rows behind a missing or changed artifact stay, and say so.
+        if (coverProblems > 0) {
+          descriptorFailures.push(`${tenant.id}:${descriptor.key}`);
+          log("warning", "data_lifecycle.archive_cover_broken", {
+            moduleKey: DATA_LIFECYCLE_MODULE_KEY,
+            tenantId: tenant.id,
+            descriptorKey: descriptor.key,
+            problemCount: coverProblems,
+            correlationId: ctx.correlationId
+          });
         }
 
         totalArchived += archivedThisRun;
@@ -902,14 +1104,15 @@ export async function runDataLifecycleArchivePurge(
                 : descriptor.archive.archivable
                   ? "archive"
                   : "purge",
-              status: hitPassLimit ? "partial" : "completed",
+              status:
+                hitPassLimit || coverProblems > 0 ? "partial" : "completed",
               eligibleCount: snapshot.eligibleCount,
               heldCount: snapshot.heldCount,
               archivedCount: snapshot.archivedCount,
               purgeableCount: snapshot.purgeableCount,
               purgedCount: purgedThisRun,
               blockedCount: snapshot.blockedCount,
-              errorCount: 0,
+              errorCount: coverProblems,
               cutoffAt: snapshot.cutoffAt,
               correlationId: ctx.correlationId,
               startedAt,
@@ -949,6 +1152,7 @@ export async function runDataLifecycleArchivePurge(
     tenantsHitPassLimit,
     descriptorFailures,
     knownUnreadableDelegated,
-    notCountedPayrollDelegated
+    notCountedPayrollDelegated,
+    archiveStoreMissing
   };
 }

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:db2cbf04c3116ed2c913d8a345edb1a9b55d23abd19e879bb14111f77c7120ec -->
+<!-- i18n-source-hash: sha256:3328f255e6f339b9732b70162c31220377f9410d23de5bd6c33e486ed99dbfb8 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -216,13 +216,9 @@ sudah dipurge tidak dapat dipulihkan.
 - **Secret penyedia SSO yang dihapus** dikosongkan dalam pernyataan yang sama
   dengan penghapusannya. `sql/1450` juga mengosongkannya untuk penyedia yang
   dihapus sebelumnya. Barisnya tetap ada.
-- **Disimpan selamanya** (keputusan pemilik 1 Januari 2027), sebagai pengecualian
-  dari masa 730, 730, dan 180 hari:
-  `identity_access.business_scope_assignment_events`,
-  `tenant_admin.tenant_status_transitions`, dan
-  `domain_event_runtime.event_replays`. Deskriptornya menyatakan `rows: "none"`,
-  dan `awcms_worker` tidak memegang DELETE atas tabelnya. Karena replay disimpan,
-  event dan delivery yang disebutnya juga tersimpan.
+- **Tiga riwayat append-only diarsipkan lalu dihapus** (keputusan pemilik
+  2 Januari 2027; menggantikan keputusan 1 Januari 2027 untuk menyimpannya
+  selamanya). Lihat "Riwayat append-only" di bawah.
 - **Disimpan menurut keputusan pemilik 1 Januari 2027,** sebagai pengecualian
   dari 180 hari: role yang dihapus (`identity_access.roles`) dan kantor yang
   dihapus (`tenant_admin.offices`), yang masih disebut catatan lain; menu yang
@@ -251,6 +247,77 @@ Dua batas yang perlu direncanakan:
   berubah; luncurkan kode baru lalu hapus lagi.
 - Legal hold atas `blog_content.blog_posts` tidak mencakup revisi. Untuk
   menyimpannya, tahan juga `blog_content.blog_revisions`, atau seluruh tenant.
+
+### Riwayat append-only
+
+| Deskriptor                                         | Periode  | Umur dihitung dari |
+| -------------------------------------------------- | -------- | ------------------ |
+| `identity_access.business_scope_assignment_events` | 730 hari | `occurred_at`      |
+| `tenant_admin.tenant_status_transitions`           | 730 hari | `created_at`       |
+| `domain_event_runtime.event_replays`               | 180 hari | `created_at`       |
+
+`data-lifecycle:archive-purge` menulis baris yang jatuh tempo ke JSONL, membaca
+berkasnya kembali, dan membandingkan checksum-nya. Baru sesudah itu baris
+ditandai (`archived_at`), manifest dicatat sebagai `verified`, dan baris yang
+bertanda dihapus. Di database (`sql/1590`):
+
+- hanya `awcms_worker` yang dapat menghapus, dan kebijakan restrictive hanya
+  mengizinkannya menghapus baris bertanda yang sudah lewat periodenya;
+- role aplikasi dapat membaca dan menyisipkan. Ia tidak dapat mengubah atau
+  menghapus, dan tidak dapat menyisipkan baris yang sudah bertanda.
+
+Legal hold menghentikan penyalinan maupun penghapusan. **Tanpa penyimpanan arsip
+tidak ada yang disalin atau dihapus**, dan begitu ada baris yang jatuh tempo job
+berakhir `partial` dan menyebutnya. Penyimpanan itu dianggap ada hanya bila
+`DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` diisi dan root-nya memuat berkas bernama
+`.awcms-archive-store`, yang dibuat operator. Job tidak pernah membuat berkas itu,
+juga tidak membuat root untuk tabel-tabel ini, sehingga direktori yang belum
+di-mount atau sudah terhapus tidak lolos sebagai penyimpanan. Penulisan atau
+verifikasi yang gagal juga tidak menghapus apa pun.
+
+Artefak dibaca kembali sekali lagi tepat sebelum penghapusan. Baris yang ditandai
+oleh run sebelumnya hanya dihapus bila setiap manifest yang rentang cursor-nya
+memuatnya masih terverifikasi. Berkas yang hilang atau berubah mempertahankan
+barisnya, job berakhir `partial` dan mencatat log
+`data_lifecycle.archive_cover_broken`. Pulihkan berkasnya dari cadangan; run
+berikutnya lalu menghapus barisnya.
+
+Adapter lokal membuat direktori dengan mode 0700 dan berkas dengan mode 0600.
+
+Yang berubah karena penghapusan:
+
+- Keadaan sekarang tidak dibaca dari tabel-tabel ini: penugasan ada di
+  `awcms_business_scope_assignments`, status tenant di `awcms_tenants`.
+- Catatan replay menahan delivery-nya dari purge. Setelah catatan itu tiada,
+  replay delivery yang sudah selesai dapat dipurge. Delivery asal yang
+  dead-letter tidak pernah.
+- Ekspor data seseorang tidak lagi memuat baris yang sudah diarsipkan, dan
+  pembatasan pemrosesan tidak menghentikan penghapusan ini. Legal hold
+  menghentikannya.
+- Berkas arsip tidak dihapus oleh job mana pun.
+
+**Langkah deploy untuk `sql/1590`.**
+
+1. Buat root arsip di penyimpanan persisten, cadangkan bersama database, dan
+   taruh berkas penanda di dalamnya. Dengan `ops/run-job.sh` root harus berada di
+   bawah `var/`, yaitu volume yang di-mount; bila tidak, runner menolak job. Untuk
+   direktori data dan user job bawaan:
+
+   ```bash
+   install -d -m 0700 -o 1000 -g 1000 /var/lib/awcms-jobs/data-lifecycle-archive
+   install -m 0600 -o 1000 -g 1000 /dev/null \
+     /var/lib/awcms-jobs/data-lifecycle-archive/.awcms-archive-store
+   ```
+
+   Lalu set `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH=./var/data-lifecycle-archive` untuk
+   job. Bawaan tidak dihitung, walaupun nilainya sama. Runner tidak dapat
+   mengetahui apakah direktori data itu sendiri bertahan setelah reboot.
+
+2. Luncurkan rilis dan terapkan migrasi.
+3. Jalankan `bun run data-lifecycle:archive-purge --dry-run`, baca jumlah ketiga
+   deskriptor, dan pasang legal hold pada yang harus tetap ada.
+4. Biarkan job berjalan, lalu periksa bahwa manifest-nya `verified` dan
+   berkasnya ada.
 
 ### Catatan keuangan: 4018 hari (Issue #1447)
 
@@ -304,8 +371,8 @@ Hanya disebut di kebijakan privasi:
 
 Tanpa pemberitahuan, karena tidak ada data tentang orang yang dihapus otomatis:
 
-- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1
-- **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.run_calculations` 4018, `hr_payroll.run_findings` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180, `identity_access.roles` 180, `tenant_admin.offices` 180 (disimpan selamanya, apa pun angkanya)
+- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180 (ketiga yang terakhir sesudah disalin ke arsip)
+- **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.run_calculations` 4018, `hr_payroll.run_findings` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.roles` 180, `tenant_admin.offices` 180 (disimpan selamanya, apa pun angkanya)
 
 Pengenal yang dihapus sendiri, tanpa profilnya, juga dihapus permanen setelah 90 hari.
 Saat ini tidak ada kode yang menghapus pengenal seperti itu, jadi tidak ada
@@ -923,7 +990,7 @@ langkah eksekusi yang sudah teruji):**
 ## Config dan readiness checks
 
 Satu var baru (target): `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` (default
-`./var/data-lifecycle-archive`). `security:readiness` menambah dua check
+`./var/data-lifecycle-archive`; riwayat append-only di atas mewajibkannya diisi). `security:readiness` menambah dua check
 (`checkDataLifecycleRegistryValid` — critical, memvalidasi ulang seluruh
 registry; `checkDataLifecycleLegalHoldReleaseSeparate` — critical,
 memverifikasi `legal_hold.create`/`.release` tetap permission terpisah

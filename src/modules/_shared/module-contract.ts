@@ -1422,6 +1422,13 @@ export type LifecycleArchivePolicy = {
    * column. Without it the archive stops at the oldest row that may not go.
    */
   archivedColumn?: string;
+  /**
+   * `true`: nothing of this table is archived or purged unless the deployment
+   * has named an archive store (`DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, Issue
+   * #1397). The default path does not count: in a container it can vanish with
+   * the only copy. Needs `archivable` and `archivedColumn`.
+   */
+  requiresConfiguredStore?: boolean;
 };
 
 export type LifecycleDeletionPolicy = {
@@ -2276,8 +2283,12 @@ export type SubjectDataDescriptor = {
  * `4.41.0` (Issue #1397): `purgeableRows` accepts the condition
  * `newerRowsAtLeast`, which keeps the last rows of a group. MINOR: a new
  * alternative, no descriptor changes meaning.
+ *
+ * `4.42.0` (Issue #1397): added the optional
+ * `LifecycleArchivePolicy.requiresConfiguredStore`. MINOR: additive, and
+ * without it a table is archived as before.
  */
-export const MODULE_CONTRACT_VERSION = "4.41.0";
+export const MODULE_CONTRACT_VERSION = "4.42.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

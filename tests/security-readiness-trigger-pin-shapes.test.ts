@@ -172,10 +172,19 @@ describe("readiness trigger pins match the migrations (Issue #1937)", () => {
     expect(drift).toEqual([]);
   });
 
-  test("the pins that narrow to a column list are the set-once triggers of sql/480 and sql/1110, sql/192's expiry guard and sql/1233's merge guard", () => {
+  test("the pins that narrow to a column list are the set-once triggers of sql/480 and sql/1110, sql/192's expiry guard, sql/1233's merge guard and sql/1590's archive mark guards", () => {
     const narrowed = PINS.filter((pin) => pin.columns.length > 0);
 
     expect(narrowed).toEqual([
+      ...[
+        "awcms_business_scope_assignment_events",
+        "awcms_tenant_status_transitions",
+        "awcms_domain_event_replays"
+      ].map((table) => ({
+        table,
+        trigger: `${table}_archive_mark_guard`,
+        columns: ["archived_at"]
+      })),
       {
         table: "awcms_profiles",
         trigger: "awcms_profiles_restriction_merge_guard",

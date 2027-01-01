@@ -689,18 +689,27 @@ fi
 
 # A path the operator has overridden to somewhere OUTSIDE the mount is the same
 # defect wearing a configuration. Named rather than silently tolerated, because
-# the symptom is identical to success.
+# the symptom is identical to success. The purge deletes rows once they are in
+# its archive, so it is refused instead (Issue #1397). `..` leaves the mount
+# whatever the prefix says.
 while IFS='=' read -r name value; do
   case "$name" in
     DATA_LIFECYCLE_ARCHIVE_ROOT_PATH | REPORTING_EXPORT_ROOT_PATH)
       case "$value" in
-        ./var/* | var/* | "$CONTAINER_WORKDIR"/var/*) ;;
-        *)
-          log "WARNING: $name=$value is outside the mounted $CONTAINER_WORKDIR/var" >&2
-          log "  Artefacts written there vanish with the container while the" >&2
-          log "  database keeps recording them as present." >&2
-          ;;
+        *..*) ;;
+        ./var | var | "$CONTAINER_WORKDIR"/var) continue ;;
+        ./var/* | var/* | "$CONTAINER_WORKDIR"/var/*) continue ;;
       esac
+      log "WARNING: $name=$value is outside the mounted $CONTAINER_WORKDIR/var" >&2
+      log "  Artefacts written there vanish with the container while the" >&2
+      log "  database keeps recording them as present." >&2
+      # Blank means unset: the default path is under the mount.
+      if [ "$JOB" = data-lifecycle:archive-purge ] &&
+        [ "$name" = DATA_LIFECYCLE_ARCHIVE_ROOT_PATH ] &&
+        [ -n "${value//[[:space:]]/}" ]; then
+        log "  $JOB deletes rows it has archived there; refusing to run" >&2
+        exit 1
+      fi
       ;;
   esac
 done < "$ENVFILE"

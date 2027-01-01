@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3a62bc09577b04c6315a8cde47cdd8f88f626c04a51e6d55e85118837757b171 -->
+<!-- i18n-source-hash: sha256:0e0ce3353a74dd1d19cbbda620aa9f1f7cfc390b93b1bf662d89bd31b2fd847e -->
 
 # Domain Event Runtime
 
@@ -198,7 +198,7 @@ Tabel ber-cakupan tenant, terisolasi tenant oleh RLS:
 - `awcms_domain_event_consumer_effects` — penanda idempotensi generik
   per-konsumen.
 - `awcms_domain_event_consumer_state` — flag pause per-(tenant, konsumen).
-- `awcms_domain_event_replays` — jejak audit replay yang hanya-tambah.
+- `awcms_domain_event_replays` — jejak audit replay yang hanya-tambah; baris diarsipkan lalu dihapus setelah 180 hari (`sql/1590`, Issue #1397).
 - `awcms_domain_event_activity_daily` — rollup read-model referensi.
 
 Migrasi yang sama juga memperkenalkan penyimpanan generik

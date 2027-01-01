@@ -24,6 +24,11 @@ export type ArchiveWriteInput = {
   rows: readonly Record<string, unknown>[];
   cursorRangeStart: Date | null;
   cursorRangeEnd: Date | null;
+  /**
+   * `true` (`archive.requiresConfiguredStore`): write only into a store that
+   * `isStoreReady` accepts, and never create its root.
+   */
+  requireStore?: boolean;
 };
 
 export type ArchiveWriteResult = {
@@ -36,6 +41,11 @@ export type ArchiveWriteResult = {
 
 export type ArchivePort = {
   kind: ArchivePortKind;
+  /**
+   * Whether the operator's store is there: something only the operator put in
+   * place, so an unmounted or wiped directory is not mistaken for it.
+   */
+  isStoreReady(): Promise<boolean>;
   write(input: ArchiveWriteInput): Promise<ArchiveWriteResult>;
   /** Re-reads the artifact and recomputes its checksum, comparing against `expectedChecksumHex` — the "verified checksums" half of "Archive artifacts have deterministic manifests and verified checksums". */
   verify(
