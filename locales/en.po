@@ -16698,3 +16698,204 @@ msgstr ""
 
 msgid "Could not remove the app. Please try again."
 msgstr ""
+
+msgid "this placement"
+msgstr ""
+
+msgid "Delete \"{name}\"? The slot goes back to showing its availability notice, and the image itself stays in the media library."
+msgstr ""
+
+msgid "Could not delete the placement. Please try again."
+msgstr ""
+
+msgid "That image is not a verified media object any more. Choose another one."
+msgstr ""
+
+msgid "That target id does not name anything this tenant owns. Check it against the table below."
+msgstr ""
+
+msgid "Could not save the placement. Check the creative, link and target, then try again."
+msgstr ""
+
+msgid "Booking…"
+msgstr ""
+
+msgid "Excerpt"
+msgstr ""
+
+msgid "A page with that slug and locale already exists."
+msgstr ""
+
+msgid "Publish this page? It becomes visible on the public site immediately."
+msgstr ""
+
+msgid "Could not publish the page. It may be blocked by the content quality checklist."
+msgstr ""
+
+msgid "Archiving…"
+msgstr ""
+
+msgid "Archive this page? It is removed from the public site but kept."
+msgstr ""
+
+msgid "Could not archive the page. Please try again."
+msgstr ""
+
+msgid "Could not restore the page. Please try again."
+msgstr ""
+
+msgid "this page"
+msgstr ""
+
+msgid "Permanently delete \"{name}\"? This cannot be undone — the page row is removed, not soft-deleted. Any advertisement placement targeting it stops matching."
+msgstr ""
+
+msgid "Could not purge the page. A page must be archived or deleted first."
+msgstr ""
+
+msgid "The body cannot be empty — write at least one paragraph."
+msgstr ""
+
+msgid "Could not save the page. Please try again."
+msgstr ""
+
+msgid "Could not create the draft. Please try again."
+msgstr ""
+
+msgid "this section"
+msgstr ""
+
+msgid "Delete the \"{name}\" section? The articles it points at are untouched; only its place on the homepage goes away."
+msgstr ""
+
+msgid "Could not delete the section. Please try again."
+msgstr ""
+
+msgid "A section already uses that key. Pick another one."
+msgstr ""
+
+msgid "One of the articles, categories or images this section points at is no longer public. Check the ids and try again."
+msgstr ""
+
+msgid "Could not save the section. Check the fields and try again."
+msgstr ""
+
+msgid "A term of this type already exists with that slug."
+msgstr ""
+
+msgid "this term"
+msgstr ""
+
+msgid "Delete \"{name}\"? This cannot be undone from the admin — there is no restore for taxonomy terms. Posts keep their other terms."
+msgstr ""
+
+msgid "Could not delete the term. Please try again."
+msgstr ""
+
+msgid "Could not save the term. Check the name and slug, then try again."
+msgstr ""
+
+msgid "Could not create the term. Check the name and slug, then try again."
+msgstr ""
+
+msgid "An institution already exists with that slug."
+msgstr ""
+
+msgid "this institution"
+msgstr ""
+
+msgid "Delete \"{name}\"? Its articles keep their link to it, and you can restore it from the Deleted view."
+msgstr ""
+
+msgid "Could not delete the institution. Please try again."
+msgstr ""
+
+msgid "Another institution now holds this slug. Rename that one first."
+msgstr ""
+
+msgid "Could not restore the institution. Please try again."
+msgstr ""
+
+msgid "Permanently purge \"{name}\"? This cannot be undone: every article link to it is deleted too, and those articles lose this classification. Restore it instead if you are unsure."
+msgstr ""
+
+msgid "Could not purge the institution. Please try again."
+msgstr ""
+
+msgid "Could not save the institution. Check the name, slug and region code, then try again."
+msgstr ""
+
+msgid "Could not create the institution. Check the name, slug and region code, then try again."
+msgstr ""
+
+msgid "Publish this post? It becomes visible on the public site immediately."
+msgstr ""
+
+msgid "Could not publish the post. Please try again."
+msgstr ""
+
+msgid "Scheduling…"
+msgstr ""
+
+msgid "Publish at (ISO 8601, e.g. 2026-08-05T09:00:00Z):"
+msgstr ""
+
+msgid "Could not schedule the post. Check the date is in the future and try again."
+msgstr ""
+
+msgid "Archive this post? It is removed from the public site but kept."
+msgstr ""
+
+msgid "Could not archive the post. Please try again."
+msgstr ""
+
+msgid "Could not restore the post. Please try again."
+msgstr ""
+
+msgid "this post"
+msgstr ""
+
+msgid "Permanently delete \"{name}\"? This cannot be undone — the post row is removed, not soft-deleted."
+msgstr ""
+
+msgid "Could not purge the post. Please try again."
+msgstr ""
+
+msgid "Could not submit the post for review. Please try again."
+msgstr ""
+
+msgid "Restore revision {number}? The post's current content is replaced by this revision's, and the replacement is itself recorded as a new revision."
+msgstr ""
+
+msgid "Could not restore the revision. Please try again."
+msgstr ""
+
+msgid "A post with that slug and locale already exists."
+msgstr ""
+
+msgid "Could not save the post. Please try again."
+msgstr ""
+
+msgid "this item"
+msgstr ""
+
+msgid "Delete \"{name}\"? This cannot be undone from the admin — there is no restore for blog presentation records."
+msgstr ""
+
+msgid "Could not delete it. Please try again."
+msgstr ""
+
+msgid "Could not save. Check the fields and try again."
+msgstr ""
+
+msgid "A template with that key already exists."
+msgstr ""
+
+msgid "A menu with that key already exists."
+msgstr ""
+
+msgid "A widget with those details already exists."
+msgstr ""
+
+msgid "Could not save the theme. Please try again."
+msgstr ""

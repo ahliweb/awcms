@@ -164,6 +164,41 @@ const hasFilter = branchFilter !== undefined;
     "Legislative and executive bodies that articles are filed against. Each one has a public landing page at its own slug."
   )}
 >
+  <span
+    id="blog-institutions-script-text"
+    data-msg-slug-conflict={t("An institution already exists with that slug.")}
+    data-msg-this-institution={t("this institution")}
+    data-msg-delete-question={t(
+      'Delete "{name}"? Its articles keep their link to it, and you can restore it from the Deleted view.'
+    )}
+    data-msg-delete-failed={t(
+      "Could not delete the institution. Please try again."
+    )}
+    data-msg-deleting={t("Deleting…")}
+    data-msg-restore-slug-taken={t(
+      "Another institution now holds this slug. Rename that one first."
+    )}
+    data-msg-restore-failed={t(
+      "Could not restore the institution. Please try again."
+    )}
+    data-msg-restoring={t("Restoring…")}
+    data-msg-purge-question={t(
+      'Permanently purge "{name}"? This cannot be undone: every article link to it is deleted too, and those articles lose this classification. Restore it instead if you are unsure.'
+    )}
+    data-msg-purge-failed={t(
+      "Could not purge the institution. Please try again."
+    )}
+    data-msg-purging={t("Purging…")}
+    data-msg-save-failed={t(
+      "Could not save the institution. Check the name, slug and region code, then try again."
+    )}
+    data-msg-saving={t("Saving…")}
+    data-msg-create-failed={t(
+      "Could not create the institution. Check the name, slug and region code, then try again."
+    )}
+    data-msg-creating={t("Creating…")}
+    hidden
+  ></span>
   {screen.state === "denied" && (
     <p class="state-notice" id="institutions-denied">
       {t("You do not have permission to view the institution registry.")}
@@ -588,26 +623,28 @@ const hasFilter = branchFilter !== undefined;
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-institutions-script-text")?.dataset ?? {};
+
   const actionError = messageBox("institution-action-error");
   const editError = messageBox("institution-edit-error");
   const createError = messageBox("institution-create-error");
 
-  const SLUG_CONFLICT = "An institution already exists with that slug.";
+  const SLUG_CONFLICT = text.msgSlugConflict ?? "";
 
   onAction(".institution-delete-btn", async (button) => {
     const id = button.dataset.institutionId;
     if (!id) return;
 
-    const name = button.dataset.institutionName ?? "this institution";
+    const name =
+      button.dataset.institutionName ?? text.msgThisInstitution ?? "";
     // States what survives, because the answer is "everything": the delete is
     // soft and the article links are kept, so promising less would push
     // operators into rebuilding a registry they never actually lost.
-    if (
-      !(await confirmAction(
-        `Delete "${name}"? Its articles keep their link to it, and you can ` +
-          `restore it from the Deleted view.`
-      ))
-    ) {
+    const question = text.msgDeleteQuestion;
+    if (!question) return;
+    if (!(await confirmAction(question.replace("{name}", () => name)))) {
       return;
     }
 
@@ -623,8 +660,8 @@ const hasFilter = branchFilter !== undefined;
           reason: "Deleted from the institution registry console."
         }),
       // Generic copy only — never surface internal detail.
-      "Could not delete the institution. Please try again.",
-      "Deleting…"
+      text.msgDeleteFailed ?? "",
+      text.msgDeleting
     );
   });
 
@@ -641,9 +678,9 @@ const hasFilter = branchFilter !== undefined;
         // another institution may have taken it. Generic copy here would send
         // the operator looking for a server fault instead of a name clash.
         errorCode === "SLUG_CONFLICT"
-          ? "Another institution now holds this slug. Rename that one first."
-          : "Could not restore the institution. Please try again.",
-      "Restoring…"
+          ? (text.msgRestoreSlugTaken ?? "")
+          : (text.msgRestoreFailed ?? ""),
+      text.msgRestoring
     );
   });
 
@@ -651,17 +688,14 @@ const hasFilter = branchFilter !== undefined;
     const id = button.dataset.institutionId;
     if (!id) return;
 
-    const name = button.dataset.institutionName ?? "this institution";
+    const name =
+      button.dataset.institutionName ?? text.msgThisInstitution ?? "";
     // Names the irreversible part explicitly, and names WHAT is lost. Copy that
     // says only "permanently delete" leaves an operator to discover afterwards
     // that the archive's classification went with it.
-    if (
-      !(await confirmAction(
-        `Permanently purge "${name}"? This cannot be undone: every article ` +
-          `link to it is deleted too, and those articles lose this ` +
-          `classification. Restore it instead if you are unsure.`
-      ))
-    ) {
+    const question = text.msgPurgeQuestion;
+    if (!question) return;
+    if (!(await confirmAction(question.replace("{name}", () => name)))) {
       return;
     }
 
@@ -674,8 +708,8 @@ const hasFilter = branchFilter !== undefined;
         sendJson("POST", `/api/v1/blog/institutions/${id}/purge`, undefined, {
           "Idempotency-Key": crypto.randomUUID()
         }),
-      "Could not purge the institution. Please try again.",
-      "Purging…"
+      text.msgPurgeFailed ?? "",
+      text.msgPurging
     );
   });
 
@@ -705,8 +739,8 @@ const hasFilter = branchFilter !== undefined;
       (errorCode) =>
         errorCode === "SLUG_CONFLICT"
           ? SLUG_CONFLICT
-          : "Could not save the institution. Check the name, slug and region code, then try again.",
-      "Saving…"
+          : (text.msgSaveFailed ?? ""),
+      text.msgSaving
     );
   });
 
@@ -727,8 +761,8 @@ const hasFilter = branchFilter !== undefined;
       (errorCode) =>
         errorCode === "SLUG_CONFLICT"
           ? SLUG_CONFLICT
-          : "Could not create the institution. Check the name, slug and region code, then try again.",
-      "Creating…"
+          : (text.msgCreateFailed ?? ""),
+      text.msgCreating
     );
   });
 

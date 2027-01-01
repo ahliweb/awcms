@@ -289,6 +289,50 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
 ---
 
 <AdminLayout title={t("Blog pages")}>
+  <span
+    id="blog-pages-script-text"
+    data-msg-field-title={t("Title")}
+    data-msg-field-slug={t("Slug")}
+    data-msg-field-excerpt={t("Excerpt")}
+    data-msg-field-locale={t("Locale")}
+    data-msg-field-visibility={t("Visibility")}
+    data-msg-field-page-type={t("Page type")}
+    data-msg-field-menu-order={t("Menu order")}
+    data-msg-field-body={t("Body")}
+    data-msg-slug-conflict={t(
+      "A page with that slug and locale already exists."
+    )}
+    data-msg-publishing={t("Publishing…")}
+    data-msg-publish-question={t(
+      "Publish this page? It becomes visible on the public site immediately."
+    )}
+    data-msg-publish-failed={t(
+      "Could not publish the page. It may be blocked by the content quality checklist."
+    )}
+    data-msg-archiving={t("Archiving…")}
+    data-msg-archive-question={t(
+      "Archive this page? It is removed from the public site but kept."
+    )}
+    data-msg-archive-failed={t("Could not archive the page. Please try again.")}
+    data-msg-restoring={t("Restoring…")}
+    data-msg-restore-failed={t("Could not restore the page. Please try again.")}
+    data-msg-purging={t("Purging…")}
+    data-msg-this-page={t("this page")}
+    data-msg-purge-question={t(
+      'Permanently delete "{name}"? This cannot be undone — the page row is removed, not soft-deleted. Any advertisement placement targeting it stops matching.'
+    )}
+    data-msg-purge-failed={t(
+      "Could not purge the page. A page must be archived or deleted first."
+    )}
+    data-msg-body-empty={t(
+      "The body cannot be empty — write at least one paragraph."
+    )}
+    data-msg-saving={t("Saving…")}
+    data-msg-save-failed={t("Could not save the page. Please try again.")}
+    data-msg-creating={t("Creating…")}
+    data-msg-create-failed={t("Could not create the draft. Please try again.")}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "Standing site content \u2014 about, contact, policies. Pages have a narrower lifecycle than posts:"
@@ -837,23 +881,27 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
   import { buildPortableTextFromBodyText } from "../../lib/ui/blog-body-editor";
   import { wirePortableTextEditor } from "../../lib/ui/portable-text-editor-client";
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-pages-script-text")?.dataset ?? {};
+
   const actionError = messageBox("pages-action-error");
   const createError = messageBox("page-create-error");
   const editError = messageBox("page-edit-error");
 
   /** API field -> the control the operator can actually fix. */
   const FIELD_LABELS: Record<string, string> = {
-    title: "Title",
-    slug: "Slug",
-    excerpt: "Excerpt",
-    locale: "Locale",
-    visibility: "Visibility",
-    pageType: "Page type",
-    menuOrder: "Menu order",
-    bodyPortableText: "Body"
+    title: text.msgFieldTitle ?? "",
+    slug: text.msgFieldSlug ?? "",
+    excerpt: text.msgFieldExcerpt ?? "",
+    locale: text.msgFieldLocale ?? "",
+    visibility: text.msgFieldVisibility ?? "",
+    pageType: text.msgFieldPageType ?? "",
+    menuOrder: text.msgFieldMenuOrder ?? "",
+    bodyPortableText: text.msgFieldBody ?? ""
   };
 
-  const CONFLICT = "A page with that slug and locale already exists.";
+  const CONFLICT = text.msgSlugConflict ?? "";
 
   /** All four lifecycle endpoints require the header; create/update/delete require none. */
   function idempotency(): Record<string, string> {
@@ -862,7 +910,7 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
 
   function wireLifecycle(
     selector: string,
-    busyLabel: string,
+    busyLabel: string | undefined,
     url: (pageId: string) => string,
     options: {
       confirm?: (button: HTMLButtonElement) => string | null;
@@ -874,6 +922,8 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
       if (!pageId) return;
 
       const confirmText = options.confirm?.(button) ?? null;
+      // An empty question means the page handed none down: do nothing.
+      if (confirmText === "") return;
       if (confirmText !== null && !(await confirmAction(confirmText))) return;
 
       await mutateAndReload(
@@ -889,43 +939,42 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
 
   wireLifecycle(
     ".page-publish-btn",
-    "Publishing…",
+    text.msgPublishing,
     (id) => `/api/v1/blog/pages/${id}/publish`,
     {
-      confirm: () =>
-        "Publish this page? It becomes visible on the public site immediately.",
-      failure:
-        "Could not publish the page. It may be blocked by the content quality checklist."
+      confirm: () => text.msgPublishQuestion ?? "",
+      failure: text.msgPublishFailed ?? ""
     }
   );
 
   wireLifecycle(
     ".page-archive-btn",
-    "Archiving…",
+    text.msgArchiving,
     (id) => `/api/v1/blog/pages/${id}/archive`,
     {
-      confirm: () =>
-        "Archive this page? It is removed from the public site but kept.",
-      failure: "Could not archive the page. Please try again."
+      confirm: () => text.msgArchiveQuestion ?? "",
+      failure: text.msgArchiveFailed ?? ""
     }
   );
 
   wireLifecycle(
     ".page-restore-btn",
-    "Restoring…",
+    text.msgRestoring,
     (id) => `/api/v1/blog/pages/${id}/restore`,
-    { failure: "Could not restore the page. Please try again." }
+    { failure: text.msgRestoreFailed ?? "" }
   );
 
   wireLifecycle(
     ".page-purge-btn",
-    "Purging…",
+    text.msgPurging,
     (id) => `/api/v1/blog/pages/${id}/purge`,
     {
       confirm: (button) =>
-        `Permanently delete "${button.dataset.pageTitle ?? "this page"}"? This cannot be undone — the page row is removed, not soft-deleted. Any advertisement placement targeting it stops matching.`,
-      failure:
-        "Could not purge the page. A page must be archived or deleted first."
+        (text.msgPurgeQuestion ?? "").replace(
+          "{name}",
+          () => button.dataset.pageTitle ?? text.msgThisPage ?? ""
+        ),
+      failure: text.msgPurgeFailed ?? ""
     }
   );
 
@@ -956,9 +1005,7 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
     const bodyPortableText = bodyEditor?.read();
     if (bodyPortableText) {
       if (bodyPortableText.length === 0) {
-        editError.show(
-          "The body cannot be empty — write at least one paragraph."
-        );
+        editError.show(text.msgBodyEmpty ?? "");
         return;
       }
 
@@ -973,9 +1020,9 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
       body,
       {
         labels: FIELD_LABELS,
-        busyLabel: "Saving…",
+        busyLabel: text.msgSaving ?? "",
         conflict: CONFLICT,
-        failure: "Could not save the page. Please try again.",
+        failure: text.msgSaveFailed ?? "",
         describe: (errors) => bodyEditor?.explain(errors) ?? null
       }
     );
@@ -990,9 +1037,7 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
     // textarea holding only whitespace and the validator does not — this is
     // the one rejection the form can name before the round trip.
     if (bodyPortableText.length === 0) {
-      createError.show(
-        "The body cannot be empty — write at least one paragraph."
-      );
+      createError.show(text.msgBodyEmpty ?? "");
       return;
     }
 
@@ -1020,9 +1065,9 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
       body,
       {
         labels: FIELD_LABELS,
-        busyLabel: "Creating…",
+        busyLabel: text.msgCreating ?? "",
         conflict: CONFLICT,
-        failure: "Could not create the draft. Please try again."
+        failure: text.msgCreateFailed ?? ""
       }
     );
   });

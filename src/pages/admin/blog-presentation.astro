@@ -279,6 +279,23 @@ const editingWidget =
 ---
 
 <AdminLayout title={t("Blog presentation")}>
+  <span
+    id="blog-presentation-script-text"
+    data-msg-this-item={t("this item")}
+    data-msg-delete-question={t(
+      'Delete "{name}"? This cannot be undone from the admin — there is no restore for blog presentation records.'
+    )}
+    data-msg-delete-failed={t("Could not delete it. Please try again.")}
+    data-msg-deleting={t("Deleting…")}
+    data-msg-save-failed={t("Could not save. Check the fields and try again.")}
+    data-msg-creating={t("Creating…")}
+    data-msg-saving={t("Saving…")}
+    data-msg-template-conflict={t("A template with that key already exists.")}
+    data-msg-menu-conflict={t("A menu with that key already exists.")}
+    data-msg-widget-conflict={t("A widget with those details already exists.")}
+    data-msg-theme-failed={t("Could not save the theme. Please try again.")}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "How the blog looks: page templates, navigation menus, sidebar and footer widgets, and the theme mode. Content itself lives on"
@@ -968,6 +985,10 @@ const editingWidget =
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-presentation-script-text")?.dataset ?? {};
+
   const actionError = messageBox("presentation-action-error");
 
   // No idempotency helper: none of these endpoints reads the header.
@@ -978,13 +999,10 @@ const editingWidget =
     const id = button.dataset.entityId;
     if (!entity || !id) return;
 
-    const name = button.dataset.entityName ?? "this item";
-    if (
-      !(await confirmAction(
-        `Delete "${name}"? This cannot be undone from the admin — there is ` +
-          `no restore for blog presentation records.`
-      ))
-    ) {
+    const name = button.dataset.entityName ?? text.msgThisItem ?? "";
+    const question = text.msgDeleteQuestion;
+    if (!question) return;
+    if (!(await confirmAction(question.replace("{name}", () => name)))) {
       return;
     }
 
@@ -995,8 +1013,8 @@ const editingWidget =
         sendJson("DELETE", `/api/v1/blog/${entity}/${id}`, {
           reason: "Deleted from the blog presentation console."
         }),
-      "Could not delete it. Please try again.",
-      "Deleting…"
+      text.msgDeleteFailed ?? "",
+      text.msgDeleting
     );
   });
 
@@ -1038,8 +1056,8 @@ const editingWidget =
         (errorCode) =>
           errorCode === "CONFLICT"
             ? conflictMessage
-            : "Could not save. Check the fields and try again.",
-        isCreate ? "Creating…" : "Saving…"
+            : (text.msgSaveFailed ?? ""),
+        isCreate ? text.msgCreating : text.msgSaving
       );
     });
   }
@@ -1061,7 +1079,7 @@ const editingWidget =
       if (isCreate) body.key = field(data, "key");
       return body;
     },
-    "A template with that key already exists."
+    text.msgTemplateConflict ?? ""
   );
 
   wireForm(
@@ -1076,7 +1094,7 @@ const editingWidget =
       // so omitting the key is the only way to leave existing items intact.
       return body;
     },
-    "A menu with that key already exists."
+    text.msgMenuConflict ?? ""
   );
 
   wireForm(
@@ -1091,7 +1109,7 @@ const editingWidget =
       sortOrder: Number(data.get("sortOrder") ?? 0),
       isActive: data.get("isActive") !== null
     }),
-    "A widget with those details already exists."
+    text.msgWidgetConflict ?? ""
   );
 
   const themeError = messageBox("theme-error");
@@ -1105,8 +1123,8 @@ const editingWidget =
         sendJson("PATCH", "/api/v1/blog/theme", {
           mode: String(data.get("mode") ?? "system")
         }),
-      "Could not save the theme. Please try again.",
-      "Saving…"
+      text.msgThemeFailed ?? "",
+      text.msgSaving
     );
   });
 

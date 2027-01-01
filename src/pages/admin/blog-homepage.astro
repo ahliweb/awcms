@@ -176,6 +176,29 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
     "The ordered sections a reader sees on the homepage. A section that references content which is no longer public renders nothing rather than an error."
   )}
 >
+  <span
+    id="blog-homepage-script-text"
+    data-msg-this-section={t("this section")}
+    data-msg-delete-question={t(
+      'Delete the "{name}" section? The articles it points at are untouched; only its place on the homepage goes away.'
+    )}
+    data-msg-delete-failed={t(
+      "Could not delete the section. Please try again."
+    )}
+    data-msg-deleting={t("Deleting…")}
+    data-msg-key-conflict={t(
+      "A section already uses that key. Pick another one."
+    )}
+    data-msg-reference-invalid={t(
+      "One of the articles, categories or images this section points at is no longer public. Check the ids and try again."
+    )}
+    data-msg-save-failed={t(
+      "Could not save the section. Check the fields and try again."
+    )}
+    data-msg-saving={t("Saving…")}
+    data-msg-creating={t("Creating…")}
+    hidden
+  ></span>
   {screen.state === "denied" && (
     <p class="state-notice" id="homepage-denied">
       {t("You do not have permission to view the homepage composition.")}
@@ -710,6 +733,10 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { initChoiceLists } from "../../lib/ui/checkbox-choice-list-client";
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-homepage-script-text")?.dataset ?? {};
+
   showStoredDateTimes();
   initChoiceLists();
 
@@ -790,13 +817,10 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
     const id = button.dataset.sectionId;
     if (!id) return;
 
-    const key = button.dataset.sectionKey ?? "this section";
-    if (
-      !(await confirmAction(
-        `Delete the "${key}" section? The articles it points at are untouched; ` +
-          `only its place on the homepage goes away.`
-      ))
-    ) {
+    const key = button.dataset.sectionKey ?? text.msgThisSection ?? "";
+    const question = text.msgDeleteQuestion;
+    if (!question) return;
+    if (!(await confirmAction(question.replace("{name}", () => key)))) {
       return;
     }
 
@@ -812,8 +836,8 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
           reason: "Removed from the homepage composer."
         }),
       // Generic copy only — never surface internal detail.
-      "Could not delete the section. Please try again.",
-      "Deleting…"
+      text.msgDeleteFailed ?? "",
+      text.msgDeleting
     );
   });
 
@@ -846,19 +870,19 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
             }),
       (errorCode) => {
         if (errorCode === "HOMEPAGE_SECTION_KEY_CONFLICT") {
-          return "A section already uses that key. Pick another one.";
+          return text.msgKeyConflict ?? "";
         }
 
         if (errorCode === "HOMEPAGE_SECTION_REFERENCE_INVALID") {
           // Worth naming: this is the failure an editor can actually fix, and
           // generic copy would send them looking for a server fault instead of
           // an article that has since been unpublished.
-          return "One of the articles, categories or images this section points at is no longer public. Check the ids and try again.";
+          return text.msgReferenceInvalid ?? "";
         }
 
-        return "Could not save the section. Check the fields and try again.";
+        return text.msgSaveFailed ?? "";
       },
-      sectionId ? "Saving…" : "Creating…"
+      sectionId ? text.msgSaving : text.msgCreating
     );
   });
 
