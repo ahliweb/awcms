@@ -2964,52 +2964,52 @@
     {
       "path": "src/pages/api/v1/workflows/definitions/[id].ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/definitions/[id]/new-version.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/definitions/[id]/publish.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/definitions/[id]/retire.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/definitions/[id]/validate.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/definitions/index.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/delegations/[id]/revoke.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/delegations/index.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/instances/[id].ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/instances/[id]/cancel.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/tasks/[id]/decisions.ts",
@@ -3024,12 +3024,12 @@
     {
       "path": "src/pages/api/v1/workflows/tasks/[id]/reassign.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/workflows/tasks/index.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     }
   ],
   "jobs": [

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:ac508c7b2916052ff8e6f20bd223b106c712c0aadecabd882802cd6068b00827 -->
+<!-- i18n-source-hash: sha256:1acf51d1591c3b104f7756fddf54e0ae6f74f147b1b3d24ced57722b7ab33621 -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -375,6 +375,18 @@ Kredensial mesin. Ketiga belas tulis mendeklarasikan `machineWrite: "refuse"`. P
 Perbedaan dari main, semuanya milik factory. Pada rute dengan guard statis, jawaban ukuran body, penolakan teks yang tidak dapat disimpan, alasan penghapusan kantor, kursor kantor rusak, `type` dan `limit` daftar profil, serta kueri resolve kini datang sesudah jawaban izin (ditahan oleh `prepare`): pemanggil tanpa izin mendapat `403` dan baris decision log, bukan `400` atau `413` yang dulu mendahului pemeriksaan. Jam permintaan diambil sebelum body dibaca, bukan sesudahnya. Dua rute mempertahankan urutan lamanya: guard `moderate` dan `bulk-moderate` adalah fungsi dari body (`approve` memerlukan `moderation.approve`, `reject` dan `spam` memerlukan `moderation.reject`), sehingga memakai bentuk fungsi dari `authorize`, input yang ditolak dijawab sebelum otorisasi seperti di main, dan keduanya tetap di ledger utang otorisasi-dahulu. Keduanya menyebut `authorizeUnprepared` (`moderation.reject`), sehingga kredensial mesin dengan input yang ditolak kini mendapat `403` dan baris deny, bukan `400` atau `413`.
 
 Kontrak: tiga belas operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya 429 tambahan). Path yang sudah ada sebelum pemecahan OpenAPI modular diakui di uji kontrak beku, seperti pada gelombang sebelumnya. Bukti: `tests/route-rate-limit-step4-wave5.test.ts` (tingkat sumber, tanpa DB) dan `tests/integration/route-rate-limit-step4-wave5.integration.test.ts` (handler sungguhan).
+
+### 2027-01-02: langkah 4 gelombang 6 memindahkan route workflow ke factory dan membatasi dua route keputusan tugas lewat helper
+
+Langkah 4, gelombang keenam, satu modul: 12 dari 14 berkas route di bawah `src/pages/api/v1/workflows` (definisi beserta siklus hidupnya, delegasi, baca dan batal instance, kotak masuk tugas dan reassign) pindah ke `defineTenantRoute` dengan pemeriksaan izin yang sama (`workflow` / `definition`, `delegation`, `approval`, `recovery`), cakupan, hash, dan replay idempotensi, baris audit, soft delete, kode galat, dan bentuk respons yang sama. Handler baca di berkas tersebut ikut pindah dan tidak dikenai biaya. Dua route tugas, `decisions` dan `force-decision`, tetap ditulis tangan: guard-nya membaca baris tugas di dalam transaksi sebelum memutuskan (penolakan persetujuan sendiri memerlukan id peminta), yang tidak dapat diungkapkan factory. Keduanya memanggil `checkRouteRateLimit` setelah keputusan izin dan sebelum pencarian idempotensi, dan tercatat di ledger helper di bawah #1993. Ratchet turun dari 118 ke 106 berkas; tersisa 66 handler tulis tulisan tangan tanpa limiter (blog 31, auth 12, sync 6, tenant 5, dan 12 di 5 modul kecil), ditambah tiga route yang dibatasi helper.
+
+Kelas. Pembuatan delegasi (memberi orang lain kedudukan pendelegasi), reassign tugas (memindahkan kursi persetujuan), dan force-decision (melewati kuorum) adalah `sensitive_write`, menurut aturan gelombang 3a bahwa route yang memberikan grant atau dapat mengangkat pembatasan masuk kelas itu. Sepuluh tulis lainnya tetap pada bawaan metode `write`: mengubah, menerbitkan, dan memensiunkan definisi adalah perubahan kebijakan seperti kebijakan akses di gelombang 3a, revoke dan cancel adalah penahanan (keputusan pemilik 2026-12-17), dan keputusan biasa adalah pekerjaan harian modul. Jumlah `sensitive_write` naik dari 21 ke 24; `costly_write` tetap 12.
+
+Kredensial mesin. Sepuluh tulis factory di balik guard selain baca mendeklarasikan `machineWrite: "refuse"`, yang mempertahankan jawaban pembukaan tulisan tangan (tidak meneruskan alamat klien, dan plafon ADR-0092 menolak aksi selain `create` dan `update`). `validate` adalah uji coba tanpa tulis pada `POST` di balik guard baca dan tidak mendeklarasikan apa pun, sehingga kredensial hanya-baca tetap menjangkaunya. Dua route helper tetap memakai panggilan guard sendiri dan tidak berubah.
+
+Perbedaan dari main, semuanya bawaan factory. Pada route factory, jawaban ukuran body, penolakan teks yang tak dapat disimpan, serta penolakan kueri `status`, `cursor`, dan `lifecycleStatus` kini datang setelah jawaban izin (ditahan oleh `prepare`): pemanggil tanpa izin mendapat `403` dan satu baris decision log, bukan `400` atau `413` yang mendahului pemeriksaan, dan jam permintaan diambil sebelum body dibaca.
+
+Kontrak: tiga belas operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya penambahan 429), diakui di uji kontrak beku. Bukti: `tests/route-rate-limit-step4-wave6.test.ts` (tingkat sumber, tanpa DB) dan `tests/integration/route-rate-limit-step4-wave6.integration.test.ts` (handler asli).
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 
