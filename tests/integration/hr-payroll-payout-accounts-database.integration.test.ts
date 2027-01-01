@@ -4,8 +4,9 @@
  *
  * This file attacks what must hold even if the application code were bypassed: no
  * readable account number is accepted, two people put an account in force and never
- * the person it pays, the facts of a row never change, nothing is deleted, and a
- * key rotation rewrites the stored form and nothing else. The routes, the reveal and
+ * the person it pays, the facts of a row never change, nothing is deleted except a
+ * retired account that never paid anybody once its 180 days are over (`sql/1600`),
+ * and a key rotation rewrites the stored form and nothing else. The routes, the reveal and
  * the canary search are in `hr-payroll-foundation-api.integration.test.ts`.
  *
  * Every person and account is invented. Gated on `DATABASE_URL`.
@@ -43,10 +44,12 @@ import {
   PAY,
   seedEmployment,
   seedLogin,
+  seedProfile,
   shareAPrincipal,
   type Login
 } from "./hr-payroll-run-fixtures";
 import { randomRing } from "./identifier-rings";
+import { runPayoutAccountPurge } from "../../src/modules/hr-payroll/application/hr-payroll-payout-retention-job";
 import { resolvePayoutAccountRings } from "../../src/lib/security/payout-account-rings";
 import {
   protectAccountNumber,
@@ -474,7 +477,7 @@ suite("payout account database invariants (Issue #959)", () => {
         await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
         await tx`DELETE FROM awcms_hr_payout_accounts WHERE id = ${id}`;
       }),
-      /never deleted/
+      /never paid anybody is deleted/
     );
     await assertRejected(
       getOwnerSql()`TRUNCATE awcms_hr_payout_accounts`,
@@ -765,6 +768,206 @@ suite("payout account database invariants (Issue #959)", () => {
       await inForce("20000000002", second);
 
       await assertRejected(step(payer, PAY), CHANGED);
+    });
+  });
+
+  describe("the purge of retired accounts that never paid anybody (sql/1600)", () => {
+    /** Moves the stamps of an account into the past; the guard writes them otherwise. */
+    const age = (id: string, days: number) =>
+      getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_hr_payout_accounts
+          SET proposed_at = proposed_at - make_interval(days => ${days}),
+              approved_at = approved_at - make_interval(days => ${days}),
+              retired_at = retired_at - make_interval(days => ${days})
+          WHERE id = ${id}`;
+      });
+
+    /** As the scheduled job calls it: the worker role, one tenant. */
+    const purge = (dryRun = false, tenantId = TENANT): Promise<number> =>
+      getWorkerRoleSql().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+        const rows = (await tx`
+          SELECT awcms_hr_payroll_purge_retired_payout_accounts(
+            ${tenantId}::uuid, 100, ${dryRun}
+          ) AS count`) as { count: number }[];
+
+        return rows[0]!.count;
+      });
+
+    const ids = async (): Promise<string[]> =>
+      (
+        (await getAdminSql()`
+          SELECT id FROM awcms_hr_payout_accounts
+          WHERE tenant_id = ${TENANT}`) as { id: string }[]
+      )
+        .map((row) => row.id)
+        .sort();
+
+    async function retired(
+      options: { approved?: boolean; days?: number; of?: string } = {}
+    ): Promise<string> {
+      const id = await add(maker.userId, options.of ?? employment);
+      if (options.approved) await approve(checker.userId, id);
+      await retire(maker.userId, id);
+      await age(id, options.days ?? 181);
+
+      return id;
+    }
+
+    test("only a retired account of 180 days goes; a dry run counts and keeps", async () => {
+      const young = await retired({ days: 179 });
+      const proposal = await retired();
+      const unused = await retired({ approved: true });
+      const live = await add(maker.userId, employment);
+      await age(live, 400);
+
+      expect(await purge(true)).toBe(2);
+      expect(await ids()).toEqual([young, proposal, unused, live].sort());
+      expect(await purge()).toBe(2);
+      expect(await ids()).toEqual([young, live].sort());
+      expect(await purge()).toBe(0);
+    });
+
+    test("a row the purge keeps is refused to a DELETE of the owner too", async () => {
+      const young = await retired({ days: 179 });
+
+      await assertRejected(
+        getOwnerSql().begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+          await tx`DELETE FROM awcms_hr_payout_accounts WHERE id = ${young}`;
+        }),
+        /never paid anybody is deleted/
+      );
+    });
+
+    test("the worker counts only its transaction tenant, and the runtime role may not call it", async () => {
+      await retired();
+
+      await assertRejected(
+        getWorkerRoleSql().begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${OTHER_TENANT}, true)`;
+          await tx`SELECT awcms_hr_payroll_purge_retired_payout_accounts(
+            ${TENANT}::uuid, 100, false)`;
+        }),
+        /only for the transaction tenant/
+      );
+      await assertRejected(
+        asActor(
+          TENANT,
+          maker.userId,
+          async (tx) =>
+            await tx`SELECT awcms_hr_payroll_purge_retired_payout_accounts(
+              ${TENANT}::uuid, 100, false)`
+        ),
+        /permission denied/
+      );
+      expect(await purge(false, OTHER_TENANT)).toBe(0);
+      expect(await ids()).toHaveLength(1);
+    });
+
+    test("an account that a run might have paid is kept, also unrecorded", async () => {
+      const period = await createPeriod(TENANT, maker.userId, "2099-01");
+      const run = await createRun(TENANT, maker.userId, period);
+      await addLine(TENANT, maker.userId, run, employment);
+      await move(TENANT, maker.userId, run, CALCULATE);
+
+      const used = await add(maker.userId, employment);
+      await approve(checker.userId, used);
+      // Approved, never recorded as paid: the transfer may have been sent.
+      await move(TENANT, checker.userId, run, approveRun(1));
+      await retire(maker.userId, used);
+      // A proposal nobody approved was paid nothing, whatever the runs say.
+      const proposal = await add(maker.userId, employment, {
+        number: "20000000002"
+      });
+      await retire(maker.userId, proposal);
+      for (const id of [used, proposal]) await age(id, 181);
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_hr_payroll_runs
+          SET approved_at = approved_at - interval '181 days 1 second'
+          WHERE id = ${run}`;
+      });
+
+      expect(await purge()).toBe(1);
+      expect(await ids()).toEqual([used]);
+
+      // Recorded as paid before the account came into force: it paid another.
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_hr_payroll_runs
+          SET status = 'paid', finalized_at = now() - interval '300 days',
+              finalized_by = ${checker.userId}, finalized_revision = approved_revision,
+              paid_at = now() - interval '300 days', paid_by = ${checker.userId}
+          WHERE id = ${run}`;
+      });
+      expect(await purge()).toBe(1);
+    });
+
+    test("a legal hold on an hr_payroll descriptor or on the tenant keeps everything", async () => {
+      await retired();
+
+      for (const key of ["hr_payroll.payout_accounts", null]) {
+        const [hold] = (await getAdminSql()`
+          INSERT INTO awcms_data_lifecycle_legal_holds
+            (tenant_id, descriptor_key, scope_description, reason,
+             authority_reference, requested_by)
+          VALUES (${TENANT}, ${key}, 'invented', 'invented', 'invented',
+                  ${maker.userId})
+          RETURNING id`) as { id: string }[];
+
+        expect(await purge()).toBe(0);
+        await getAdminSql()`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET status = 'released', released_by = ${checker.userId},
+              release_reason = 'invented'
+          WHERE id = ${hold!.id}`;
+      }
+
+      expect(await purge()).toBe(1);
+    });
+
+    test("a processing restriction on the paid person keeps that person's rows", async () => {
+      const profileId = await seedProfile(TENANT);
+      const restricted = await seedEmployment(TENANT, { profileId });
+      const held = await retired({ of: restricted });
+      await retired();
+      await getAdminSql()`
+        INSERT INTO awcms_processing_restrictions
+          (tenant_id, profile_id, received_at, request_note, recorded_by)
+        VALUES (${TENANT}, ${profileId}, now(), 'invented', ${maker.userId})`;
+
+      expect(await purge()).toBe(1);
+      expect(await ids()).toEqual([held]);
+    });
+
+    test("the job counts on a dry run, deletes, and records the count only", async () => {
+      await retired();
+      const run = (dryRun: boolean) =>
+        runPayoutAccountPurge(getWorkerRoleSql(), {
+          dryRun,
+          correlationId: "test-payout-purge",
+          runId: "test-payout-purge-run",
+          signal: new AbortController().signal
+        });
+
+      expect((await run(true)).accounts).toBe(1);
+      expect(await ids()).toHaveLength(1);
+      expect(await run(false)).toMatchObject({
+        accounts: 1,
+        failedTenants: []
+      });
+      expect(await ids()).toHaveLength(0);
+      expect(
+        await getAdminSql()`
+          SELECT attributes, resource_id FROM awcms_audit_events
+          WHERE tenant_id = ${TENANT}
+            AND action = 'hr_payroll.payout_account.retention_purged'`
+      ).toEqual([{ attributes: { accountsPurged: 1 }, resource_id: null }]);
     });
   });
 });

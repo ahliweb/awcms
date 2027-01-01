@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f767159d882737f85d3124d73d899b75d4fe55386421c3a36f9a83e997df967e -->
+<!-- i18n-source-hash: sha256:5a6ee446e67d1d60ea6720aec6a6550cf42a15019b3b093b9ec8da5de3189d8c -->
 
 # `hr_payroll`
 
@@ -177,9 +177,7 @@ mengubah penolakan menjadi status yang tepat.
   rekening pegawai yang dibayar run itu berubah setelah persetujuan (`sql/1470`,
   `docs/awcms/hr-payroll.id.md` bagian 7.2); run baru adalah jalan keluar hanya bila
   belum ada uang yang dikirim (bagian yang sama).
-- **Masa simpan rekening yang dipensiunkan sudah diputuskan dan belum dibangun.** Selama
-  catatan penggajian yang memakainya, selain itu 180 hari (pemilik, 31 Desember 2026). Tidak
-  ada yang menghapusnya: belum ada baris atau slip gaji yang menyebut rekening yang dipakai.
+- **Retensi rekening pensiun: separuh sudah dibangun.** Pemilik memutuskan (31 Desember 2026): selama catatan penggajian yang memakainya, selain itu 180 hari. `hr-payroll:payout-accounts:purge` (`sql/1600`) menghapus rekening pensiun yang tidak pernah membayar siapa pun setelah 180 hari, dan tidak melakukan apa pun selama penggajian dimatikan; yang pernah, atau mungkin, membayar disimpan, dan belum ada purge untuknya (#1447).
 - **Aturan gaji punya batas.** 200 set per tenant, 500 versi per set, 200 run terdampak per
   penerbitan, 250 karakter per alasan. Draf tidak dapat dibuang dan versi terbit tidak dapat
   ditarik.

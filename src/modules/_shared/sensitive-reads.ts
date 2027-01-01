@@ -367,6 +367,8 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
       "the data-access layer of compensation (Issue #957). Its two reads and its two writes are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the GET routes record the read, the mutation routes return the masked receipt, and a new caller is refused",
     "src/modules/hr-payroll/application/hr-payroll-payout-store.ts":
       "the data-access layer of payout accounts (Issue #959). Its functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS. The list returns the masked number only; the one function that returns the ciphertext is imported by the reveal route alone, which writes its own warning audit row for each number it opens",
+    "src/modules/hr-payroll/application/hr-payroll-payout-retention-job.ts":
+      "the scheduled purge of retired payout accounts that never paid anybody (Issue #959). It calls one database function as awcms_worker, which holds nothing on the table, and gets a count: no row, account or person reaches it",
     "src/modules/hr-payroll/application/hr-payroll-payout-rekey.ts":
       "moves stored payout accounts to another key (Issue #959). A number is in memory between decrypting and encrypting it; the function returns and audits counts only",
     "src/modules/hr-payroll/application/hr-payroll-period-store.ts":

@@ -107,7 +107,7 @@ export const PAYROLL_ALLOWED_GRANTEES: readonly string[] = ["awcms_app"];
  * rows would a purge touch), never a row.
  *
  * A function qualifies when ALL hold: it is named in
- * {@link PAYROLL_WORKER_EXECUTE_ALLOWLIST} (bare function names, EMPTY today;
+ * {@link PAYROLL_WORKER_EXECUTE_ALLOWLIST} (bare function names;
  * an issue that needs a count adds its function here, in a PR that says why),
  * it does not return a set, it returns one of
  * {@link PAYROLL_WORKER_SCALAR_RETURN_TYPES}, and no payroll row type appears
@@ -115,7 +115,12 @@ export const PAYROLL_ALLOWED_GRANTEES: readonly string[] = ["awcms_app"];
  */
 export const PAYROLL_WORKER_ROLES: readonly string[] = ["awcms_worker"];
 
-export const PAYROLL_WORKER_EXECUTE_ALLOWLIST: readonly string[] = [];
+export const PAYROLL_WORKER_EXECUTE_ALLOWLIST: readonly string[] = [
+  // Issue #959 (sql/1600): deletes, or counts, the retired payout accounts that
+  // never paid anybody once their 180 days are over. It answers with a count,
+  // and the worker holds nothing on the table.
+  "awcms_hr_payroll_purge_retired_payout_accounts"
+];
 
 /** `regtype` spellings of int2, int4, int8 and bool. */
 export const PAYROLL_WORKER_SCALAR_RETURN_TYPES: readonly string[] = [
@@ -707,7 +712,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payout_accounts_guard",
         type: 31,
         functionSha256:
-          "ca5bd9b44e4f75d04cb8bb8933c080e4bcd538df4f5d14ff5d6996343635a12a"
+          "cd21e54a1e90c189821bf1be497025e53079882310b9154a13c3d90910fc8aed"
       },
       {
         name: "awcms_hr_payout_accounts_no_truncate",
@@ -715,6 +720,14 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         type: 34,
         functionSha256:
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    calledFunctions: [
+      {
+        signature:
+          "public.awcms_hr_payroll_payout_account_purgeable(p_tenant uuid, p_account uuid)",
+        functionSha256:
+          "328dbee837ba032d292db7e61d360b81d22c8ed97c950fdb454c176ccfe1029c"
       }
     ],
     foreignKeys: [

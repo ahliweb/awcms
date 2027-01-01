@@ -128,6 +128,7 @@ const NOT_HELD: Record<string, string> = {
   "entitlements:backfill": "database only",
   "form-drafts:purge": "database only",
   "hr-commission:intents:post": "database only",
+  "hr-payroll:payout-accounts:purge": "database only",
   "identity-access:business-scope:expiry": "database only",
   "identity-access:delegated-access:expiry": "database only",
   "identity-access:subscription-lifecycle": "database only",

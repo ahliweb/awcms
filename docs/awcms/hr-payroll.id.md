@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:b1b1e99871e9b680be3b4e3f0903c346e05db96787d3cf7ab66e2fe404b6d6a5 -->
+<!-- i18n-source-hash: sha256:91213549b7a10d589c5885a6e926ea524c5da09024ad81887470ec6381efb5f9 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -628,8 +628,8 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
 - **Kode bank dapat dibaca**, jadi kode dengan lebih dari empat angka ditolak, kecuali BIC
   dengan delapan atau sebelas karakter. Ini menahan sebagian besar nomor rekening dan semua
   IBAN.
-- **Penghapusan adalah `retired_at` dengan kode alasan.** Tidak ada baris yang dihapus.
-  Pemilik memutuskan pada 31 Desember 2026 berapa lama baris yang dipensiunkan disimpan: selama catatan penggajian yang memakainya, dan 180 hari untuk yang tidak pernah membayar siapa pun. **Keduanya belum dibangun**, dan tidak ada yang menghapus baris: belum ada baris run atau slip gaji yang menyebut rekening yang dipakainya (#960, #961), sehingga "dipakai" tidak dapat dijawab, dan tidak ada job atau route yang boleh menghapus dari tabel penggajian.
+- **Penghapusan adalah `retired_at` dengan kode alasan.** Tidak ada route yang menghapus baris.
+  Pemilik memutuskan pada 31 Desember 2026 berapa lama baris yang dipensiunkan disimpan: selama catatan penggajian yang memakainya, dan 180 hari untuk yang tidak pernah membayar siapa pun. **Yang 180 hari sudah dibangun** (`sql/1600`, job `hr-payroll:payout-accounts:purge`). Baris dihapus bila dipensiunkan 180 hari atau lebih dan tidak pernah membayar siapa pun: usulan yang tidak pernah disetujui, atau rekening yang tidak punya run berbaris kepegawaian itu yang disetujui sebelum ia dipensiunkan, kecuali run yang sudah dicatat dibayar atau dibatalkan sebelum rekening berlaku. Belum ada catatan yang menyebut rekening yang dipakai (#961), jadi semua baris lain disimpan, juga yang nyatanya tidak membayar siapa pun. Penahanan hukum atas tenant atau descriptor `hr_payroll`, atau pembatasan pemrosesan atas orang itu, mempertahankan baris. Basis data menanyakan hal yang sama pada setiap `DELETE`; role worker tidak memegang apa pun atas tabel dan hanya menerima jumlah. Job menanyakan gerbang adendum penggajian lebih dulu dan tidak melakukan apa pun selama penggajian dimatikan. Job menulis baris audit yang hanya berisi jumlah. Baris yang sudah dihapus juga keluar dari pemeriksaan saat persetujuan: rekening baru dengan nomor yang sama tidak lagi dibandingkan dengannya, dan reveal atasnya tidak lagi menghalangi pengungkapnya menyetujui nomor itu. **Belum dibangun:** penghapusan rekening yang pernah, atau mungkin, membayar, bersama catatan penggajiannya (#1447).
 - **Penambahan selalu menjawab `202` yang sama** dengan isi yang sama, tanpa id, juga bila
   rekeningnya sudah dikenal. Waktu jawabnya tidak dibuat sama. Baris audit menyebut apakah kepegawaian ini atau yang lain memilikinya. Satu rekening pada dua kepegawaian dicatat dan tidak ditolak; penyetuju diperingatkan, seperti di atas. Pemegang `read` tetap dapat melihat di daftar apakah
   muncul baris baru.
@@ -2465,7 +2465,7 @@ _Kolom:_ Id — Keparahan — Temuan — Kontrol yang diwajibkan — Diimplement
   - Keparahan: Wajib
   - Temuan: **Penghapusan dan penukaran rekening.** Tabel hak istimewa memberi `awcms_app` DELETE pada rekening pembayaran: orang dalam menambah rekening, dibayar, menghapusnya, dan hanya baris audit yang tersisa. Mengganti rekening sesaat sebelum pembayaran adalah penipuan payroll standar dan tidak punya kontrol selain baris `warning`.
   - Kontrol yang diwajibkan: Penghapusan adalah stempel `retired_at` (retire lunak), penghapusan fisik hanya lewat `data_lifecycle`; slip/baris menyimpan `payout_account_id` yang dipakai saat dihitung; `pay` dan finalize menolak (atau menandai untuk tinjauan) run yang kepegawaiannya mengganti rekening setelah penghitungan yang disetujui; mengubah rekening orang lain diusulkan/dikonfirmasi dua aktor atau memberi tahu karyawan di luar jalur (tanpa detail rekening di pemberitahuan).
-  - Diimplementasikan oleh: #959, **sudah dibangun**: tanpa DELETE, `retired_at`, dua aktor. #960, **sudah dibangun** (`sql/1470`): finalize dan pay menolak run yang kepegawaiannya mengganti rekening setelah persetujuan (§7.2). **#961, terbuka**: `payout_account_id` pada baris atau slip
+  - Diimplementasikan oleh: #959, **sudah dibangun**: `retired_at`, dua aktor, tanpa DELETE kecuali purge rekening pensiun yang tidak pernah membayar siapa pun (`sql/1600`). #960, **sudah dibangun** (`sql/1470`): finalize dan pay menolak run yang kepegawaiannya mengganti rekening setelah persetujuan (§7.2). **#961, terbuka**: `payout_account_id` pada baris atau slip
 - **PS-13**
   - Keparahan: Wajib
   - Temuan: **Step-up bersyarat tidak bergigi tanpa pendaftaran.** Pemegang tanpa faktor MFA melakukan reveal, relax-SoD, approve, finalize, pay, reverse tanpa faktor kedua; "dapat ditegakkan lewat kebijakan MFA tenant" belum dibangun.

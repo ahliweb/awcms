@@ -79,6 +79,7 @@ const SHARED_HELPER_JOBS = [
   "src/modules/data-lifecycle/application/profile-erasure-notices-job.ts",
   "src/modules/data-lifecycle/application/retained-profile-anonymization-job.ts",
   "src/modules/data-lifecycle/application/retention-anonymization-job.ts",
+  "src/modules/hr-payroll/application/hr-payroll-payout-retention-job.ts",
   "src/modules/media-library/application/media-registry-purge.ts",
   "src/modules/workflow-approval/application/workflow-retention-purge.ts"
 ];
@@ -105,6 +106,8 @@ const DELEGATING_ENTRYPOINTS: Record<string, string> = {
     "src/modules/data-lifecycle/application/retained-profile-anonymization-job.ts",
   "scripts/data-lifecycle-retention-anonymization-propose.ts":
     "src/modules/data-lifecycle/application/retention-anonymization-job.ts",
+  "scripts/hr-payroll-payout-accounts-purge.ts":
+    "src/modules/hr-payroll/application/hr-payroll-payout-retention-job.ts",
   "scripts/workflow-purge.ts":
     "src/modules/workflow-approval/application/workflow-retention-purge.ts"
 };

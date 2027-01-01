@@ -575,8 +575,10 @@ describe("catalog analyser", () => {
       }
     );
 
-    test("the allow-list is empty in the repository", () => {
-      expect(PAYROLL_WORKER_EXECUTE_ALLOWLIST).toEqual([]);
+    test("the allow-list of the repository names the one purge that returns a count", () => {
+      expect(PAYROLL_WORKER_EXECUTE_ALLOWLIST).toEqual([
+        "awcms_hr_payroll_purge_retired_payout_accounts"
+      ]);
     });
   });
 
