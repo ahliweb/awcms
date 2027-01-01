@@ -5685,7 +5685,12 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   },
   {
     table: "awcms_processing_restrictions",
-    triggers: ["awcms_processing_restrictions_step_guard"]
+    triggers: [
+      "awcms_processing_restrictions_step_guard",
+      // sql/1580 (Issue #2437): the restore ledger. Pinned with the recorders.
+      "awcms_processing_restrictions_record_request",
+      "awcms_processing_restrictions_record_application"
+    ]
   },
   {
     table: "awcms_profiles",
@@ -19766,13 +19771,13 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_newsletter_subscribers",
     trigger: "awcms_newsletter_subscribers_record_unsubscribe",
     definition:
-      "CREATE TRIGGER awcms_newsletter_subscribers_record_unsubscribe AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN ((((new.status = 'unsubscribed'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_unsubscribed', 'id')"
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_unsubscribe AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN (((new.status = 'unsubscribed'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_unsubscribed', 'id')"
   },
   {
     table: "awcms_newsletter_subscribers",
     trigger: "awcms_newsletter_subscribers_record_suppression",
     definition:
-      "CREATE TRIGGER awcms_newsletter_subscribers_record_suppression AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN ((((new.status = 'suppressed'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_suppressed', 'id')"
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_suppression AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN (((new.status = 'suppressed'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_suppressed', 'id')"
   },
   {
     table: "awcms_newsletter_subscribers",
@@ -19784,7 +19789,7 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_whatsapp_consents",
     trigger: "awcms_whatsapp_consents_record_withdrawal",
     definition:
-      "CREATE TRIGGER awcms_whatsapp_consents_record_withdrawal AFTER UPDATE OF status ON public.awcms_whatsapp_consents FOR EACH ROW WHEN ((((new.status = 'withdrawn'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('whatsapp_consent_withdrawn', 'id')"
+      "CREATE TRIGGER awcms_whatsapp_consents_record_withdrawal AFTER UPDATE OF status ON public.awcms_whatsapp_consents FOR EACH ROW WHEN (((new.status = 'withdrawn'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('whatsapp_consent_withdrawn', 'id')"
   },
   {
     table: "awcms_processing_restrictions",
@@ -19796,7 +19801,7 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_processing_restrictions",
     trigger: "awcms_processing_restrictions_record_application",
     definition:
-      "CREATE TRIGGER awcms_processing_restrictions_record_application AFTER UPDATE OF status ON public.awcms_processing_restrictions FOR EACH ROW WHEN ((((new.status = 'applied'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_stopped_processing('processing_restriction_applied', 'profile_id')"
+      "CREATE TRIGGER awcms_processing_restrictions_record_application AFTER UPDATE OF status ON public.awcms_processing_restrictions FOR EACH ROW WHEN (((new.status = 'applied'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('processing_restriction_applied', 'profile_id')"
   },
   {
     table: "awcms_crm_lead_notes",
