@@ -551,7 +551,7 @@ suite(
         "POST",
         definitions,
         ownerToken,
-        { workflowKey: "w6-flow", name: "Wave six", graph: graph() }
+        { workflowKey: "w6_flow", name: "Wave six", graph: graph() }
       );
       const definitionId = (created.definition as { id: string }).id;
       const onDefinition = (
