@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:eb52e49344548f661ee5eddfdf5840c005b14f8aa85b357ac333c4b206b57f6d -->
+<!-- i18n-source-hash: sha256:2c1618f210be2f66885002bfeaa76082d2d60f1c448c11c5adcad22f3cfe20b9 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -548,11 +548,11 @@ lintas modul dan mesin lifecycle (retensi/partisi/arsip/legal
 hold/purge aman) — relevan untuk data finance/transaksi ERP yang bervolume
 tinggi dan punya kewajiban retensi/audit jangka panjang.
 
-| Var                                | Wajib | Default                        | Sensitif    | Fungsi                                                                                                                                                                         |
-| ---------------------------------- | ----- | ------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –           | Root filesystem tempat local/offline archive adapter menulis artefak arsip. Harus diisi (persisten, dicadangkan) agar riwayat append-only diarsipkan dan dihapus (Issue #1397) |
-| `WORKFLOW_PURGE_DATABASE_URL`      | –     | kosong                         | Ya (secret) | Login `workflow:purge` sebagai role `awcms_workflow_purge` (`sql/792`, `sql/947`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1818, ADR-0185)    |
-| `WORKFLOW_PURGE_ENABLED`           | –     | `false`                        | –           | Kunci kedua purge workflow: job menghapus hanya dengan `--commit` DAN nilai ini tepat `true`; `--commit` tanpanya ditolak (Issue #1818)                                        |
+| Var                                | Wajib | Default                        | Sensitif    | Fungsi                                                                                                                                                                                                                                   |
+| ---------------------------------- | ----- | ------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –           | Root filesystem tempat local/offline archive adapter menulis artefak arsip. Harus diisi (persisten, dicadangkan), dan root-nya harus memuat berkas `.awcms-archive-store`, agar riwayat append-only diarsipkan dan dihapus (Issue #1397) |
+| `WORKFLOW_PURGE_DATABASE_URL`      | –     | kosong                         | Ya (secret) | Login `workflow:purge` sebagai role `awcms_workflow_purge` (`sql/792`, `sql/947`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1818, ADR-0185)                                                              |
+| `WORKFLOW_PURGE_ENABLED`           | –     | `false`                        | –           | Kunci kedua purge workflow: job menghapus hanya dengan `--commit` DAN nilai ini tepat `true`; `--commit` tanpanya ditolak (Issue #1818)                                                                                                  |
 
 ### Titik kontak crm_leads (ADR-0153, Issue #1166, #1683)
 

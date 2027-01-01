@@ -11,6 +11,9 @@
  * random uuid suffix guarantees no filename collision even for two archive
  * passes covering an overlapping/adjacent range (e.g. after a retry).
  *
+ * Directories are created 0700 and artifacts 0600: they hold the same data as
+ * the rows, outside the database's access control.
+ *
  * Row serialization is intentionally minimal (no per-column type schema) —
  * `write`'s caller already has the exact `Record<string, unknown>[]` read from
  * Postgres via a plain `SELECT *`-shaped query, and `read`'s caller is
@@ -21,7 +24,7 @@
  * ISO string, not a `Date`) — a real restore-into-a-table procedure must re-cast
  * per column, documented explicitly rather than silently assumed exact.
  */
-import { mkdir, open } from "node:fs/promises";
+import { mkdir, open, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import {
   CSV_NEUTRALISED_MARKER,
@@ -36,6 +39,47 @@ import type {
 
 export const LOCAL_ARCHIVE_RESTORE_PROCEDURE_REF =
   "src/modules/data-lifecycle/README.md#restore-procedure-local-offline-archive";
+
+/**
+ * The file an operator places at the root of the archive store. A table with
+ * `archive.requiresConfiguredStore` is archived only into a root that holds it
+ * (Issue #1397): an unmounted volume is an empty directory that exists.
+ */
+export const ARCHIVE_STORE_MARKER = ".awcms-archive-store";
+
+/** No marker at the root: nothing is written, and the root is not created. */
+export class ArchiveStoreMissingError extends Error {
+  constructor() {
+    super(
+      `data-lifecycle archive: the archive root has no ${ARCHIVE_STORE_MARKER} file. Refusing to write.`
+    );
+    this.name = "ArchiveStoreMissingError";
+  }
+}
+
+const DIRECTORY_MODE = 0o700;
+const FILE_MODE = 0o600;
+
+/**
+ * Create the directories under an existing root one level at a time, so a root
+ * that vanished since it was checked stays gone.
+ */
+async function mkdirUnderRoot(
+  rootPath: string,
+  segments: readonly string[]
+): Promise<void> {
+  let path = rootPath;
+
+  for (const segment of segments) {
+    path = `${path}/${segment}`;
+
+    try {
+      await mkdir(path, { mode: DIRECTORY_MODE });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+}
 
 function isoOrEpoch(date: Date | null): string {
   return (date ?? new Date(0)).toISOString().replace(/[:.]/g, "-");
@@ -68,7 +112,7 @@ function buildArtifactPath(
 }
 
 /**
- * Flush a file or a directory to disk. The database commit that marks the rows
+ * Flush a directory to disk. The database commit that marks the rows
  * as archived is durable, so the artifact has to be durable first.
  */
 async function flushToDisk(path: string): Promise<void> {
@@ -227,8 +271,17 @@ function detectFormatFromPath(path: string): "jsonl" | "csv" {
 }
 
 export function createLocalArchiveAdapter(rootPath: string): ArchivePort {
+  const isStoreReady = async (): Promise<boolean> => {
+    try {
+      return (await stat(`${rootPath}/${ARCHIVE_STORE_MARKER}`)).isFile();
+    } catch {
+      return false;
+    }
+  };
+
   return {
     kind: "local_offline",
+    isStoreReady,
 
     async write(input: ArchiveWriteInput): Promise<ArchiveWriteResult> {
       const { dir, filePath } = buildArtifactPath(
@@ -240,17 +293,32 @@ export function createLocalArchiveAdapter(rootPath: string): ArchivePort {
         input.format
       );
 
-      await mkdir(dir, { recursive: true });
+      if (input.requireStore) {
+        if (!(await isStoreReady())) throw new ArchiveStoreMissingError();
+
+        await mkdirUnderRoot(rootPath, [
+          input.tenantId,
+          ...descriptorDirSegments(input.descriptorKey)
+        ]);
+      } else {
+        await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
+      }
 
       const content =
         input.format === "csv"
           ? serializeCsv(input.rows)
           : serializeJsonl(input.rows);
 
-      await Bun.write(filePath, content);
-
       // The file, then each directory down to the root that may be new.
-      await flushToDisk(filePath);
+      const handle = await open(filePath, "wx", FILE_MODE);
+
+      try {
+        await handle.writeFile(content);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+
       for (
         let path = dir;
         path.length >= rootPath.length;

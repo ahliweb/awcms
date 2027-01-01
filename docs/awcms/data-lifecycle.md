@@ -261,10 +261,21 @@ manifest as `verified`, and deletes marked rows. In the database (`sql/1590`):
 - the application role can read and insert. It cannot update or delete, and it
   cannot insert a row that is already marked.
 
-A legal hold stops both the copy and the delete. **Without
-`DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` nothing is copied or deleted**, and once rows
-are due the job ends `partial` and names them. A write or a verification that
-fails also deletes nothing.
+A legal hold stops both the copy and the delete. **Without an archive store
+nothing is copied or deleted**, and once rows are due the job ends `partial` and
+names them. The store is there only when `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` is
+set and the root holds a file named `.awcms-archive-store`, which the operator
+creates. The job never creates that file, nor the root for these tables, so an
+unmounted or wiped directory does not pass as the store. A write or a
+verification that fails also deletes nothing.
+
+The artifact is read back again right before the delete. A row marked by an
+earlier run is deleted only if every manifest whose cursor range holds it still
+verifies. A lost or changed file keeps its rows, the job ends `partial` and logs
+`data_lifecycle.archive_cover_broken`. Restore the file from the backup; the next
+run then deletes the rows.
+
+The local adapter creates directories with mode 0700 and files with mode 0600.
 
 What changes with the delete:
 
@@ -278,10 +289,21 @@ What changes with the delete:
 
 **Deploy step for `sql/1590`.**
 
-1. Set `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` for the job to a persistent directory,
-   and back it up with the database. With `ops/run-job.sh` use a path under
-   `var/`, which is the mounted volume. The built-in default does not count,
-   though you may set the same value.
+1. Create the archive root on persistent storage, back it up with the database,
+   and put the marker file in it. With `ops/run-job.sh` the root has to be under
+   `var/`, which is the mounted volume; the runner refuses the job otherwise. With
+   the default data directory and job user:
+
+   ```bash
+   install -d -m 0700 -o 1000 -g 1000 /var/lib/awcms-jobs/data-lifecycle-archive
+   install -m 0600 -o 1000 -g 1000 /dev/null \
+     /var/lib/awcms-jobs/data-lifecycle-archive/.awcms-archive-store
+   ```
+
+   Then set `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH=./var/data-lifecycle-archive` for
+   the job. The built-in default does not count, though this is the same value.
+   The runner cannot tell whether the data directory itself outlives a reboot.
+
 2. Deploy the release and apply the migrations.
 3. Run `bun run data-lifecycle:archive-purge --dry-run`, read the counts of the
    three descriptors, and place a legal hold on what must stay.

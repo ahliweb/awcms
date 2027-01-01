@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3ae7669df1d6e01f4b31bee5668375aceb355bac33d0f468249d3e4e337ce40e -->
+<!-- i18n-source-hash: sha256:14bfe2dd1bdb0f261e02efbd955a42c3865e6c9fe8ca786447b0c2186cc29ca1 -->
 
 # Data Lifecycle
 
@@ -287,7 +287,10 @@ diimplementasikan): artefak JSONL/CSV di filesystem di bawah
 manifest per artefak (`awcms_data_lifecycle_archive_manifests`).
 `external_object_storage` adalah nilai `archive.port` valid yang boleh
 dideklarasikan sebuah deskriptor (pengetikan kompatibel-ke-depan) tetapi belum
-punya adapter konkret.
+punya adapter konkret. Adapter lokal menulis direktori 0700 dan berkas 0600.
+Untuk deskriptor dengan `archive.requiresConfiguredStore` ia hanya menulis ke
+root yang memuat berkas `.awcms-archive-store` milik operator, dan tidak pernah
+membuat root itu (Issue #1397).
 
 Arsip CSV bebas-formula (Issue #978, PS-18) lewat `src/lib/security/csv-formula.ts`
 bersama, dalam mode **reversible**-nya: sel yang diawali `=`, `+`, `-`, `@`, TAB,

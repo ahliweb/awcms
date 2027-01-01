@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0037-data-lifecycle-module-admission.md)
 
-<!-- i18n-source-hash: sha256:d7e8f255f3436eb5dfe5cd493fce68fd2250406cb034e27b7a4c636d2086541d -->
+<!-- i18n-source-hash: sha256:3aeeba181798cc91329e21727f1923d61cc2b16dcc386250cdf8f00a0349754c -->
 
 # ADR-0037 — Admission `data_lifecycle` (governance retensi + legal-hold) sebagai modul System Foundation
 
@@ -87,5 +87,5 @@ Ditolak: menjadikan setiap tabel yang terdampak `delegated` dengan job sendiri (
 Keputusan pemilik 2 Januari 2027. Ia menggantikan keputusan 1 Januari 2027 untuk menyimpan tiga riwayat selamanya: event penugasan business scope (730 hari), transisi status tenant (730 hari), dan replay event (180 hari). Ketiganya memakai arsip dan purge mesin ini (`sql/1590`, [`data-lifecycle.md`](../awcms/data-lifecycle.id.md)).
 
 1. **Diverifikasi sebelum ditandai.** Mesin membaca kembali setiap artefak (`ArchivePort.verify`) dan mencatat manifest sebagai `verified`; baru sesudah itu baris ditandai, dan hanya baris bertanda yang dipurge. Ini berlaku untuk setiap deskriptor yang dapat diarsipkan.
-2. **`archive.requiresConfiguredStore`** (baru, opsional). Tidak ada yang diarsipkan atau dipurge kecuali `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` diisi: path bawaan dapat lenyap bersama satu-satunya salinan.
+2. **`archive.requiresConfiguredStore`** (baru, opsional). Tidak ada yang diarsipkan atau dipurge kecuali `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` diisi dan root itu memuat berkas `.awcms-archive-store` yang ditaruh operator (`ArchivePort.isStoreReady`): path bawaan, atau yang belum di-mount, dapat lenyap bersama satu-satunya salinan. Sebelum purge, mesin membaca kembali artefak yang mencakup baris itu, sehingga baris yang berkasnya hilang atau berubah tetap ada.
 3. **Database memegang aturannya** untuk ketiga tabel ini: hanya `awcms_worker` yang menghapus, dan hanya baris bertanda yang sudah lewat periodenya; role aplikasi membaca dan menyisipkan, dan tidak dapat menandai.

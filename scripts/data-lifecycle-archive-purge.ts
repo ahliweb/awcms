@@ -66,7 +66,7 @@ async function main() {
                 ? ` (WARNING: ${failures} descriptor pass(es) failed and were recorded as failed runs; see data_lifecycle.descriptor_failed log lines)`
                 : "") +
               (purgeResult.archiveStoreMissing.length > 0
-                ? ` (WARNING: ${purgeResult.archiveStoreMissing.length} table pass(es) with rows due were skipped: set DATA_LIFECYCLE_ARCHIVE_ROOT_PATH to a persistent, backed-up directory)`
+                ? ` (WARNING: ${purgeResult.archiveStoreMissing.length} table pass(es) with rows due were skipped: set DATA_LIFECYCLE_ARCHIVE_ROOT_PATH to a persistent, backed-up directory that holds a .awcms-archive-store file)`
                 : "") +
               (hitPassLimit
                 ? ` (WARNING: ${purgeResult.tenantsHitPassLimit.length} tenant(s) still had backlog remaining after the pass-count safety bound)`

@@ -266,7 +266,10 @@ filesystem JSONL/CSV artifacts under `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` (doc 18)
 SHA-256 checksummed, one manifest row per artifact
 (`awcms_data_lifecycle_archive_manifests`). `external_object_storage` is a valid
 `archive.port` value a descriptor can declare (forward-compatible typing) but has
-no concrete adapter yet.
+no concrete adapter yet. The local adapter writes directories 0700 and files 0600.
+For a descriptor with `archive.requiresConfiguredStore` it writes only into a root
+that holds the operator's `.awcms-archive-store` file, and never creates that root
+(Issue #1397).
 
 CSV archives are formula-neutral (Issue #978, PS-18) through the shared
 `src/lib/security/csv-formula.ts`, in its **reversible** mode: a cell beginning

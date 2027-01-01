@@ -13,7 +13,7 @@ import {
   expect,
   test
 } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -38,7 +38,10 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { runDataLifecycleArchivePurge } from "../../src/modules/data-lifecycle/application/archive-purge-job";
 import type { ArchivePort } from "../../src/modules/data-lifecycle/domain/archive-port";
-import { createLocalArchiveAdapter } from "../../src/modules/data-lifecycle/infrastructure/local-archive-adapter";
+import {
+  ARCHIVE_STORE_MARKER,
+  createLocalArchiveAdapter
+} from "../../src/modules/data-lifecycle/infrastructure/local-archive-adapter";
 
 const TENANT = "a1397300-0000-4000-8000-00000000000a";
 const OTHER = "a1397300-0000-4000-8000-00000000000b";
@@ -47,6 +50,7 @@ const uuid = "gen_random_uuid()";
 const ago = (days: number): string => `now() - interval '${days} days'`;
 
 type History = {
+  key: string;
   table: string;
   days: number;
   cursor: string;
@@ -55,18 +59,21 @@ type History = {
 
 const HISTORIES: readonly History[] = [
   {
+    key: "identity_access.business_scope_assignment_events",
     table: "awcms_business_scope_assignment_events",
     days: 730,
     cursor: "occurred_at",
     columns: { assignment_id: uuid, event_type: "'granted'" }
   },
   {
+    key: "tenant_admin.tenant_status_transitions",
     table: "awcms_tenant_status_transitions",
     days: 730,
     cursor: "created_at",
     columns: { from_status: "'active'", to_status: "'suspended'" }
   },
   {
+    key: "domain_event_runtime.event_replays",
     table: "awcms_domain_event_replays",
     days: 180,
     cursor: "created_at",
@@ -168,6 +175,7 @@ suite("archive, then delete, of the append-only histories (#1397)", () => {
   beforeAll(async () => {
     await setupIntegrationDatabase();
     archiveRoot = await mkdtemp(join(tmpdir(), "awcms-history-archive-"));
+    await writeFile(join(archiveRoot, ARCHIVE_STORE_MARKER), "");
   });
 
   afterAll(async () => {
@@ -256,6 +264,50 @@ suite("archive, then delete, of the append-only histories (#1397)", () => {
       for (const entry of seeded) {
         expect(await present(entry.table, [entry.old])).toEqual([entry.old]);
         expect(await marked(entry.table)).toBe(0);
+      }
+    }
+  );
+
+  workerTest(
+    "a configured root without the marker file deletes nothing",
+    async () => {
+      const seeded = await seedHistories();
+
+      const result = await run({
+        archivePort: createLocalArchiveAdapter(join(archiveRoot, "unmounted"))
+      });
+
+      expect(result.archiveStoreMissing).toHaveLength(HISTORIES.length);
+      for (const entry of seeded) {
+        expect(await present(entry.table, [entry.old])).toEqual([entry.old]);
+        expect(await marked(entry.table)).toBe(0);
+      }
+    }
+  );
+
+  workerTest(
+    "a marked row whose artifact is gone stays, and the job says so",
+    async () => {
+      for (const entry of HISTORIES) {
+        const old = await history(entry, entry.days + 1, TENANT, {
+          archived_at: "now()"
+        });
+        await getAdminSql().unsafe(
+          `INSERT INTO awcms_data_lifecycle_archive_manifests
+             (tenant_id, descriptor_key, archive_port, artifact_location,
+              checksum_hex, format, schema_version, row_count, status,
+              restore_procedure_ref, cursor_range_start, cursor_range_end)
+           SELECT $1, $2, 'local_offline', $3, repeat('a', 64), 'jsonl', '1', 1,
+                  'verified', 'test',
+                  r.${entry.cursor}, r.${entry.cursor}
+           FROM ${entry.table} AS r WHERE r.id = $4`,
+          [TENANT, entry.key, join(archiveRoot, "gone.jsonl"), old]
+        );
+
+        const result = await run();
+
+        expect(result.descriptorFailures).toContain(`${TENANT}:${entry.key}`);
+        expect(await present(entry.table, [old])).toEqual([old]);
       }
     }
   );

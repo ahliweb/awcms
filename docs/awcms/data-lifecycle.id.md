@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:40caad09faf45e74e6f2f6831044d947362fdfd4856f24445fe89706968b6479 -->
+<!-- i18n-source-hash: sha256:2f2a948a1a4fe13a7326c59c72c36bfdad4ae6bcc030659eac5d524f300e17b4 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -266,10 +266,23 @@ bertanda dihapus. Di database (`sql/1590`):
 - role aplikasi dapat membaca dan menyisipkan. Ia tidak dapat mengubah atau
   menghapus, dan tidak dapat menyisipkan baris yang sudah bertanda.
 
-Legal hold menghentikan penyalinan maupun penghapusan. **Tanpa
-`DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` tidak ada yang disalin atau dihapus**, dan
-begitu ada baris yang jatuh tempo job berakhir `partial` dan menyebutnya.
-Penulisan atau verifikasi yang gagal juga tidak menghapus apa pun.
+Legal hold menghentikan penyalinan maupun penghapusan. **Tanpa penyimpanan arsip
+tidak ada yang disalin atau dihapus**, dan begitu ada baris yang jatuh tempo job
+berakhir `partial` dan menyebutnya. Penyimpanan itu dianggap ada hanya bila
+`DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` diisi dan root-nya memuat berkas bernama
+`.awcms-archive-store`, yang dibuat operator. Job tidak pernah membuat berkas itu,
+juga tidak membuat root untuk tabel-tabel ini, sehingga direktori yang belum
+di-mount atau sudah terhapus tidak lolos sebagai penyimpanan. Penulisan atau
+verifikasi yang gagal juga tidak menghapus apa pun.
+
+Artefak dibaca kembali sekali lagi tepat sebelum penghapusan. Baris yang ditandai
+oleh run sebelumnya hanya dihapus bila setiap manifest yang rentang cursor-nya
+memuatnya masih terverifikasi. Berkas yang hilang atau berubah mempertahankan
+barisnya, job berakhir `partial` dan mencatat log
+`data_lifecycle.archive_cover_broken`. Pulihkan berkasnya dari cadangan; run
+berikutnya lalu menghapus barisnya.
+
+Adapter lokal membuat direktori dengan mode 0700 dan berkas dengan mode 0600.
 
 Yang berubah karena penghapusan:
 
@@ -285,10 +298,21 @@ Yang berubah karena penghapusan:
 
 **Langkah deploy untuk `sql/1590`.**
 
-1. Set `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` untuk job ke direktori persisten, dan
-   cadangkan bersama database. Dengan `ops/run-job.sh` pakai path di bawah
-   `var/`, yaitu volume yang di-mount. Bawaan tidak dihitung, walaupun Anda
-   boleh mengisi nilai yang sama.
+1. Buat root arsip di penyimpanan persisten, cadangkan bersama database, dan
+   taruh berkas penanda di dalamnya. Dengan `ops/run-job.sh` root harus berada di
+   bawah `var/`, yaitu volume yang di-mount; bila tidak, runner menolak job. Untuk
+   direktori data dan user job bawaan:
+
+   ```bash
+   install -d -m 0700 -o 1000 -g 1000 /var/lib/awcms-jobs/data-lifecycle-archive
+   install -m 0600 -o 1000 -g 1000 /dev/null \
+     /var/lib/awcms-jobs/data-lifecycle-archive/.awcms-archive-store
+   ```
+
+   Lalu set `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH=./var/data-lifecycle-archive` untuk
+   job. Bawaan tidak dihitung, walaupun nilainya sama. Runner tidak dapat
+   mengetahui apakah direktori data itu sendiri bertahan setelah reboot.
+
 2. Luncurkan rilis dan terapkan migrasi.
 3. Jalankan `bun run data-lifecycle:archive-purge --dry-run`, baca jumlah ketiga
    deskriptor, dan pasang legal hold pada yang harus tetap ada.

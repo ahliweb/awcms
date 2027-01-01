@@ -9,7 +9,16 @@
  * `tests/integration/append-only-history-archive.integration.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 import { findPurgeableRowsProblems } from "../scripts/data-lifecycle-registry-check";
 import {
@@ -27,11 +36,16 @@ import type {
 } from "../src/modules/_shared/module-contract";
 import {
   runDataLifecycleArchivePurge,
+  runGenericPurgePass,
   summarizeArchivePurgeOutcome
 } from "../src/modules/data-lifecycle/application/archive-purge-job";
 import type { ArchivePort } from "../src/modules/data-lifecycle/domain/archive-port";
 import { resolveDataLifecycleConfig } from "../src/modules/data-lifecycle/domain/data-lifecycle-config";
 import { validateLifecycleRegistry } from "../src/modules/data-lifecycle/domain/lifecycle-registry";
+import {
+  ARCHIVE_STORE_MARKER,
+  createLocalArchiveAdapter
+} from "../src/modules/data-lifecycle/infrastructure/local-archive-adapter";
 
 const TENANT = "a1397300-0000-4000-8000-00000000000a";
 const MIGRATION = readFileSync(
@@ -169,12 +183,20 @@ describe("no archive store configured", () => {
  * A fake `sql` for the whole job: every table is empty except the three
  * histories, which hold one row due for the archive.
  */
-function harness(options: { held?: boolean } = {}) {
+function harness(
+  options: {
+    held?: boolean;
+    manifests?: { id: string; artifact_location: string }[];
+    uncovered?: number;
+  } = {}
+) {
   const statements: string[] = [];
+  const bound: { text: string; values: unknown[] }[] = [];
   const archived = new Set<string>();
 
-  const answer = (text: string): unknown[] => {
+  const answer = (text: string, values: unknown[] = []): unknown[] => {
     statements.push(text);
+    bound.push({ text, values });
 
     if (/FROM awcms_data_lifecycle_legal_holds/.test(text)) {
       return options.held
@@ -189,6 +211,19 @@ function harness(options: { held?: boolean } = {}) {
         : [];
     }
     if (/FROM pg_index/.test(text)) return [{ column_name: "id" }];
+    if (/^SELECT min\(/.test(text)) {
+      return [{ first: new Date(0), last: new Date(0) }];
+    }
+    if (/^SELECT count\(\*\)::int AS uncovered/.test(text)) {
+      return [{ uncovered: options.uncovered ?? 0 }];
+    }
+    if (/^SELECT m\.id/.test(text)) {
+      return (
+        options.manifests ?? [
+          { id: "covering-manifest", artifact_location: "/earlier/artifact" }
+        ]
+      ).map((row) => ({ ...row, checksum_hex: "abc" }));
+    }
 
     const history = HISTORIES.find(({ table }) =>
       new RegExp(`(FROM|UPDATE) ${table}\\b`).test(text)
@@ -220,7 +255,8 @@ function harness(options: { held?: boolean } = {}) {
   }) as unknown as Bun.SQL & { unsafe: unknown };
 
   Object.assign(tx, {
-    unsafe: async (text: string) => answer(text.trim())
+    unsafe: async (text: string, values: unknown[]) =>
+      answer(text.trim(), values)
   });
 
   const sql = Object.assign(
@@ -238,14 +274,22 @@ function harness(options: { held?: boolean } = {}) {
       )
     ).map(({ table }) => table as string);
 
-  return { sql, statements, touching };
+  return { sql, statements, bound, touching };
 }
 
-function fakePort(options: { verifies?: boolean; fails?: boolean } = {}) {
+function fakePort(
+  options: {
+    verifies?: boolean;
+    fails?: boolean;
+    ready?: boolean;
+    broken?: string;
+  } = {}
+) {
   const written: string[] = [];
   const verified: string[] = [];
   const port: ArchivePort = {
     kind: "local_offline",
+    isStoreReady: async () => options.ready ?? true,
     write: async (input) => {
       if (options.fails) throw new Error("no space left on device");
       written.push(input.descriptorKey);
@@ -260,7 +304,7 @@ function fakePort(options: { verifies?: boolean; fails?: boolean } = {}) {
     verify: async (location) => {
       verified.push(location);
 
-      return options.verifies ?? true;
+      return location !== options.broken && (options.verifies ?? true);
     },
     read: async () => []
   };
@@ -300,7 +344,9 @@ describe("archive, verify, then delete", () => {
 
     expect(result.descriptorFailures).toEqual([]);
     expect(writtenHistories(written).sort()).toEqual([...KEYS].sort());
-    expect(verified).toEqual(written.map((key) => `/archive/${key}`));
+    expect(
+      verified.filter((location) => location !== "/earlier/artifact")
+    ).toEqual(written.map((key) => `/archive/${key}`));
     expect(touching("UPDATE").sort()).toEqual([...TABLES].sort());
 
     for (const table of TABLES) {
@@ -378,6 +424,86 @@ describe("archive, verify, then delete", () => {
       expect(outcome.detail).toContain("DATA_LIFECYCLE_ARCHIVE_ROOT_PATH");
     }
   );
+
+  test("a configured store without its marker counts as no store", async () => {
+    const { sql, touching } = harness();
+    const { port, written } = fakePort({ ready: false });
+
+    const result = await run(sql, port, { archiveStoreConfigured: true });
+
+    expect(writtenHistories(written)).toEqual([]);
+    expect(touching("UPDATE")).toEqual([]);
+    expect(touching("DELETE FROM")).toEqual([]);
+    expect(result.archiveStoreMissing.sort()).toEqual(
+      KEYS.map((key) => `${TENANT}:${key}`).sort()
+    );
+    expect(summarizeArchivePurgeOutcome(result).detail).toContain(
+      ARCHIVE_STORE_MARKER
+    );
+  });
+
+  test("the artifacts covering the rows are read back before the delete, which accepts only those", async () => {
+    const { sql, statements, bound } = harness({
+      manifests: [
+        { id: "good", artifact_location: "/earlier/good" },
+        { id: "gone", artifact_location: "/earlier/gone" }
+      ]
+    });
+    const { port, verified } = fakePort({ broken: "/earlier/gone" });
+
+    const result = await run(sql, port, { archiveStoreConfigured: true });
+
+    expect(verified).toContain("/earlier/good");
+    expect(verified).toContain("/earlier/gone");
+
+    for (const { key, table } of HISTORIES) {
+      expect(result.descriptorFailures).toContain(`${TENANT}:${key}`);
+
+      const deletes = bound.filter(({ text }) =>
+        text.startsWith(`DELETE FROM ${table} `)
+      );
+
+      expect(deletes.length).toBeGreaterThan(0);
+      for (const { text, values } of deletes) {
+        // A row needs a covering artifact, and no covering one unverified.
+        expect(text).toContain(
+          "AND EXISTS (SELECT 1 FROM awcms_data_lifecycle_archive_manifests"
+        );
+        expect(text).toContain(
+          "AND NOT EXISTS (SELECT 1 FROM awcms_data_lifecycle_archive_manifests"
+        );
+        expect(values).toContain("good");
+        expect(values).toContain(key);
+      }
+    }
+    expect(statements.length).toBeGreaterThan(0);
+  });
+
+  test("a marked row that no manifest covers is reported, not deleted silently", async () => {
+    const { sql } = harness({ manifests: [], uncovered: 1 });
+    const { port } = fakePort();
+
+    const result = await run(sql, port, { archiveStoreConfigured: true });
+
+    for (const key of KEYS) {
+      expect(result.descriptorFailures).toContain(`${TENANT}:${key}`);
+    }
+  });
+
+  test("the purge pass refuses such a table without the verified cover", async () => {
+    const { sql, statements } = harness();
+
+    await expect(
+      runGenericPurgePass(
+        sql,
+        descriptorOf(HISTORIES[0].key),
+        TENANT,
+        new Date(),
+        "test"
+      )
+    ).rejects.toThrow(/verified/);
+    expect(statements.filter((text) => text.startsWith("DELETE"))).toEqual([]);
+  });
 
   test("a dry run writes nothing", async () => {
     const { sql, touching } = harness();
@@ -473,6 +599,63 @@ describe("sql/1590", () => {
       expect(WORKER_COLUMN_GRANTS[table]).toEqual({
         UPDATE: ["archived_at"]
       });
+    }
+  });
+});
+
+describe("the local archive store", () => {
+  let parent = "";
+
+  beforeEach(() => {
+    parent = mkdtempSync(join(tmpdir(), "archive-store-"));
+  });
+
+  afterEach(() => rmSync(parent, { recursive: true, force: true }));
+
+  const input = (requireStore: boolean) => ({
+    descriptorKey: "tenant_admin.tenant_status_transitions",
+    tenantId: TENANT,
+    format: "jsonl" as const,
+    schemaVersion: "1",
+    rows: [{ id: "one" }],
+    cursorRangeStart: new Date(0),
+    cursorRangeEnd: new Date(0),
+    requireStore
+  });
+  const mode = (path: string) => statSync(path).mode & 0o777;
+
+  test("without the marker the store is not ready and the root is never created", async () => {
+    const root = join(parent, "unmounted");
+    const adapter = createLocalArchiveAdapter(root);
+
+    expect(await adapter.isStoreReady()).toBe(false);
+    await expect(adapter.write(input(true))).rejects.toThrow(
+      ARCHIVE_STORE_MARKER
+    );
+    expect(existsSync(root)).toBe(false);
+
+    // An empty mount point exists, and is still not a store.
+    expect(await createLocalArchiveAdapter(parent).isStoreReady()).toBe(false);
+  });
+
+  test("with the marker it writes directories 0700 and files 0600", async () => {
+    writeFileSync(join(parent, ARCHIVE_STORE_MARKER), "");
+    const adapter = createLocalArchiveAdapter(parent);
+
+    expect(await adapter.isStoreReady()).toBe(true);
+
+    const written = await adapter.write(input(true));
+
+    expect(
+      await adapter.verify(written.artifactLocation, written.checksumHex)
+    ).toBe(true);
+    expect(mode(written.artifactLocation)).toBe(0o600);
+    for (
+      let dir = dirname(written.artifactLocation);
+      dir !== parent;
+      dir = dirname(dir)
+    ) {
+      expect(mode(dir)).toBe(0o700);
     }
   });
 });
