@@ -284,7 +284,7 @@ describe("/admin/blog-pages permission gates", () => {
       // Sent only when it was changed, so a title can be saved on its own.
       expect(source).toContain("const bodyPortableText = bodyEditor?.read();");
       expect(source).toContain("buildPortableTextFromBodyText(");
-      expect(source).toContain('bodyPortableText: "Body"');
+      expect(source).toContain('bodyPortableText: text.msgFieldBody ?? ""');
     }
   });
 

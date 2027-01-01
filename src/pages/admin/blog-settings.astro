@@ -141,14 +141,16 @@ const VISIBILITY_OPTIONS = ["public", "private"] as const;
 
       {/* The client script cannot read the message catalog — it is a server
              module — so the page renders the strings it needs onto this host and
-             `admin-form-client` consumers read them back, with English
-             fallbacks. Same seam `/admin/account` uses. */}
+             `admin-form-client` consumers read them back. Same seam
+             `/admin/account` uses. */}
       <div
         id="blog-settings-i18n"
         hidden
-        data-saving={t("Saving…")}
-        data-saved={t("Saved.")}
-        data-save-failed={t("Could not save these settings. Please try again.")}
+        data-msg-saving={t("Saving…")}
+        data-msg-saved={t("Saved.")}
+        data-msg-save-failed={t(
+          "Could not save these settings. Please try again."
+        )}
       />
 
       {/* Both boxes render EMPTY. `messageBox().show()` overwrites
@@ -318,19 +320,9 @@ const VISIBILITY_OPTIONS = ["public", "private"] as const;
 
   initSettingsSaveBars();
 
-  /**
-   * Translated strings the page rendered for us, with English fallbacks.
-   *
-   * The catalog is a server module: importing it here would ship every locale
-   * to every browser. Until this seam existed these three messages were
-   * hard-coded Indonesian, so an English reader saw Indonesian and an
-   * Indonesian reader saw it only by accident.
-   */
-  function message(key: string, fallback: string): string {
-    const host = document.getElementById("blog-settings-i18n");
-
-    return host?.dataset[key] ?? fallback;
-  }
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-settings-i18n")?.dataset ?? {};
 
   // NOT `mutateAndReload`: saving settings confirms in place rather than
   // reloading, so the operator can see that the values they just typed are the
@@ -362,7 +354,7 @@ const VISIBILITY_OPTIONS = ["public", "private"] as const;
     // button's text to the string "undefined" for the duration of the save,
     // and threw outright when the button was absent.
     const unlock = submit
-      ? lockElement(submit, message("saving", "Saving…"))
+      ? lockElement(submit, text.msgSaving ?? "")
       : () => {};
 
     try {
@@ -372,16 +364,11 @@ const VISIBILITY_OPTIONS = ["public", "private"] as const;
         // Generic copy only. This used to read `result.message`, a property
         // `sendJson` has never returned — so the fallback below was the only
         // message that could ever appear.
-        errorBox.show(
-          message(
-            "saveFailed",
-            "Could not save these settings. Please try again."
-          )
-        );
+        errorBox.show(text.msgSaveFailed ?? "");
         return;
       }
 
-      okBox.show(message("saved", "Saved."));
+      okBox.show(text.msgSaved ?? "");
       // This screen confirms in place rather than reloading (see the comment
       // above `onSubmit`), so — unlike a page that reloads on success and
       // gets a clean form for free — the save bar's dirty indicator has to be

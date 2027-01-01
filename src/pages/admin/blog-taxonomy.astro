@@ -166,6 +166,27 @@ const hasFilter = typeFilter !== undefined;
 ---
 
 <AdminLayout title={t("Blog taxonomy")}>
+  <span
+    id="blog-taxonomy-script-text"
+    data-msg-slug-conflict={t(
+      "A term of this type already exists with that slug."
+    )}
+    data-msg-this-term={t("this term")}
+    data-msg-delete-question={t(
+      'Delete "{name}"? This cannot be undone from the admin — there is no restore for taxonomy terms. Posts keep their other terms.'
+    )}
+    data-msg-delete-failed={t("Could not delete the term. Please try again.")}
+    data-msg-deleting={t("Deleting…")}
+    data-msg-save-failed={t(
+      "Could not save the term. Check the name and slug, then try again."
+    )}
+    data-msg-saving={t("Saving…")}
+    data-msg-create-failed={t(
+      "Could not create the term. Check the name and slug, then try again."
+    )}
+    data-msg-creating={t("Creating…")}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t("Categories and tags for") + " "}
     <a href="/admin/blog">{t("blog posts")}</a>
@@ -525,11 +546,15 @@ const hasFilter = typeFilter !== undefined;
   // offered by the form and then refused by the database.
   import { FLAT_TAXONOMY_TYPES } from "../../modules/blog-content/domain/taxonomy-policy";
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("blog-taxonomy-script-text")?.dataset ?? {};
+
   const actionError = messageBox("taxonomy-action-error");
   const editError = messageBox("term-edit-error");
   const createError = messageBox("term-create-error");
 
-  const CONFLICT = "A term of this type already exists with that slug.";
+  const CONFLICT = text.msgSlugConflict ?? "";
 
   // NOTE: no `idempotency()` helper on this screen, unlike `/admin/blog-pages`.
   // None of the three term endpoints reads `Idempotency-Key`, and sending one
@@ -542,13 +567,10 @@ const hasFilter = typeFilter !== undefined;
     // States the finality, because it IS final: there is no restore route
     // and no `taxonomies.restore` permission to build one against. Copy
     // that promised "recoverable" is exactly what made #351 hard to spot.
-    const name = button.dataset.termName ?? "this term";
-    if (
-      !(await confirmAction(
-        `Delete "${name}"? This cannot be undone from the admin — there is ` +
-          `no restore for taxonomy terms. Posts keep their other terms.`
-      ))
-    ) {
+    const name = button.dataset.termName ?? text.msgThisTerm ?? "";
+    const question = text.msgDeleteQuestion;
+    if (!question) return;
+    if (!(await confirmAction(question.replace("{name}", () => name)))) {
       return;
     }
 
@@ -564,8 +586,8 @@ const hasFilter = typeFilter !== undefined;
           reason: "Deleted from the blog taxonomy console."
         }),
       // Generic copy only — never surface internal detail.
-      "Could not delete the term. Please try again.",
-      "Deleting…"
+      text.msgDeleteFailed ?? "",
+      text.msgDeleting
     );
   });
 
@@ -590,10 +612,8 @@ const hasFilter = typeFilter !== undefined;
           description: blankToNull(field(data, "description"))
         }),
       (errorCode) =>
-        errorCode === "CONFLICT"
-          ? CONFLICT
-          : "Could not save the term. Check the name and slug, then try again.",
-      "Saving…"
+        errorCode === "CONFLICT" ? CONFLICT : (text.msgSaveFailed ?? ""),
+      text.msgSaving
     );
   });
 
@@ -643,10 +663,8 @@ const hasFilter = typeFilter !== undefined;
           description: blankToNull(field(data, "description"))
         }),
       (errorCode) =>
-        errorCode === "CONFLICT"
-          ? CONFLICT
-          : "Could not create the term. Check the name and slug, then try again.",
-      "Creating…"
+        errorCode === "CONFLICT" ? CONFLICT : (text.msgCreateFailed ?? ""),
+      text.msgCreating
     );
   });
 
