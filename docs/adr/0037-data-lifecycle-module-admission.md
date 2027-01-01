@@ -79,3 +79,11 @@ The generic engine deleted every row older than its period. That was right for t
 Rejected: making each affected table `delegated` with a job of its own (four more jobs with the same batch, hold and audit code, and nothing that stops the next table from making the same mistake), and a status list in the engine (the knowledge belongs to the owning module).
 
 `delegated` stays right where one table is not enough to decide, such as trees of rows that must go together.
+
+## Addendum 2027-01-02: append-only histories are archived, then deleted (Issue #1397)
+
+Owner decision of 2 January 2027. It replaces the decision of 1 January 2027 to keep three histories forever: business scope assignment events (730 days), tenant status transitions (730 days) and event replays (180 days). They use the archive and purge of this engine (`sql/1590`, [`data-lifecycle.md`](../awcms/data-lifecycle.md)).
+
+1. **Verified before marked.** The engine reads every artifact back (`ArchivePort.verify`) and records the manifest as `verified`; only then it marks the rows, and it purges marked rows only. This holds for every archivable descriptor.
+2. **`archive.requiresConfiguredStore`** (new, optional). Nothing is archived or purged unless `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` is set: the default path can vanish with the only copy.
+3. **The database holds the rule** for these three tables: only `awcms_worker` deletes, and only a marked row past its period; the application role reads and inserts, and cannot mark.

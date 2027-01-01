@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0073-suspension-is-a-service-state-not-a-login-state.md)
 
-<!-- i18n-source-hash: sha256:d7487851b0f3cbba4382833a129ff50eb50b9228d2f87263ce7a8bfd34c289fc -->
+<!-- i18n-source-hash: sha256:0ef3d268ef0b6c6a5e2a6bcf0c04fcb0bbd9158e3ff0caea4471a99cc06893db -->
 
 # ADR-0073 — `suspended` adalah status LAYANAN, bukan status login
 
@@ -137,3 +137,7 @@ antara `create` dan `revoke`.
 - **Satu permission untuk suspend dan restore** — ditolak, §F.
 - **Mengizinkan penangguhan tenant platform, dengan peringatan** — ditolak, §E.
   Tidak ada pemulihan in-band, dan sebuah peringatan bukan kontrol.
+
+## Adendum (2027-01-02): berapa lama riwayat transisi disimpan
+
+`awcms_tenant_status_transitions` tetap hanya-tambah bagi aplikasi. Ia tidak lagi disimpan selamanya: setelah 730 hari worker mengarsipkan baris lalu menghapusnya (Issue #1397, adendum [ADR-0037](0037-data-lifecycle-module-admission.id.md) bertanggal sama). Status tenant sendiri ada di `awcms_tenants` dan tidak terdampak.

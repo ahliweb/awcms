@@ -118,7 +118,8 @@ import {
 import { getCursor, upsertCursor } from "./cursor-store";
 import {
   findArchivedThroughCursor,
-  insertArchiveManifest
+  insertArchiveManifest,
+  markArchiveManifestStatus
 } from "./manifest-store";
 import { recordLifecycleRun } from "./run-record-store";
 
@@ -135,6 +136,19 @@ export class MissingPrimaryKeyError extends Error {
       `data-lifecycle archive/purge: table "${table}" has no primary key; the generic engine cannot purge it in bounded batches. Refusing to execute.`
     );
     this.name = "MissingPrimaryKeyError";
+  }
+}
+
+/**
+ * The artifact did not read back as it was written. Nothing is marked, so
+ * nothing of the batch is purged. A named class for `lifecycleFailureCode`.
+ */
+export class ArchiveVerificationError extends Error {
+  constructor(descriptorKey: string) {
+    super(
+      `data-lifecycle archive: the artifact of descriptor "${descriptorKey}" did not pass verification. Refusing to mark or purge.`
+    );
+    this.name = "ArchiveVerificationError";
   }
 }
 
@@ -235,10 +249,11 @@ async function markArchivedRows(
 }
 
 /**
- * One bounded archive pass: SELECT (in a tenant transaction) -> write (OUTSIDE
- * any DB transaction, ADR-0006-style provider boundary) -> record manifest +
- * advance cursor (in a new tenant transaction). Returns `{ count: 0 }` once
- * nothing is left to archive (or the descriptor is held).
+ * One bounded archive pass: SELECT (in a tenant transaction) -> write and read
+ * back (OUTSIDE any DB transaction, ADR-0006-style provider boundary) -> record
+ * manifest + advance cursor (in a new tenant transaction). Returns
+ * `{ count: 0 }` once nothing is left to archive (or the descriptor is held).
+ * Throws when the artifact does not verify (Issue #1397).
  *
  * TOCTOU fix: holds are re-fetched FRESH inside this pass's own transaction,
  * every time this function is called — `runBoundedBatches` calls it once per
@@ -339,11 +354,21 @@ export async function runGenericArchivePass(
     cursorRangeEnd: newCursorValue
   });
 
+  if (
+    writeResult.rowCount !== selection.rows.length ||
+    !(await archivePort.verify(
+      writeResult.artifactLocation,
+      writeResult.checksumHex
+    ))
+  ) {
+    throw new ArchiveVerificationError(descriptor.key);
+  }
+
   const archived = await withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
-      await insertArchiveManifest(tx, tenantId, {
+      const manifest = await insertArchiveManifest(tx, tenantId, {
         descriptorKey: descriptor.key,
         archivePort: archivePort.kind,
         artifactLocation: writeResult.artifactLocation,
@@ -356,6 +381,7 @@ export async function runGenericArchivePass(
         restoreProcedureRef: writeResult.restoreProcedureRef,
         correlationId
       });
+      await markArchiveManifestStatus(tx, tenantId, manifest.id, "verified");
       await upsertCursor(tx, tenantId, descriptor.key, "archive", {
         cursorValue: newCursorValue,
         status: "in_progress"
@@ -656,6 +682,12 @@ export type DataLifecycleArchivePurgeResult = {
    * not a list of tenants: it applies to every tenant on every run.
    */
   notCountedPayrollDelegated: Record<string, number>;
+  /**
+   * `<tenantId>:<descriptorKey>` for tables with rows due that were left alone
+   * because no archive store is configured (`archive.requiresConfiguredStore`,
+   * Issue #1397). Makes the job `partial`.
+   */
+  archiveStoreMissing: string[];
 };
 
 /**
@@ -685,6 +717,13 @@ export function summarizeArchivePurgeOutcome(
     };
   }
 
+  if (result.archiveStoreMissing.length > 0) {
+    return {
+      status: "partial",
+      detail: `Nothing archived or purged for ${result.archiveStoreMissing.length} table(s) with rows due, because DATA_LIFECYCLE_ARCHIVE_ROOT_PATH is not set (tenant:descriptor): ${result.archiveStoreMissing.join(", ")}`
+    };
+  }
+
   const known = result.knownUnreadableDelegated.length;
   const payroll = Object.entries(result.notCountedPayrollDelegated);
   const details = [
@@ -709,6 +748,11 @@ export function summarizeArchivePurgeOutcome(
 export type RunArchivePurgeOptions = {
   now?: Date;
   archivePort: ArchivePort;
+  /**
+   * Whether the operator named the archive store. Absent means no: a table with
+   * `archive.requiresConfiguredStore` is then neither archived nor purged.
+   */
+  archiveStoreConfigured?: boolean;
   tenants?: TenantRow[];
   maxPasses?: number;
 };
@@ -748,6 +792,7 @@ export async function runDataLifecycleArchivePurge(
   const descriptorFailures: string[] = [];
   const knownUnreadableDelegated: string[] = [];
   const notCountedPayrollDelegated: Record<string, number> = {};
+  const archiveStoreMissing: string[] = [];
 
   for (const tenant of tenants) {
     if (ctx.signal?.aborted) {
@@ -851,8 +896,23 @@ export async function runDataLifecycleArchivePurge(
         let archivedThisRun = 0;
         let purgedThisRun = 0;
         let hitPassLimit = false;
+        const storeMissing =
+          descriptor.archive.requiresConfiguredStore === true &&
+          options.archiveStoreConfigured !== true;
 
-        if (!ctx.dryRun) {
+        // Only when rows wait, so a new deployment raises no alarm.
+        if (storeMissing && snapshot.eligibleCount > snapshot.heldCount) {
+          archiveStoreMissing.push(`${tenant.id}:${descriptor.key}`);
+          log("warning", "data_lifecycle.archive_store_missing", {
+            moduleKey: DATA_LIFECYCLE_MODULE_KEY,
+            tenantId: tenant.id,
+            descriptorKey: descriptor.key,
+            dueCount: snapshot.eligibleCount - snapshot.heldCount,
+            correlationId: ctx.correlationId
+          });
+        }
+
+        if (!ctx.dryRun && !storeMissing) {
           if (descriptor.archive.archivable) {
             const archiveOutcome = await runBoundedBatches(
               () =>
@@ -949,6 +1009,7 @@ export async function runDataLifecycleArchivePurge(
     tenantsHitPassLimit,
     descriptorFailures,
     knownUnreadableDelegated,
-    notCountedPayrollDelegated
+    notCountedPayrollDelegated,
+    archiveStoreMissing
   };
 }

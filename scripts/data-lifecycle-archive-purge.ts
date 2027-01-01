@@ -45,7 +45,8 @@ async function main() {
           "Archives (where applicable) and purges rows past retention for every registered generic-execution high-volume table descriptor, and records a dry-run backlog snapshot for every delegated (existing-adopter) descriptor.",
         handler: async (ctx) => {
           const purgeResult = await runDataLifecycleArchivePurge(sql, ctx, {
-            archivePort
+            archivePort,
+            archiveStoreConfigured: config.archiveStoreConfigured
           });
           const hitPassLimit = purgeResult.tenantsHitPassLimit.length > 0;
           const failures = purgeResult.descriptorFailures.length;
@@ -64,6 +65,9 @@ async function main() {
               (failures > 0
                 ? ` (WARNING: ${failures} descriptor pass(es) failed and were recorded as failed runs; see data_lifecycle.descriptor_failed log lines)`
                 : "") +
+              (purgeResult.archiveStoreMissing.length > 0
+                ? ` (WARNING: ${purgeResult.archiveStoreMissing.length} table pass(es) with rows due were skipped: set DATA_LIFECYCLE_ARCHIVE_ROOT_PATH to a persistent, backed-up directory)`
+                : "") +
               (hitPassLimit
                 ? ` (WARNING: ${purgeResult.tenantsHitPassLimit.length} tenant(s) still had backlog remaining after the pass-count safety bound)`
                 : "")
@@ -79,6 +83,7 @@ async function main() {
               tenantsHitPassLimit: purgeResult.tenantsHitPassLimit.length,
               descriptorFailures: failures,
               knownUnreadableDelegated: knownUnreadable,
+              archiveStoreMissing: purgeResult.archiveStoreMissing.length,
               notCountedPayrollDelegated: Object.keys(
                 purgeResult.notCountedPayrollDelegated
               ).length

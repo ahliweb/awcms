@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0037-data-lifecycle-module-admission.md)
 
-<!-- i18n-source-hash: sha256:11775746793e4e4592168bb97bf1795361af52c047bb631219d9fed03e2d711d -->
+<!-- i18n-source-hash: sha256:d7e8f255f3436eb5dfe5cd493fce68fd2250406cb034e27b7a4c636d2086541d -->
 
 # ADR-0037 — Admission `data_lifecycle` (governance retensi + legal-hold) sebagai modul System Foundation
 
@@ -81,3 +81,11 @@ Mesin generik menghapus setiap baris yang lebih tua dari masa simpannya. Itu ben
 Ditolak: menjadikan setiap tabel yang terdampak `delegated` dengan job sendiri (empat job lagi dengan kode batch, penahanan, dan audit yang sama, dan tidak ada yang mencegah tabel berikutnya mengulang kesalahan itu), dan daftar status di dalam mesin (pengetahuan itu milik modul pemilik).
 
 `delegated` tetap tepat bila satu tabel tidak cukup untuk memutuskan, misalnya pohon baris yang harus dihapus bersama.
+
+## Adendum 2027-01-02: riwayat append-only diarsipkan lalu dihapus (Issue #1397)
+
+Keputusan pemilik 2 Januari 2027. Ia menggantikan keputusan 1 Januari 2027 untuk menyimpan tiga riwayat selamanya: event penugasan business scope (730 hari), transisi status tenant (730 hari), dan replay event (180 hari). Ketiganya memakai arsip dan purge mesin ini (`sql/1590`, [`data-lifecycle.md`](../awcms/data-lifecycle.id.md)).
+
+1. **Diverifikasi sebelum ditandai.** Mesin membaca kembali setiap artefak (`ArchivePort.verify`) dan mencatat manifest sebagai `verified`; baru sesudah itu baris ditandai, dan hanya baris bertanda yang dipurge. Ini berlaku untuk setiap deskriptor yang dapat diarsipkan.
+2. **`archive.requiresConfiguredStore`** (baru, opsional). Tidak ada yang diarsipkan atau dipurge kecuali `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` diisi: path bawaan dapat lenyap bersama satu-satunya salinan.
+3. **Database memegang aturannya** untuk ketiga tabel ini: hanya `awcms_worker` yang menghapus, dan hanya baris bertanda yang sudah lewat periodenya; role aplikasi membaca dan menyisipkan, dan tidak dapat menandai.

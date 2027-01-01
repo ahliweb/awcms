@@ -376,6 +376,17 @@ export function validateLifecycleDescriptorShape(
     push(problem);
   }
 
+  // Issue #1397: without the mark per row, rows that share one cursor value can
+  // be purged without an archive copy.
+  if (
+    descriptor.archive?.requiresConfiguredStore &&
+    !(descriptor.archive.archivable && descriptor.archive.archivedColumn)
+  ) {
+    push(
+      "archive.requiresConfiguredStore needs archive.archivable true and an archive.archivedColumn."
+    );
+  }
+
   if (!descriptor.deletion) {
     push("deletion policy is required.");
   } else if (!descriptor.deletion.rationale) {

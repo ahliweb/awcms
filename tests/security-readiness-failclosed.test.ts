@@ -217,6 +217,8 @@ describeOrSkip(
         awcms_abac_decision_logs: "action",
         awcms_access_policy_events: "reason",
         awcms_business_scope_assignment_events: "reason",
+        awcms_tenant_status_transitions: "reason",
+        awcms_domain_event_replays: "reason",
         awcms_domain_events: "payload"
       };
 

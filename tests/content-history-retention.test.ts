@@ -1,7 +1,8 @@
 /**
  * Issue #1397, second slice: removed content and configuration, post revisions,
  * removed SSO secrets, and the tables kept
- * forever. What is provable without a database; the deletes themselves are in
+ * forever (the append-only histories left that list, see
+ * `tests/append-only-history-archive.test.ts`). What is provable without a database; the deletes themselves are in
  * `tests/integration/content-history-retention.integration.test.ts`.
  */
 import { describe, expect, test } from "bun:test";
@@ -28,13 +29,7 @@ const SOFT_DELETED = SOFT_DELETE_RETENTION_FLOOR_POLICIES.map(
   (pin) => pin.table
 );
 
-const KEPT_FOREVER = [
-  "awcms_business_scope_assignment_events",
-  "awcms_tenant_status_transitions",
-  "awcms_domain_event_replays",
-  "awcms_roles",
-  "awcms_offices"
-];
+const KEPT_FOREVER = ["awcms_roles", "awcms_offices"];
 
 describe("soft-deleted rows", () => {
   test("eleven tables, each counted from deleted_at, never under 180 days", () => {

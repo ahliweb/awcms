@@ -21,7 +21,7 @@
  * ISO string, not a `Date`) — a real restore-into-a-table procedure must re-cast
  * per column, documented explicitly rather than silently assumed exact.
  */
-import { mkdir } from "node:fs/promises";
+import { mkdir, open } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import {
   CSV_NEUTRALISED_MARKER,
@@ -65,6 +65,20 @@ function buildArtifactPath(
   const fileName = `${isoOrEpoch(cursorRangeStart)}_${isoOrEpoch(cursorRangeEnd)}_${crypto.randomUUID()}.${format}`;
 
   return { dir, filePath: `${dir}/${fileName}` };
+}
+
+/**
+ * Flush a file or a directory to disk. The database commit that marks the rows
+ * as archived is durable, so the artifact has to be durable first.
+ */
+async function flushToDisk(path: string): Promise<void> {
+  const handle = await open(path, "r");
+
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }
 
 function serializeJsonl(rows: readonly Record<string, unknown>[]): string {
@@ -234,6 +248,16 @@ export function createLocalArchiveAdapter(rootPath: string): ArchivePort {
           : serializeJsonl(input.rows);
 
       await Bun.write(filePath, content);
+
+      // The file, then each directory down to the root that may be new.
+      await flushToDisk(filePath);
+      for (
+        let path = dir;
+        path.length >= rootPath.length;
+        path = path.slice(0, path.lastIndexOf("/"))
+      ) {
+        await flushToDisk(path);
+      }
 
       const checksumHex = createHash("sha256").update(content).digest("hex");
 
