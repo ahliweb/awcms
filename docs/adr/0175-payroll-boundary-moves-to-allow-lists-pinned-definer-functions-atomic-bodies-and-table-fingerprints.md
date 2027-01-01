@@ -63,6 +63,22 @@ A deparsed atomic body is produced by the server's deparser, not stored verbatim
 - **Q1. Who may add an entry to `PAYROLL_SECURITY_DEFINER_ALLOWLIST`? Decided: A.** Any PR, approved by one maintainer under the security review GOVERNANCE.md section "Decision making" item 3 already requires for a security change; the entry names the issue in `approvedIn`, and the PR body shows the function's definition and why a dedicated owner role is not possible. Rejected: an ADR per entry with two maintainers (B), and an extra CODEOWNERS reviewer line (C) while CODEOWNERS is still a placeholder.
 - **Q2. How wide is "reach"? Decided: A.** Owner-based reach as defined in Decision 1. A non-family `SECURITY DEFINER` function owned by a role with no payroll privilege is not listed: it cannot read payroll whatever its body says, and a later grant to that role is itself a `payroll-grant` finding. Rejected: listing every non-family definer (B), which would start with 26 entries that protect nothing payroll-related.
 
+## Amendment (2027-01-02): a dedicated owner role may hold a narrow list of payroll privileges
+
+**Decision maker:** ahliweb (owner), 2027-01-02, choice dialog in a Claude Code session, option 1 of three (pull request [#2578](https://github.com/ahliweb/awcms/pull/2578), Issue [#959](https://github.com/ahliweb/awcms/issues/959)). Rejected: running the job as `awcms_app` with a `DELETE` grant to the web role, and leaving the purge unbuilt.
+
+**Why.** The purge of retired payout accounts that never paid anybody runs unattended as `awcms_worker`, which holds nothing on payroll, so it goes through a `SECURITY DEFINER` function. Such a function must be owned by a dedicated `NOLOGIN` role, and that role must read and delete payroll rows. Until now only `awcms_app` could hold a privilege on a payroll relation.
+
+**Decision.**
+
+- `PAYROLL_DEFINER_OWNER_GRANTS` (`src/modules/_shared/payroll-data-boundary.ts`) lists, per definer owner role, the functions it may own and every payroll privilege it may hold: relation, table-level privilege, and the columns it may `SELECT`. The catalog layer accepts exactly those. The role is **not** added to `PAYROLL_ALLOWED_GRANTEES`; any other privilege on a payroll relation, any other family function it owns and any member of it is a finding.
+- The first and only entry is `awcms_payroll_retention` (`sql/1600`): `NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS`, six columns and `DELETE` on the payout accounts, four columns of run lines, five columns of runs. Outside the family it reads three columns of employments, legal holds and processing restrictions, and it may execute the purge predicate. Row-level security applies to it.
+- `security:readiness` pins the role (attributes, memberships, every ACL, ownership) and the function (owner, executors, search path, body).
+- The static layer accepts the ownership change only for `sql/1600`, through `PAYROLL_OWNER_CHANGE_ALLOWLIST`.
+- A new entry, or a wider one, needs an owner decision recorded here. Q1 above governs `PAYROLL_SECURITY_DEFINER_ALLOWLIST` only.
+
+This replaces "No migration, no API, no event, no new role" under "What this does not change" for this one case: there is a migration and a new role.
+
 ## Known gaps (recorded here, not as public issues)
 
 - A `SECURITY DEFINER` function **with a payroll-family name** passes rule 1 by its name: it is a family function, held by the family rules (grants, owner, EXECUTE allow-list for the worker), not by this allow-list.

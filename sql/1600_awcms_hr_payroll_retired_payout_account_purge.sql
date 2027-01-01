@@ -27,12 +27,16 @@
 --
 -- ## Who may run it
 --
--- `awcms_worker` holds nothing on the table. It may only execute the function
+-- `awcms_worker` holds nothing on the table. It may only execute the purge
 -- below, which takes a tenant, a batch size and a dry-run flag, and answers with
--- a count (PAYROLL_WORKER_EXECUTE_ALLOWLIST). The function runs as its owner, the
--- migration role, so no new role holds a privilege on a payroll table. It does
--- not depend on the module being switched on: an erasure that is owed does not
--- wait for a feature flag.
+-- a count (PAYROLL_WORKER_EXECUTE_ALLOWLIST). The purge is SECURITY DEFINER and
+-- owned by `awcms_payroll_retention`, a role that cannot log in, has no members,
+-- inherits nothing and does not bypass row-level security. It holds the columns
+-- the purge and the predicate read, DELETE on the payout accounts, EXECUTE on
+-- the predicate, and nothing else (PAYROLL_DEFINER_OWNER_GRANTS, ADR-0175,
+-- amendment of 2027-01-02; `security:readiness` pins it). The web role gets no
+-- DELETE. The purge does not depend on the module being switched on in a tenant:
+-- an erasure that is owed does not wait for a feature flag.
 --
 -- BEGIN/END are PL/pgSQL block delimiters, not transaction control.
 
@@ -288,6 +292,46 @@ REVOKE ALL ON FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(uuid, inte
   FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(uuid, integer, boolean)
   TO awcms_worker;
+
+-- The owner of the purge: exactly what its body, the predicate and the tenant
+-- policies read, and one DELETE. A role is cluster wide, so creating it is
+-- idempotent.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname = 'awcms_payroll_retention'
+  ) THEN
+    CREATE ROLE awcms_payroll_retention
+      NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;
+
+ALTER ROLE awcms_payroll_retention
+  NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+
+GRANT USAGE ON SCHEMA public TO awcms_payroll_retention;
+
+GRANT SELECT (id, tenant_id, employment_id, status, approved_at, retired_at)
+  ON awcms_hr_payout_accounts TO awcms_payroll_retention;
+GRANT DELETE ON awcms_hr_payout_accounts TO awcms_payroll_retention;
+GRANT SELECT (tenant_id, run_id, employment_id, removed_at)
+  ON awcms_hr_payroll_run_lines TO awcms_payroll_retention;
+GRANT SELECT (tenant_id, id, approved_at, paid_at, cancelled_at)
+  ON awcms_hr_payroll_runs TO awcms_payroll_retention;
+GRANT SELECT (tenant_id, id, profile_id)
+  ON awcms_hr_employments TO awcms_payroll_retention;
+GRANT SELECT (tenant_id, status, descriptor_key)
+  ON awcms_data_lifecycle_legal_holds TO awcms_payroll_retention;
+GRANT SELECT (tenant_id, profile_id, status)
+  ON awcms_processing_restrictions TO awcms_payroll_retention;
+
+GRANT EXECUTE ON FUNCTION awcms_hr_payroll_payout_account_purgeable(uuid, uuid)
+  TO awcms_payroll_retention;
+
+-- Reassign so SECURITY DEFINER runs as that role and not as the migration role.
+ALTER FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(uuid, integer, boolean)
+  OWNER TO awcms_payroll_retention;
 
 COMMENT ON FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(uuid, integer, boolean) IS
   'Issue #959. Deletes, or with p_dry_run counts, the payout accounts of the transaction tenant that were retired at least 180 days ago and never paid anybody, unless a legal hold or a processing restriction holds them. Returns a count and nothing else. The DELETE trigger asks the same predicate. EXECUTE for awcms_worker only.';

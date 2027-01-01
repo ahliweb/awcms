@@ -122,6 +122,57 @@ export const PAYROLL_WORKER_EXECUTE_ALLOWLIST: readonly string[] = [
   "awcms_hr_payroll_purge_retired_payout_accounts"
 ];
 
+/**
+ * The one kind of role besides {@link PAYROLL_ALLOWED_GRANTEES} that may hold a
+ * privilege on a payroll relation: the dedicated NOLOGIN owner of a payroll
+ * SECURITY DEFINER function (ADR-0175, amendment of 2027-01-02). It is a narrow
+ * list, not a wider grantee list: each entry names the role, the functions it may
+ * own and every payroll privilege it may hold, down to the column. Anything else
+ * the role holds or owns is a finding, and so is a member of it. What it holds
+ * outside the payroll family is pinned by `security:readiness`.
+ */
+export const PAYROLL_DEFINER_OWNER_GRANTS: readonly PayrollDefinerOwnerGrant[] =
+  [
+    {
+      // Issue #959 (sql/1600): the purge of retired payout accounts.
+      role: "awcms_payroll_retention",
+      functions: [
+        "public.awcms_hr_payroll_purge_retired_payout_accounts(p_tenant_id uuid, p_limit integer, p_dry_run boolean)"
+      ],
+      relations: {
+        "public.awcms_hr_payout_accounts": {
+          table: ["DELETE"],
+          columns: [
+            "id",
+            "tenant_id",
+            "employment_id",
+            "status",
+            "approved_at",
+            "retired_at"
+          ]
+        },
+        "public.awcms_hr_payroll_run_lines": {
+          table: [],
+          columns: ["tenant_id", "run_id", "employment_id", "removed_at"]
+        },
+        "public.awcms_hr_payroll_runs": {
+          table: [],
+          columns: ["tenant_id", "id", "approved_at", "paid_at", "cancelled_at"]
+        }
+      }
+    }
+  ];
+
+export type PayrollDefinerOwnerGrant = {
+  role: string;
+  /** `schema.name(identity arguments)`, as the catalog prints it. */
+  functions: readonly string[];
+  /** `table`: table-level privileges. `columns`: the columns it may SELECT. */
+  relations: Readonly<
+    Record<string, { table: readonly string[]; columns: readonly string[] }>
+  >;
+};
+
 /** `regtype` spellings of int2, int4, int8 and bool. */
 export const PAYROLL_WORKER_SCALAR_RETURN_TYPES: readonly string[] = [
   "smallint",
@@ -223,7 +274,10 @@ export const PAYROLL_OWNED_NON_PAYROLL_TABLES: Readonly<
  * that ran the migrations.
  */
 export const PAYROLL_OWNER_CHANGE_ALLOWLIST: Readonly<Record<string, string>> =
-  {};
+  {
+    "1600_awcms_hr_payroll_retired_payout_account_purge.sql":
+      "Issue #959, ADR-0175 amendment of 2027-01-02: the purge function is handed to the dedicated NOLOGIN role awcms_payroll_retention, listed in PAYROLL_DEFINER_OWNER_GRANTS"
+  };
 
 /**
  * Roles that may not OWN a payroll relation or a payroll-family function

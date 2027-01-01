@@ -49,6 +49,12 @@ import {
   type Login
 } from "./hr-payroll-run-fixtures";
 import { randomRing } from "./identifier-rings";
+import {
+  analysePayrollCatalog,
+  loadPayrollCatalogSnapshot
+} from "../../scripts/lib/payroll-catalog-boundary";
+import { pinPayrollRetentionRole } from "../../scripts/lib/payroll-retention-role-guards";
+import { checkPayrollRetentionRoleGuards } from "../../scripts/security-readiness";
 import { runPayoutAccountPurge } from "../../src/modules/hr-payroll/application/hr-payroll-payout-retention-job";
 import { resolvePayoutAccountRings } from "../../src/lib/security/payout-account-rings";
 import {
@@ -969,6 +975,159 @@ suite("payout account database invariants (Issue #959)", () => {
           WHERE tenant_id = ${TENANT}
             AND action = 'hr_payroll.payout_account.retention_purged'`
       ).toEqual([{ attributes: { accountsPurged: 1 }, resource_id: null }]);
+    });
+
+    describe("the role that owns the purge can do nothing else (ADR-0175)", () => {
+      const ROLE = "awcms_payroll_retention";
+
+      /** One statement as the role, in one tenant; always rolled back. */
+      const asRole = async (
+        statement: string,
+        tenantId = TENANT
+      ): Promise<unknown[]> => {
+        const done = new Error("rolled back");
+        let rows: unknown[] = [];
+
+        try {
+          await getAdminSql().begin(async (tx) => {
+            await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+            await tx.unsafe(`SET LOCAL ROLE ${ROLE}`);
+            rows = [...((await tx.unsafe(statement)) as unknown[])];
+            throw done;
+          });
+        } catch (error) {
+          if (error !== done) throw error;
+        }
+
+        return rows;
+      };
+
+      test("other columns, other tables and every other write are refused", async () => {
+        const id = await retired();
+
+        expect(
+          await asRole(`SELECT id, status, retired_at FROM ${TABLE}`)
+        ).toHaveLength(1);
+
+        for (const statement of [
+          `SELECT account_ciphertext FROM ${TABLE}`,
+          `SELECT account_hash FROM ${TABLE}`,
+          `SELECT holder_name FROM ${TABLE}`,
+          `SELECT * FROM ${TABLE}`,
+          `UPDATE ${TABLE} SET retired_at = now() WHERE id = '${id}'`,
+          `INSERT INTO ${TABLE} (id) VALUES (gen_random_uuid())`,
+          `TRUNCATE ${TABLE}`,
+          "SELECT amount FROM awcms_hr_payroll_run_lines",
+          "DELETE FROM awcms_hr_payroll_run_lines",
+          "SELECT net_total FROM awcms_hr_payroll_runs",
+          "DELETE FROM awcms_hr_payroll_runs",
+          "DELETE FROM awcms_hr_employments",
+          "SELECT reason FROM awcms_data_lifecycle_legal_holds",
+          "UPDATE awcms_data_lifecycle_legal_holds SET status = 'released'",
+          "DELETE FROM awcms_processing_restrictions",
+          "SELECT id FROM awcms_tenants",
+          "SELECT id FROM awcms_audit_events",
+          "SELECT id FROM awcms_hr_compensation",
+          `CREATE TABLE awcms_probe_retention (id int)`
+        ]) {
+          await assertRejected(asRole(statement), /permission denied/);
+        }
+
+        expect(await ids()).toEqual([id]);
+      });
+
+      test("the role sees and deletes only the transaction tenant's rows", async () => {
+        const id = await retired();
+
+        expect(
+          await asRole(`SELECT id FROM ${TABLE}`, OTHER_TENANT)
+        ).toHaveLength(0);
+        expect(
+          await asRole(
+            `DELETE FROM ${TABLE} WHERE id = '${id}' RETURNING id`,
+            OTHER_TENANT
+          )
+        ).toHaveLength(0);
+        expect(await purge(false, OTHER_TENANT)).toBe(0);
+        expect(await ids()).toEqual([id]);
+      });
+
+      /** Both gates, read inside a transaction that is rolled back. */
+      const findingsAfter = async (statement: string) => {
+        const done = new Error("rolled back");
+        const found = { catalog: [] as string[], pin: [] as string[] };
+
+        try {
+          await getAdminSql().begin(async (tx) => {
+            if (statement !== "") await tx.unsafe(statement);
+            const db = tx as unknown as Bun.SQL;
+            const snapshot = await loadPayrollCatalogSnapshot(
+              db as unknown as Parameters<typeof loadPayrollCatalogSnapshot>[0]
+            );
+            found.catalog = analysePayrollCatalog(snapshot).map(
+              (finding) => finding.code
+            );
+            found.pin = await pinPayrollRetentionRole(db);
+            throw done;
+          });
+        } catch (error) {
+          if (error !== done) throw error;
+        }
+
+        return found;
+      };
+
+      test("the role as sql/1600 leaves it passes both gates", async () => {
+        expect(await findingsAfter("")).toEqual({ catalog: [], pin: [] });
+        expect((await checkPayrollRetentionRoleGuards()).status).toBe("pass");
+      });
+
+      test.each([
+        [`GRANT SELECT (account_ciphertext) ON ${TABLE} TO ${ROLE}`],
+        [`GRANT SELECT ON ${TABLE} TO ${ROLE}`],
+        [`GRANT UPDATE ON ${TABLE} TO ${ROLE}`],
+        [`GRANT INSERT ON ${TABLE} TO ${ROLE}`],
+        [`GRANT SELECT (amount) ON awcms_hr_payroll_run_lines TO ${ROLE}`],
+        [`GRANT DELETE ON awcms_hr_payroll_runs TO ${ROLE}`],
+        [`GRANT SELECT (id) ON awcms_hr_commission_accruals TO ${ROLE}`]
+      ])("a widened payroll grant turns both gates red: %s", async (grant) => {
+        const found = await findingsAfter(grant);
+
+        expect(found.catalog).toContain("payroll-grant");
+        expect(found.pin.join("; ")).toContain("holds more than");
+      });
+
+      test.each([
+        [`GRANT SELECT ON awcms_tenants TO ${ROLE}`, "holds more than"],
+        [
+          `GRANT UPDATE (status) ON awcms_processing_restrictions TO ${ROLE}`,
+          "holds more than"
+        ],
+        [`GRANT CREATE ON SCHEMA public TO ${ROLE}`, "can CREATE"],
+        [`ALTER ROLE ${ROLE} LOGIN`, "can LOG IN"],
+        [`ALTER ROLE ${ROLE} BYPASSRLS`, "bypasses RLS"],
+        [`GRANT awcms_app TO ${ROLE}`, "is a member of"]
+      ])("a widened role turns the pin red: %s", async (change, finding) => {
+        expect((await findingsAfter(change)).pin.join("; ")).toContain(finding);
+      });
+
+      test("a member of the role, or a second function it owns, is a finding", async () => {
+        const member = await findingsAfter(`GRANT ${ROLE} TO awcms_app`);
+
+        expect(member.catalog).toContain("payroll-role-membership");
+        expect(member.pin.join("; ")).toContain("has members");
+
+        const owned = await findingsAfter(
+          `CREATE FUNCTION awcms_hr_payroll_probe_owned() RETURNS integer
+             LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+             AS 'SELECT 1';
+           REVOKE ALL ON FUNCTION awcms_hr_payroll_probe_owned() FROM PUBLIC;
+           ALTER FUNCTION awcms_hr_payroll_probe_owned() OWNER TO ${ROLE}`
+        );
+
+        expect(owned.catalog).toContain("payroll-owner");
+        expect(owned.pin.join("; ")).toContain("owns ");
+      });
     });
   });
 });

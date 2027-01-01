@@ -162,6 +162,12 @@ import {
 import { pinCrmFollowUpScopeReader } from "./lib/crm-follow-up-scope-reader-guards";
 import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
 import { pinProfileLinkEvidenceCleanupGuards } from "./lib/profile-link-evidence-cleanup-guards";
+import {
+  PAYROLL_RETENTION_GRANTS,
+  PAYROLL_RETENTION_PURGE,
+  PAYROLL_RETENTION_ROLE,
+  pinPayrollRetentionRole
+} from "./lib/payroll-retention-role-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
 import { probeSocialTokenRole } from "./lib/social-token-probe";
 import { probeChannelReplyRole } from "./lib/channel-reply-role-probe";
@@ -14662,7 +14668,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/1560 (ADR-0200): owns the function through which the web role reads the
   // live keys of one sync node; column SELECT on the key table and on three
   // columns of `awcms_sync_nodes`, nothing else.
-  "awcms_sync_node_key_reader"
+  "awcms_sync_node_key_reader",
+  // sql/1600 (Issue #959, ADR-0175 amendment of 2027-01-02): owns the purge of
+  // retired payout accounts that never paid anybody; the columns of
+  // PAYROLL_RETENTION_GRANTS, one DELETE and EXECUTE of the predicate.
+  "awcms_payroll_retention"
 ];
 
 export async function checkDefinerOwnerRolesNoLogin(
@@ -19917,6 +19927,53 @@ export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityC
 }
 
 /**
+ * The purge of retired payout accounts (sql/1600, Issue #959): the SECURITY
+ * DEFINER function and the role that owns it equal their reviewed definitions.
+ */
+export async function checkPayrollRetentionRoleGuards(): Promise<SecurityCheckResult> {
+  const name = "The payout account purge is a narrow definer delete";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings = await pinPayrollRetentionRole(sql);
+    const definer = await pinDefinerFunction(sql, {
+      signature: PAYROLL_RETENTION_PURGE,
+      owner: PAYROLL_RETENTION_ROLE,
+      executors: ["awcms_worker"],
+      volatility: "v",
+      returns: "integer",
+      body: {
+        sha256:
+          "3ee8454e358114e02d41f463982052e4a51db4d0a33c75646cd55ce532de98f4"
+      }
+    });
+
+    if (definer) findings.push(definer);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `awcms_hr_payroll_purge_retired_payout_accounts() is SECURITY DEFINER with its reviewed body, owned by the NOLOGIN memberless ${PAYROLL_RETENTION_ROLE} and executable by awcms_worker only; the role holds the ${PAYROLL_RETENTION_GRANTS.length} privileges of sql/1600 and nothing else.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the payout account purge: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/1180 (Issue #2404), sql/1330 and sql/1580 (Issue #2437). The ledger of
  * executed erasures, revocations and stops is only as whole as its recorders:
  * each trigger is pinned with its events and WHEN clause, and the functions with their body, owner and `search_path`.
@@ -21104,6 +21161,7 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkChannelAccountsClaimGuards(),
     await checkCrmFollowUpStampGuards(),
     await checkProfileLinkEvidenceCleanupGuards(),
+    await checkPayrollRetentionRoleGuards(),
     await checkLegalHoldIntegrity(),
     await checkProcessingRestrictionSteps(),
     await checkErasureRecorders(),
