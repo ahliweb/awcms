@@ -201,7 +201,7 @@ export const PAYROLL_OWNED_NON_PAYROLL_TABLES: Readonly<
   awcms_hr_commission_intake_settings:
     "ADR-0147 / Issue #1189: one boolean per tenant (commission_intake_enabled), readable by awcms_worker so the port can answer disabled. It names no person and no amount.",
   awcms_hr_pay_rule_sets:
-    "Issue #958: the code of a tenant's pay rule set and the date that picks a version. It names no employee who is paid and no amount of pay",
+    "Issue #958 / #960: the code of a tenant's pay rule set, the date that picks a version, and the element kind and code of the run line it produces. It names no employee who is paid and no amount of pay",
   awcms_hr_pay_rule_versions:
     "Issue #958: effective-dated terms (a rate, a ceiling, a citation) a tenant wrote for everybody. It names no employee and carries no per-person pay; a run records which version it used"
 };
@@ -1143,7 +1143,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_run_lines_rule_guard",
         type: 7,
         functionSha256:
-          "50502a1fd2599f94b27a695dd1f61e14791973a625088adbcb45c164b45b16e0"
+          "53d9bce9f4776a0ca6cecb8f98ed1af939f342160fc10f4dd5e196e1e6c783e2"
       },
       {
         name: "awcms_hr_payroll_run_lines_no_truncate",

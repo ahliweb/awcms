@@ -105,8 +105,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
   ): Promise<string> {
     return asActor(TENANT_A, author.userId, async (tx) => {
       const rows = (await tx`
-        INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-        VALUES (${TENANT_A}, ${code}, ${basis}) RETURNING id
+        INSERT INTO awcms_hr_pay_rule_sets
+          (tenant_id, code, selection_basis, element_kind, element_code)
+        VALUES (${TENANT_A}, ${code}, ${basis}, 'earning', 'sample-allowance')
+        RETURNING id
       `) as { id: string }[];
 
       return rows[0]!.id;
@@ -357,6 +359,7 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     const used = await published(set);
     const { run, employee } = await openRun();
     await addLine(TENANT_A, author.userId, run, employee, {
+      element: "sample-allowance",
       ruleVersionId: used
     });
 
@@ -387,8 +390,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     const second = await seedLogin(TENANT_B);
     const foreign = await asActor(TENANT_B, theirs.userId, async (tx) => {
       const sets = (await tx`
-        INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-        VALUES (${TENANT_B}, 'sample-levy', 'due_date') RETURNING id
+        INSERT INTO awcms_hr_pay_rule_sets
+          (tenant_id, code, selection_basis, element_kind, element_code)
+        VALUES (${TENANT_B}, 'sample-levy', 'due_date', 'earning', 'sample-allowance')
+        RETURNING id
       `) as { id: string }[];
       const rows = (await tx`
         INSERT INTO awcms_hr_pay_rule_versions
@@ -407,6 +412,7 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
 
     await assertRejected(
       addLine(TENANT_A, author.userId, run, employee, {
+        element: "sample-allowance",
         ruleVersionId: foreign
       }),
       /not a published pay rule version/
@@ -419,7 +425,10 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     await rewriteTerms(id);
 
     await assertRejected(
-      addLine(TENANT_A, author.userId, run, employee, { ruleVersionId: id }),
+      addLine(TENANT_A, author.userId, run, employee, {
+        element: "sample-allowance",
+        ruleVersionId: id
+      }),
       /do not match its digest/
     );
   });
@@ -451,15 +460,102 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     expect(await digestOf(id)).toBeNull();
 
     await assertRejected(
-      addLine(TENANT_A, author.userId, run, employee, { ruleVersionId: id }),
+      addLine(TENANT_A, author.userId, run, employee, {
+        element: "sample-allowance",
+        ruleVersionId: id
+      }),
       /do not match its digest/
     );
+  });
+
+  test("a new set declares an element of the accepted form", async () => {
+    const insert = (kind: string | null, code: string | null) =>
+      asActor(
+        TENANT_A,
+        author.userId,
+        async (tx) =>
+          await tx`
+            INSERT INTO awcms_hr_pay_rule_sets
+              (tenant_id, code, selection_basis, element_kind, element_code)
+            VALUES (${TENANT_A}, 'sample-typed', 'due_date', ${kind}, ${code})
+          `
+      );
+
+    for (const [kind, code] of [
+      [null, null],
+      ["earning", null],
+      [null, "base_pay"],
+      ["deduction", "base_pay"],
+      ["recovery", "base_pay"],
+      ["earning", "Base pay"],
+      ["earning", "base_pay"]
+    ] as const) {
+      await assertRejected(insert(kind, code), /violates check/);
+    }
+    await insert("employer_contribution", "sample-share");
+  });
+
+  test("a line of a rule carries the element its set declares", async () => {
+    const used = await published(await createSet());
+    const { run, employee } = await openRun();
+
+    for (const line of [
+      { element: "levy" },
+      { kind: "withholding", element: "sample-allowance" }
+    ]) {
+      await assertRejected(
+        addLine(TENANT_A, author.userId, run, employee, {
+          ...line,
+          ruleVersionId: used
+        }),
+        /the element its set declares/
+      );
+    }
+    await addLine(TENANT_A, author.userId, run, employee, {
+      element: "sample-allowance",
+      ruleVersionId: used
+    });
+    expect(await lineVersions(run)).toEqual([used]);
+  });
+
+  test("a set from before sql/1490 has no element, and its lines are not held to one", async () => {
+    const check = `${SETS}_element_check`;
+    const [{ definition }] = (await getAdminSql()`
+      SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+      WHERE conname = ${check}
+    `) as [{ definition: string }];
+    let set = "";
+
+    await getAdminSql().unsafe(`ALTER TABLE ${SETS} DROP CONSTRAINT ${check}`);
+    try {
+      set = await asActor(TENANT_A, author.userId, async (tx) => {
+        const rows = (await tx`
+          INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
+          VALUES (${TENANT_A}, 'sample-legacy', 'due_date') RETURNING id
+        `) as { id: string }[];
+
+        return rows[0]!.id;
+      });
+    } finally {
+      // The definition ends in NOT VALID, so the row above may stay.
+      await getAdminSql().unsafe(
+        `ALTER TABLE ${SETS} ADD CONSTRAINT ${check} ${definition}`
+      );
+    }
+    const used = await published(set);
+    const { run, employee } = await openRun();
+    await addLine(TENANT_A, author.userId, run, employee, {
+      element: "levy",
+      ruleVersionId: used
+    });
+    expect(await lineVersions(run)).toEqual([used]);
   });
 
   /** A paid run of one line that names `used`, and a draft reversal of it. */
   async function reversalOfPaidLine(used: string) {
     const { period, run, employee } = await openRun();
     const line = await addLine(TENANT_A, author.userId, run, employee, {
+      element: "sample-allowance",
       ruleVersionId: used
     });
     const payer = await seedLogin(TENANT_A);
@@ -488,7 +584,7 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
             INSERT INTO awcms_hr_payroll_run_lines
               (tenant_id, run_id, employment_id, element_kind, element_code,
                amount, basis, reverses_line_id, rule_version_id)
-            VALUES (${TENANT_A}, ${reversal}, ${employee}, 'earning', 'base_pay',
+            VALUES (${TENANT_A}, ${reversal}, ${employee}, 'earning', 'sample-allowance',
                     -1000, 'fixed', ${line}, ${ruleVersionId})
           `
       );
@@ -549,6 +645,7 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     const used = await published(await createSet());
     const { run, employee } = await openRun();
     await addLine(TENANT_A, author.userId, run, employee, {
+      element: "sample-allowance",
       ruleVersionId: used
     });
     await move(TENANT_A, author.userId, run, CALCULATE);
@@ -588,6 +685,8 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
 
     for (const statement of [
       `UPDATE ${SETS} SET selection_basis = 'work_period'`,
+      `UPDATE ${SETS} SET element_kind = 'withholding'`,
+      `UPDATE ${SETS} SET element_code = 'sample-other'`,
       `DELETE FROM ${SETS}`
     ]) {
       await assertRejected(asOwner(statement), /never changed/);
@@ -1190,8 +1289,9 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
         author.userId,
         async (tx) =>
           await tx`
-            INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-            SELECT ${TENANT_A}::uuid, 'set-' || n, 'due_date'
+            INSERT INTO awcms_hr_pay_rule_sets
+              (tenant_id, code, selection_basis, element_kind, element_code)
+            SELECT ${TENANT_A}::uuid, 'set-' || n, 'due_date', 'earning', 'sample-allowance'
             FROM generate_series(${from}::int, ${to}::int) AS n
           `
       );

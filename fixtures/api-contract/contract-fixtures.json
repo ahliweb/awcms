@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "38f637f3241c00dec3bd57d27bb61bf32a677e81f89000b23f2cc987d1370c2b",
-  "contentSha256": "9c84123453225c93d679a3e1814187fca16fd8f021cb0f286f4c3831e5bef12f",
+  "contractSha256": "a32ad5739ca43f5b0ebd47e0b2d9aeef973b5ca0bb8665aad952b66786e55c86",
+  "contentSha256": "b646b4ad782274f77fb219d9afa69656fff44df79745f956b9f6682c628be4cd",
   "summary": {
     "operations": 850,
     "fixtures": 2213,
@@ -26337,6 +26337,8 @@
                   "id": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
                   "code": "sample-levy",
                   "selectionBasis": "work_period",
+                  "elementKind": "earning",
+                  "elementCode": "sample-allowance",
                   "createdAt": "2027-01-10T02:00:00.000Z",
                   "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
                 }
@@ -26381,6 +26383,8 @@
               "id": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
               "code": "sample-levy",
               "selectionBasis": "work_period",
+              "elementKind": "earning",
+              "elementCode": "sample-allowance",
               "createdAt": "2027-01-10T02:00:00.000Z",
               "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
             },
@@ -26433,7 +26437,9 @@
         "source": "generated",
         "value": {
           "code": "example",
-          "selectionBasis": "due_date"
+          "selectionBasis": "due_date",
+          "elementKind": "earning",
+          "elementCode": "example"
         }
       }
     },

@@ -28,7 +28,7 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `awcms_hr_payroll_run_lines`          | what each employee is paid or charged in a run                                  |
 | `awcms_hr_payroll_run_events`         | every step of a run, written by a trigger, without an amount                    |
 | `awcms_hr_payroll_recovery_approvals` | who allowed an overpayment to be netted, under which clause                     |
-| `awcms_hr_pay_rule_sets`              | a pay rule of the tenant: a code and the date that picks a version              |
+| `awcms_hr_pay_rule_sets`              | a pay rule of the tenant: code, version date and the element of its line        |
 | `awcms_hr_pay_rule_versions`          | the terms of a rule, each version with its own start date                       |
 | `awcms_hr_payroll_rule_publications`  | which revision of a version was published                                       |
 | `awcms_hr_payroll_rule_run_decisions` | what was decided about each affected run finalized by then                      |
@@ -65,7 +65,8 @@ hold effective-dated terms a tenant wrote: drafted by one person, published by a
 never changed. `domain/hr-payroll-pay-rules.ts` selects a version and computes one amount,
 and stops when it cannot be certain (section 7.3 of the design). A run line can name the
 published version it used (`sql/1350`); publishing writes a digest of the terms, checked
-when a line names the version.
+when a line names the version. A set declares the element kind and code of its line, and such
+a line has to carry them (`sql/1490`).
 
 Whoever publishes names the revision that was read and decides, with a reason, on every
 affected run that is finalized by then: `no_correction` or `correct_by_reversal`. Which

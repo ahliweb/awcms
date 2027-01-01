@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:91d73a9df20f59f92ca7df83f2b407a2ac07c69418afcfbf15a7776a62be6abc -->
+<!-- i18n-source-hash: sha256:3b2c423ea01e498f0c70541a43cbf50b8004b0840b9cadb4f3ee2ffdc503af8a -->
 
 # `hr_payroll`
 
@@ -30,7 +30,7 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `awcms_hr_payroll_run_lines`          | yang dibayarkan atau dipotong untuk tiap pegawai dalam sebuah run                       |
 | `awcms_hr_payroll_run_events`         | setiap langkah run, ditulis trigger, tanpa jumlah                                       |
 | `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan kelebihan bayar dinetto, dengan klausul mana                     |
-| `awcms_hr_pay_rule_sets`              | aturan gaji tenant: kode dan tanggal yang memilih versinya                              |
+| `awcms_hr_pay_rule_sets`              | aturan gaji tenant: kode, tanggal pemilih versi, dan elemen barisnya                    |
 | `awcms_hr_pay_rule_versions`          | ketentuan sebuah aturan, tiap versi bertanggal mulai sendiri                            |
 | `awcms_hr_payroll_rule_publications`  | revisi mana dari sebuah versi yang diterbitkan                                          |
 | `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final saat itu                             |
@@ -67,7 +67,8 @@ menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, d
 orang lain, tidak pernah diubah. `domain/hr-payroll-pay-rules.ts` memilih versi dan
 menghitung satu jumlah, dan berhenti bila tidak dapat memastikan (bagian 7.3 desain). Baris
 run dapat menyebut versi terbit yang dipakainya (`sql/1350`); penerbitan menulis digest
-ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu.
+ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu. Set menyatakan jenis dan kode elemen
+barisnya, dan baris itu harus memakainya (`sql/1490`).
 
 Penerbit menyebut revisi yang sudah dibaca dan memutuskan, dengan alasan, atas setiap run
 terdampak yang sudah final saat itu: `no_correction` atau `correct_by_reversal`. Run mana

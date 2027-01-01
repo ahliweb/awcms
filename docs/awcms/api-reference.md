@@ -16676,7 +16676,7 @@ Gated by `hr_payroll.rules.read`. A set is a code and the date that picks a vers
 - **operationId**: `hrPayrollPayRuleSetCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. Neither the code nor the selection basis ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.rules.create`. The software ships no set, no rate and no ceiling. The set declares the element kind and code of the run line it produces; `deduction` is not accepted yet. No route calculates a regular run yet, so nothing applies a set by itself. Nothing of a set ever changes, and a set is never deleted. A tenant has at most 200. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -25433,17 +25433,21 @@ To a multiple of `unit`.
 
 ### Schema: HrPayrollPayRuleSetInput
 
-| Field            | Type                                                  | Required | Nullable | Description                                        |
-| ---------------- | ----------------------------------------------------- | -------- | -------- | -------------------------------------------------- |
-| `code`           | string                                                | yes      | no       | A code, not free text.                             |
-| `selectionBasis` | enum(`due_date`, `work_period`, `contribution_month`) | yes      | no       | The date of a run that picks the version in force. |
+| Field            | Type                                                    | Required | Nullable | Description                                                                                                 |
+| ---------------- | ------------------------------------------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `code`           | string                                                  | yes      | no       | A code, not free text.                                                                                      |
+| `selectionBasis` | enum(`due_date`, `work_period`, `contribution_month`)   | yes      | no       | The date of a run that picks the version in force.                                                          |
+| `elementKind`    | enum(`earning`, `withholding`, `employer_contribution`) | yes      | no       | The element kind of the run line the set produces. It never changes.                                        |
+| `elementCode`    | string                                                  | yes      | no       | The element code of that line. It never changes. A code, not free text. `base_pay` is reserved and refused. |
 
 **Example**
 
 ```json
 {
   "code": "string",
-  "selectionBasis": "due_date"
+  "selectionBasis": "due_date",
+  "elementKind": "earning",
+  "elementCode": "string"
 }
 ```
 
