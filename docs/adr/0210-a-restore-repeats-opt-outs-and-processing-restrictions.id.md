@@ -1,0 +1,79 @@
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
+
+<!-- i18n-source-hash: sha256:9d54077b5de632377efa71056dd9e1afb001378ee8d45f75b68a7f7506367dc0 -->
+
+# ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
+
+- **Status:** Diterima
+- **Tanggal:** 2027-01-02
+- **Pengambil keputusan:** pemilik repositori, 2027-01-02, lewat dialog pilihan di sesi orkestrator: replay tetap hanya ke arah yang lebih ketat (pencabutan tidak diulang), dan ADR ini diterima, termasuk bahwa pembatasan yang diulang mencakup semua pemrosesan. Pilihannya mengikuti rencana di issue #2437 dan [ADR-0203](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md) bagian 6 (pembatasan harus diulang seperti penghapusan).
+- **Terkait:** Issue #2437; [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md), [ADR-0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md), [`restore-drill.id.md`](../awcms/restore-drill.id.md).
+
+## Konteks
+
+Basis data hasil pemulihan lupa siapa yang meminta berhenti setelah cadangan
+dibuat. Surel dan pesan terkirim lagi, dan pemrosesan yang dibatasi berjalan
+lagi.
+
+## Keputusan
+
+1. Enam jenis penghentian dicatat di `awcms_executed_erasures` (`sql/1580`, yang sedang
+   berlaku diisi ulang oleh `sql/1581`), oleh basis data, dalam transaksi yang
+   menghentikan: pelanggan newsletter berhenti,
+   disupresi, atau disingkirkan (dihapus barisnya, atau dikosongkan bila
+   disupresi), persetujuan pemasaran WhatsApp ditarik, dan
+   pembatasan pemrosesan diminta atau diterapkan. Satu entri menyebut baris, atau
+   profil untuk pembatasan. Tidak memuat alamat, nomor, catatan, atau alasan.
+   Penghentian bisa dicabut lalu dibuat lagi, jadi waktunya bagian dari entri.
+   Pengisian ulang membaca pelanggan yang sudah dihapus dari log audit dan tidak
+   mendaftar apa pun yang lebih tua daripada 400 hari yang disimpan buku
+   catatan.
+2. `erasures:replay` mengulangnya dengan `--actor`, dry run, dan `--apply` yang
+   sama. Ia hanya menghentikan: berlangganan lagi, persetujuan baru, dan
+   pembatasan yang dicabut, ditolak, atau ditutup tidak didaftar. Penghentian
+   yang dicabut sebelum daftar ditulis tetap diulang, lalu orang mencabutnya
+   lagi.
+3. Pembatasan yang diulang melewati langkah yang sama seperti pertama kali dan
+   mencakup semua pemrosesan: daftar tidak membawa apa yang diizinkan orangnya
+   untuk berlanjut. Bila basis data hasil pemulihan memuat pembatasan lebih lama
+   yang mengizinkan sesuatu berlanjut, atau profilnya sudah digabung, replay
+   tidak mengubah apa pun dan menghitungnya `manual`.
+4. Pelanggan yang disingkirkan adalah penghapusan, jadi replay menyingkirkannya
+   lagi lewat langkah yang sama seperti pertama kali. Penahanan hukum di basis
+   data hasil pemulihan menang (`held`, dibiarkan terbuka); baris `pending` atau
+   `active` tetap dihentikan langganannya (`held_withdrawn`), karena penahanan
+   melarang penghapusan, bukan penghentian surel. Alamat yang disupresi
+   memerlukan `EMAIL_RECIPIENT_HASH_KEYS`, tanpa itu entrinya dihitung `manual`.
+   Purge menurut umur juga menghapus baris dan dicatat dengan cara yang sama:
+   replay menyingkirkan lagi baris seperti itu, juga
+   bila salinan hasil pemulihannya belum cukup tua untuk di-purge.
+5. Berhenti berlangganan atau supresi yang diulang memakai waktu yang pertama,
+   jadi retensi barisnya tidak mulai dari awal.
+6. Baris atau profil yang tidak ada di basis data hasil pemulihan dihitung
+   `missing`: ia ditambahkan setelah cadangan, jadi tidak ada yang bisa dikirimi
+   atau diproses di sana.
+
+## Alternatif
+
+- Tahan semua pemasaran dan semua pemrosesan sampai ditinjau: tidak butuh daftar,
+  tetapi peninjau tidak punya pegangan, karena basis data hasil pemulihan tidak
+  tahu siapa yang berhenti.
+- Bawa pemrosesan yang berlanjut, dan ulang juga pencabutan pembatasan: lebih
+  dekat ke keadaan terakhir, tetapi replay jadi bisa melonggarkan pembatasan, dan
+  format daftar berubah.
+
+## Konsekuensi
+
+- Bila entri tidak bisa ditulis, penghentiannya gagal, seperti penghapusan.
+- Daftar memuat penghentian sampai ekspor terakhirnya (tiap jam sebagaimana
+  dikirim).
+- Pembatasan yang diulang bisa lebih luas daripada yang hilang. Bila yang
+  diinginkan lebih sempit, orang mencabutnya lalu mencatat yang baru. Catatan
+  permintaan, alasan, serta waktu terimanya bukan yang asli. Tenggat 72 jam
+  permintaan yang diulang dihitung sejak entri dicatat.
+- Rilis lama menolak seluruh daftar yang memuat jenis baru, jadi jalankan replay
+  dengan rilis yang berjalan setelah pemulihan, pada basis data yang sudah
+  dimigrasi.
+- Belum diulang, masih ditinjau manual (#2437): daftar supresi surel dan
+  WhatsApp, opt-out dan binding Telegram, berhenti berlangganan balasan komentar,
+  langganan push yang dihapus, dan penghentian tindak lanjut CRM.

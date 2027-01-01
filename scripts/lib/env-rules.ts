@@ -393,6 +393,15 @@ export const RULES: readonly Rule[] = [
     max: 600
   },
   { name: "SYNC_HMAC_ALLOW_LEGACY", required: false, type: "bool" },
+  // ADR-0200 section 2: encrypts the per-node sync keys. Unset = no node key is
+  // issued or accepted; the shape and the shared keys are checked in
+  // `validate-env`.
+  {
+    name: "AWCMS_SYNC_NODE_ENCRYPTION_KEYS",
+    required: false,
+    type: "string",
+    secret: true
+  },
 
   {
     name: "STORAGE_DRIVER",

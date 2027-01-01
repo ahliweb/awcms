@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 528   |
-| `awcms_*` tables                    | 327   |
-| Tables with `FORCE` RLS             | 304   |
+| Migrations                          | 531   |
+| `awcms_*` tables                    | 328   |
+| Tables with `FORCE` RLS             | 305   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1569  |
+| Test files                          | 1574  |
 | Route files                         | 805   |
-| ADR                                 | 420   |
+| ADR                                 | 422   |
 
 ### Modules
 
@@ -593,7 +593,10 @@
 | 525 | `sql/1531_awcms_hr_payroll_calculate_permission_text.sql`                 |
 | 526 | `sql/1540_awcms_worker_write_limits.sql`                                  |
 | 527 | `sql/1550_awcms_inbox_website_withdrawal_aggregate_type.sql`              |
-| 528 | `sql/1590_awcms_append_only_history_archive.sql`                          |
+| 528 | `sql/1560_awcms_sync_node_keys_schema.sql`                                |
+| 529 | `sql/1580_awcms_executed_erasures_stops.sql`                              |
+| 530 | `sql/1581_awcms_executed_erasures_stops_backfill.sql`                     |
+| 531 | `sql/1590_awcms_append_only_history_archive.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -874,6 +877,7 @@
 | `awcms_sync_aggregate_versions`                | `sql/011_awcms_sync_storage_conflict_schema.sql`           | yes | yes   |
 | `awcms_sync_conflicts`                         | `sql/011_awcms_sync_storage_conflict_schema.sql`           | yes | yes   |
 | `awcms_sync_inbox`                             | `sql/010_awcms_sync_storage_outbox_inbox_schema.sql`       | yes | yes   |
+| `awcms_sync_node_keys`                         | `sql/1560_awcms_sync_node_keys_schema.sql`                 | yes | yes   |
 | `awcms_sync_nodes`                             | `sql/010_awcms_sync_storage_outbox_inbox_schema.sql`       | yes | yes   |
 | `awcms_sync_push_batches`                      | `sql/010_awcms_sync_storage_outbox_inbox_schema.sql`       | yes | yes   |
 | `awcms_tax_rule_versions`                      | `sql/171_awcms_tax_rule_versions_schema.sql`               | yes | yes   |
@@ -931,9 +935,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1032       |
+| `(root)`      | 1035       |
 | `e2e`         | 66         |
-| `integration` | 469        |
+| `integration` | 471        |
 | `unit`        | 2          |
 
 ### Routes

@@ -15,8 +15,9 @@ step 4; `sql/1290` and `sql/1300`), subscriptions, erasure notices, commission r
 leads (#2463, step 5; `sql/1310` and `sql/1311`), data-subject request records
 (#2463; `sql/1320`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
 user list and the workforce list (slice 3 of #2403; reading the requests is recorded as a
-sensitive read). **Not built:** payroll (section 5) and the repeat after a
-restore (#2437). The purges that stay without the question are out of scope (section 7
+sensitive read). The repeat after a restore is
+[ADR-0210](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md) (#2437).
+**Not built:** payroll (section 5). The purges that stay without the question are out of scope (section 7
 point 9). None of these is a safeguard until it is
 built.
 

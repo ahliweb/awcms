@@ -93,8 +93,26 @@ use bearer token/session. They authenticate via HMAC headers
 environment (`AWCMS_SYNC_HMAC_SECRET`), verified with a timing-safe compare
 against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s) for anti-replay.
 `X-AWCMS-Tenant-ID` is required for tenant isolation. A key per node is decided in
-[ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
-and not built yet.
+[ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md).
+Only its storage and signing primitives exist (next section); every route still
+uses the shared secret.
+
+### Per-node keys: primitives only (ADR-0200 slice 1)
+
+- `awcms_sync_node_keys` (`sql/1560`) holds at most two unrevoked keys per node,
+  encrypted. `awcms_app` cannot select `ciphertext`; it calls
+  `awcms_sync_node_keys_live(tenant, node_code)`. It has no `INSERT` yet
+  (nothing issues a key) and no `DELETE`, and
+  `awcms_worker` has no right at all. A guard trigger keeps a key from moving,
+  coming back or lasting longer.
+- `awcms_sync_nodes.auth_scheme` is `shared` for every node. Nothing reads or
+  writes it, `last_contact_at` or `old_scheme_refused_at` yet.
+- `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` is the key ring
+  (`domain/sync-node-key-ring.ts`). Optional; `config:validate` checks a present
+  one.
+- `computeSyncSignatureV3` / `verifySyncSignatureV3` (`domain/sync-hmac.ts`),
+  with fixed vectors in `tests/sync-hmac-v3.test.ts`. The key id is the 32
+  lower-case hex digits that the key text carries. No route accepts version 3.
 
 ### Signature versions (security advisory GHSA-c972-3q5p-g3h4)
 

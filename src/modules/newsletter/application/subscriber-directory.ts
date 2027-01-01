@@ -429,7 +429,8 @@ export type RemoveSubscriberOutcome =
  * A confirmation mail that still waits is cancelled. One that was sent keeps the
  * address for the retention period of the mail queue.
  *
- * It does not know about older backups: a restore brings the address back.
+ * A restore of an older backup brings the address back; `erasures:replay` removes
+ * it again (ADR-0210).
  */
 export async function removeSubscriber(
   tx: Bun.SQL,

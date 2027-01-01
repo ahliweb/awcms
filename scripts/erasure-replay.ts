@@ -18,6 +18,8 @@
  *                                    outbound hold of the restore (ADR-0204)
  *   BACKUP_HMAC_KEY_FILE, RESTORE_AGE_IDENTITY_FILE, BACKUP_ALLOW_PLAINTEXT
  *                                    as for restore-postgres.sh
+ *   EMAIL_RECIPIENT_HASH_KEYS        the ring of the application, to remove a
+ *                                    suppressed newsletter address again
  *
  * Exit code 0: nothing is left open. 2: entries are held, have no usable actor,
  * name a tenant the restore does not have, or have to be checked or repeated by
@@ -31,11 +33,13 @@ import { getDatabaseClient } from "../src/lib/database/client";
 import { readOutboundHold } from "../src/lib/database/outbound-hold";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
+import { installEmailRecipientRingFromEnv } from "../src/modules/email/domain/email-recipient-ring-env";
 import {
   ERASURE_KINDS,
   ErasureListError,
   isCredentialChangeKind,
   isRevocationKind,
+  isStopKind,
   parseErasureList
 } from "../src/lib/retention/erasure-list";
 import {
@@ -337,6 +341,8 @@ async function countHolds(
 }
 
 async function main(): Promise<number> {
+  // A repeated removal of a suppressed address keeps its keyed hash.
+  installEmailRecipientRingFromEnv();
   const args = parseArgs(process.argv.slice(2));
   const list = parseErasureList(readVerifiedList(args.list));
   const backupTakenAt = backupTime(
@@ -391,6 +397,12 @@ async function main(): Promise<number> {
     );
   }
 
+  if (!list.entries.some((entry) => isStopKind(entry.kind))) {
+    console.log(
+      "NOTE: the list holds no opt-out and no processing restriction. A list written before sql/1580 never does: then review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
   // Changes made between the backup and sql/1370 are in no list.
   const unrecorded = await changesUnrecordedAfter(sql, backupTakenAt);
 
@@ -426,15 +438,19 @@ async function main(): Promise<number> {
       if (!count) return [];
       total[outcome] = (total[outcome] ?? 0) + count;
       const revokes = isRevocationKind(kind) || isCredentialChangeKind(kind);
-      const done = revokes ? "revoked" : "erased";
+      // A repeated removal erases.
+      const stops = isStopKind(kind) && kind !== "newsletter_removed";
+      const done = stops ? "stopped" : revokes ? "revoked" : "erased";
       const label =
         outcome !== "erased"
           ? outcome
           : args.apply
             ? done
-            : revokes
-              ? "would_revoke"
-              : "would_erase";
+            : stops
+              ? "would_stop"
+              : revokes
+                ? "would_revoke"
+                : "would_erase";
 
       return [`${label}=${count}`];
     });

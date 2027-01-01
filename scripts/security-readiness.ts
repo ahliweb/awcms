@@ -97,6 +97,15 @@ import {
   findNarrowRoleFindings,
   probeChannelSecretAccess
 } from "./lib/channel-secret-access-readiness";
+import {
+  findSyncNodeKeyRightFindings,
+  SYNC_NODE_KEY_APP_UPDATE_COLUMNS,
+  SYNC_NODE_KEY_FUNCTION,
+  SYNC_NODE_KEY_GUARD_TRIGGER,
+  SYNC_NODE_KEY_READER_COLUMN_GRANTS,
+  SYNC_NODE_KEY_READER_ROLE,
+  SYNC_NODE_KEY_TABLE
+} from "./lib/sync-node-key-access-readiness";
 import { isChannelAccountsEnabled } from "../src/modules/channel-accounts/domain/channel-accounts-constants";
 import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
@@ -1124,6 +1133,17 @@ export const GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<string, string[]> = {
 const RLS_FREE_TABLES = new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES));
 
 /**
+ * Narrowed tenant tables whose UPDATE is column-level by design, with the exact
+ * columns `awcms_app` may update.
+ */
+const NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<
+  string,
+  readonly string[]
+> = {
+  [SYNC_NODE_KEY_TABLE]: SYNC_NODE_KEY_APP_UPDATE_COLUMNS
+};
+
+/**
  * Tenant-scoped tables whose runtime privileges are deliberately NARROWER than
  * the default, with the exact set `awcms_app` may still hold.
  *
@@ -1177,6 +1197,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // but `ciphertext`; the exact columns are pinned by
   // `findChannelSecretAppReadFindings`.
   awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
+  // ADR-0200 / `sql/1560`. NOT retired -- the signing key of a sync node. No
+  // table-level verb at all: SELECT and UPDATE are COLUMN-level (never a
+  // ciphertext read), there is no DELETE, and INSERT waits for the slice that
+  // issues keys. The exact columns are pinned by
+  // `findSyncNodeKeyRightFindings`.
+  awcms_sync_node_keys: [],
   // `sql/1154`: the approval of a netting. The same.
   awcms_hr_payroll_recovery_approvals: ["SELECT"],
   // Issue #958 / `sql/1381`. NOT retired -- what was decided about each finalized run
@@ -1913,6 +1939,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CHANNEL_GRANT_END_COLUMN_GRANTS,
     CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
     CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
+    SYNC_NODE_KEY_READER_COLUMN_GRANTS,
     INVENTORY_RECONCILER_COLUMN_GRANTS,
     CRM_LEAD_FUNNEL_BUILDER_COLUMN_GRANTS
   ];
@@ -2085,7 +2112,10 @@ export async function checkRuntimeRoleGrants(
     // `has_column_privilege` is true for a table-wide grant as well, so this is
     // the effective set, not only the column-level ACL.
     const updatableColumns = new Map<string, string[]>();
-    const columnGrantTables = Object.keys(columnUpdateGrants);
+    const columnGrantTables = [
+      ...Object.keys(columnUpdateGrants),
+      ...Object.keys(NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS)
+    ];
 
     if (columnGrantTables.length > 0) {
       const columnRows = (await sql`
@@ -2222,8 +2252,31 @@ export async function checkRuntimeRoleGrants(
         if (row.col_refs && !row.refs) excess.push("column-level REFERENCES");
         if (row.col_ins && !privileges.INSERT)
           excess.push("column-level INSERT");
-        if (row.col_upd && !privileges.UPDATE)
-          excess.push("column-level UPDATE");
+        const narrowedColumns =
+          NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS[row.relname];
+
+        if (narrowedColumns === undefined) {
+          if (row.col_upd && !privileges.UPDATE)
+            excess.push("column-level UPDATE");
+        } else {
+          // A table-wide UPDATE is already excess against the declaration above.
+          const actual = updatableColumns.get(row.relname) ?? [];
+          const extra = actual.filter(
+            (column) => !narrowedColumns.includes(column)
+          );
+          const absent = narrowedColumns.filter(
+            (column) => !actual.includes(column)
+          );
+
+          if (extra.length > 0) {
+            excess.push(`UPDATE on column(s) ${extra.join(", ")}`);
+          }
+          if (absent.length > 0) {
+            underGranted.push(
+              `${row.relname} (missing column-level UPDATE on ${absent.join(", ")})`
+            );
+          }
+        }
 
         if (excess.length > 0) {
           overGranted.push(
@@ -5756,7 +5809,12 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   },
   {
     table: "awcms_processing_restrictions",
-    triggers: ["awcms_processing_restrictions_step_guard"]
+    triggers: [
+      "awcms_processing_restrictions_step_guard",
+      // sql/1580 (Issue #2437): the restore ledger. Pinned with the recorders.
+      "awcms_processing_restrictions_record_request",
+      "awcms_processing_restrictions_record_application"
+    ]
   },
   {
     table: "awcms_profiles",
@@ -14086,6 +14144,9 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   // guessing oracle for a short number). Only awcms_app holds a privilege there.
   "awcms_hr_payout_accounts.account_ciphertext",
   "awcms_hr_payout_accounts.account_hash",
+  // sync_storage (sql/1560, ADR-0200): the encrypted signing key of a sync
+  // node. No worker or setup role holds a privilege on the table.
+  "awcms_sync_node_keys.ciphertext",
   // Channel accounts control plane (sql/318, ADR-0148): per-account webhook
   // callback token hashes and in-flight OAuth state hashes. The envelope-
   // encrypted provider secret (`awcms_channel_secrets.ciphertext`) is a
@@ -14597,7 +14658,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/436 (defence in depth): owns the customer Telegram dispatcher's health
   // report; column privileges on the account status columns and the health
   // row, nothing else.
-  "awcms_telegram_engagement_health_report"
+  "awcms_telegram_engagement_health_report",
+  // sql/1560 (ADR-0200): owns the function through which the web role reads the
+  // live keys of one sync node; column SELECT on the key table and on three
+  // columns of `awcms_sync_nodes`, nothing else.
+  "awcms_sync_node_key_reader"
 ];
 
 export async function checkDefinerOwnerRolesNoLogin(
@@ -19309,6 +19374,62 @@ export async function checkChannelSecretCiphertextAccess(): Promise<SecurityChec
   }
 }
 
+/** Every pin of sql/1560 (ADR-0200): the rights, the function, the guard and the owner role. */
+export async function findSyncNodeKeyAccessFindings(
+  db: Bun.SQL
+): Promise<string[]> {
+  const pins = [
+    await pinDefinerFunction(db, SYNC_NODE_KEY_FUNCTION),
+    await pinTriggerFunction(db, SYNC_NODE_KEY_GUARD_TRIGGER),
+    await pinTriggerSet(db, {
+      table: SYNC_NODE_KEY_TABLE,
+      triggers: [SYNC_NODE_KEY_GUARD_TRIGGER.trigger]
+    })
+  ];
+
+  return [
+    ...pins.filter((finding) => finding !== null),
+    ...(await findNarrowRoleFindings(db, {
+      role: SYNC_NODE_KEY_READER_ROLE,
+      grants: SYNC_NODE_KEY_READER_COLUMN_GRANTS,
+      ownedFunctions: [SYNC_NODE_KEY_FUNCTION.signature],
+      mayLogIn: false
+    })),
+    ...(await findSyncNodeKeyRightFindings(db))
+  ];
+}
+
+/** ADR-0200 section 2: the web role reads no node key ciphertext from the table. */
+export async function checkSyncNodeKeyAccess(): Promise<SecurityCheckResult> {
+  const name =
+    "Sync node keys: rights, reader function, guard and owner role pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await findSyncNodeKeyAccessFindings(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `awcms_app selects no ciphertext from ${SYNC_NODE_KEY_TABLE} and updates only the columns that record use and end; awcms_worker holds nothing there; ${SYNC_NODE_KEY_FUNCTION.signature}, the guard trigger and ${SYNC_NODE_KEY_READER_ROLE} match their pins.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the access to sync node keys: ${errorMessage(error)}`
+    };
+  }
+}
+
 /**
  * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
  * workflow retention purge, as a check of its OWN. Nothing is deleted by this
@@ -19796,9 +19917,9 @@ export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityC
 }
 
 /**
- * sql/1180 (Issue #2404) and sql/1330 (Issue #2437). The ledger of executed
- * erasures and revocations is only as whole as its recorders: each trigger is pinned with its events and WHEN clause, and
- * both functions with their body, owner and `search_path`.
+ * sql/1180 (Issue #2404), sql/1330 and sql/1580 (Issue #2437). The ledger of
+ * executed erasures, revocations and stops is only as whole as its recorders:
+ * each trigger is pinned with its events and WHEN clause, and the functions with their body, owner and `search_path`.
  */
 export const ERASURE_RECORDER_TRIGGERS: readonly {
   table: string;
@@ -19848,6 +19969,48 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
       "CREATE TRIGGER awcms_principal_mfa_recovery_codes_record_change AFTER INSERT ON public.awcms_principal_mfa_recovery_codes FOR EACH ROW EXECUTE FUNCTION awcms_record_credential_change('mfa_changed')"
   },
   {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_unsubscribe",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_unsubscribe AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN (((new.status = 'unsubscribed'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_unsubscribed', 'id')"
+  },
+  {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_suppression",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_suppression AFTER UPDATE OF status ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN (((new.status = 'suppressed'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_suppressed', 'id')"
+  },
+  {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_removal",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_removal AFTER DELETE ON public.awcms_newsletter_subscribers FOR EACH ROW EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_removed', 'id')"
+  },
+  {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_emptying",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_emptying AFTER UPDATE OF email_normalized ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN (((new.email_normalized IS NULL) AND (old.email_normalized IS NOT NULL))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_removed', 'id')"
+  },
+  {
+    table: "awcms_whatsapp_consents",
+    trigger: "awcms_whatsapp_consents_record_withdrawal",
+    definition:
+      "CREATE TRIGGER awcms_whatsapp_consents_record_withdrawal AFTER UPDATE OF status ON public.awcms_whatsapp_consents FOR EACH ROW WHEN (((new.status = 'withdrawn'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('whatsapp_consent_withdrawn', 'id')"
+  },
+  {
+    table: "awcms_processing_restrictions",
+    trigger: "awcms_processing_restrictions_record_request",
+    definition:
+      "CREATE TRIGGER awcms_processing_restrictions_record_request AFTER INSERT ON public.awcms_processing_restrictions FOR EACH ROW EXECUTE FUNCTION awcms_record_stopped_processing('processing_restriction_requested', 'profile_id')"
+  },
+  {
+    table: "awcms_processing_restrictions",
+    trigger: "awcms_processing_restrictions_record_application",
+    definition:
+      "CREATE TRIGGER awcms_processing_restrictions_record_application AFTER UPDATE OF status ON public.awcms_processing_restrictions FOR EACH ROW WHEN (((new.status = 'applied'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('processing_restriction_applied', 'profile_id')"
+  },
+  {
     table: "awcms_crm_lead_notes",
     trigger: "awcms_crm_lead_notes_record_erasure",
     definition:
@@ -19880,6 +20043,8 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
 ];
 
 const ERASURE_RECORDER_FUNCTIONS: Record<string, string> = {
+  awcms_record_stopped_processing:
+    "DECLARE v_row jsonb; v_previous text := current_setting('app.current_tenant_id', true); BEGIN IF TG_OP = 'DELETE' THEN v_row := to_jsonb(OLD); ELSE v_row := to_jsonb(NEW); END IF; PERFORM set_config('app.current_tenant_id', v_row ->> 'tenant_id', true); INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id) VALUES ((v_row ->> 'tenant_id')::uuid, TG_ARGV[0], (v_row ->> TG_ARGV[1])::uuid) ON CONFLICT DO NOTHING; PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true); RETURN NULL; END;",
   awcms_record_credential_change:
     "DECLARE v_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid; v_principal uuid; BEGIN IF v_tenant IS NULL THEN RAISE EXCEPTION 'a password or second factor is changed only in a transaction with app.current_tenant_id set, so that the change is recorded' USING ERRCODE = '42501'; END IF; IF TG_ARGV[0] = 'password_changed' THEN v_principal := NEW.id; ELSE v_principal := NEW.principal_id; END IF; INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id) VALUES (v_tenant, TG_ARGV[0], v_principal) ON CONFLICT DO NOTHING; RETURN NULL; END;",
   awcms_record_erased_whatsapp_recipient:
@@ -19960,7 +20125,8 @@ export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
       FROM pg_proc p
       CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
       WHERE p.oid IN (to_regproc('awcms_record_executed_erasure'),
-                      to_regproc('awcms_record_credential_change'))
+                      to_regproc('awcms_record_credential_change'),
+                      to_regproc('awcms_record_stopped_processing'))
         AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner
     `) as { name: string }[];
 
@@ -20924,6 +21090,7 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkProfileErasureNoticeState(),
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
+    await checkSyncNodeKeyAccess(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
     await checkWorkflowRetentionExpand(),

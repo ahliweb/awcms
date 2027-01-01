@@ -484,6 +484,7 @@ jobs:
           tests/security-readiness-failclosed.test.ts
           tests/security-readiness-email-senders-verify.test.ts
           tests/security-readiness-email-test-recipients.test.ts
+          tests/security-readiness-sync-node-keys.test.ts
           tests/security-readiness-rls.test.ts
           tests/security-readiness-worker-setup-grants.test.ts
           tests/security-readiness-channel-accounts-access.test.ts
