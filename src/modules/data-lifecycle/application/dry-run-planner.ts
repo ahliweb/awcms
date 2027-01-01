@@ -34,6 +34,7 @@ import {
 } from "../domain/known-unreadable-delegated";
 import { purgeCandidates } from "../domain/purgeable-rows";
 import { findArchivedThroughCursor } from "./manifest-store";
+import { releasedForeignAccounts } from "./restriction-hold-accounts";
 
 function clampRetentionDays(
   descriptor: HighVolumeTableDescriptor,
@@ -84,8 +85,16 @@ export async function planLifecycleDryRun(
   const retentionDays = clampRetentionDays(descriptor, retentionDaysOverride);
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
 
-  const { table, cursorColumn, where, archivedColumn, params } =
-    purgeCandidates(descriptor, tenantId, cutoff);
+  // Read-only, so no retention lock (see `legal-hold-service.ts`).
+  const released = await releasedForeignAccounts(
+    tx,
+    descriptor,
+    tenantId,
+    cutoff,
+    { lock: false }
+  );
+  const { table, cursorColumn, where, held, archivedColumn, params } =
+    purgeCandidates(descriptor, tenantId, cutoff, released);
 
   const evaluation = evaluateLegalHoldForDescriptor(
     activeHolds,
@@ -128,6 +137,19 @@ export async function planLifecycleDryRun(
     eligibleCount = eligibleRows[0]?.count ?? 0;
   }
 
+  // Rows held by a processing restriction (Issue #1397): eligible by age, and
+  // reported as held.
+  let restrictedCount = 0;
+
+  if (held !== null) {
+    const heldRows = (await tx.unsafe(
+      `SELECT count(*)::int AS count FROM ${table} AS r WHERE ${held}`,
+      params
+    )) as { count: number }[];
+    restrictedCount = heldRows[0]?.count ?? 0;
+    eligibleCount += restrictedCount;
+  }
+
   if (evaluation.held) {
     return {
       descriptorKey: descriptor.key,
@@ -148,9 +170,9 @@ export async function planLifecycleDryRun(
       descriptorKey: descriptor.key,
       cutoffAt: cutoff,
       eligibleCount,
-      heldCount: 0,
+      heldCount: restrictedCount,
       archivedCount: 0,
-      purgeableCount: eligibleCount,
+      purgeableCount: eligibleCount - restrictedCount,
       blockedCount: 0,
       matchedHoldIds: []
     };
@@ -168,10 +190,10 @@ export async function planLifecycleDryRun(
       descriptorKey: descriptor.key,
       cutoffAt: cutoff,
       eligibleCount,
-      heldCount: 0,
+      heldCount: restrictedCount,
       archivedCount: markedCount,
       purgeableCount: markedCount,
-      blockedCount: eligibleCount - markedCount,
+      blockedCount: eligibleCount - restrictedCount - markedCount,
       matchedHoldIds: []
     };
   }
@@ -190,10 +212,10 @@ export async function planLifecycleDryRun(
       descriptorKey: descriptor.key,
       cutoffAt: cutoff,
       eligibleCount,
-      heldCount: 0,
+      heldCount: restrictedCount,
       archivedCount: 0,
       purgeableCount: 0,
-      blockedCount: eligibleCount,
+      blockedCount: eligibleCount - restrictedCount,
       matchedHoldIds: []
     };
   }
@@ -215,10 +237,10 @@ export async function planLifecycleDryRun(
     descriptorKey: descriptor.key,
     cutoffAt: cutoff,
     eligibleCount,
-    heldCount: 0,
+    heldCount: restrictedCount,
     archivedCount,
     purgeableCount: archivedCount,
-    blockedCount: eligibleCount - archivedCount,
+    blockedCount: eligibleCount - restrictedCount - archivedCount,
     matchedHoldIds: []
   };
 }

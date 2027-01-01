@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:14bfe2dd1bdb0f261e02efbd955a42c3865e6c9fe8ca786447b0c2186cc29ca1 -->
+<!-- i18n-source-hash: sha256:5faa82efe658346e9a4066b8ccc59c966a6264c34acf5120f55a81211b958793 -->
 
 # Data Lifecycle
 
@@ -410,6 +410,11 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   baru berada di luar cakupan (ADR-0203 bagian 7 butir 9); legal hold menyimpannya. Begitu
   juga hibah akses delegasi, instance dan riwayat workflow, sebagai catatan kewenangan dan
   siapa bertindak (butir 10).
+- **Tiga riwayat yang diarsipkan bertanya lewat setiap akun yang disebut barisnya,** termasuk
+  yang bertindak (`restrictionHolds`, ADR-0203 bagian 7 butir 12, Issue #1397): event
+  penugasan business scope, transisi status tenant, dan replay event. Baris tidak disalin dan
+  tidak dihapus, dan dry run menghitungnya sebagai ditahan. Operator platform ditanyakan
+  dengan konteks tenant platform (`application/restriction-hold-accounts.ts`).
 - **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

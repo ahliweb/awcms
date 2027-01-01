@@ -6,6 +6,7 @@
 import type {
   HighVolumeTableDescriptor,
   LifecyclePurgeableRows,
+  LifecycleRestrictionHold,
   LifecycleRowCondition
 } from "./module-contract";
 
@@ -136,7 +137,9 @@ export function keptForeverLifecycle(input: {
  * An append-only history that is archived and then deleted (owner decision of
  * 2 January 2027). Each row is marked once its copy is written and verified,
  * and only marked rows go. Without a configured archive store nothing happens.
- * The database floor under the worker's DELETE is `sql/1590`.
+ * A row of a person whose processing is restricted is neither copied nor
+ * deleted (owner decision of 2 January 2027); that condition is in the job's
+ * statements. The database floor under the worker's DELETE is `sql/1590`.
  */
 export function archivedHistoryLifecycle(input: {
   key: string;
@@ -149,6 +152,8 @@ export function archivedHistoryLifecycle(input: {
   what: string;
   /** State-like columns besides the archive mark. */
   stateColumns?: readonly string[];
+  /** Every person a row names: their restriction holds it (ADR-0203). */
+  restrictionHolds: readonly LifecycleRestrictionHold[];
 }): HighVolumeTableDescriptor {
   const decision = `Owner decision of 2 January 2027 (Issue #1397): ${input.what} is archived and then deleted after ${input.retentionDays} days.`;
 
@@ -188,7 +193,8 @@ export function archivedHistoryLifecycle(input: {
     purgeableRows: {
       rows: "all",
       stateColumns: ["archived_at", ...(input.stateColumns ?? [])],
-      reason: `${decision} A history row is never in force: current state lives in another table.`
-    }
+      reason: `${decision} A history row is never in force: current state lives in another table. A row that names a person whose processing is restricted stays (ADR-0203).`
+    },
+    restrictionHolds: input.restrictionHolds
   };
 }

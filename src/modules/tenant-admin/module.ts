@@ -68,6 +68,10 @@ export const tenantAdminModule = defineModule({
       indexName:
         "awcms_tenant_status_transitions_tenant_created_idx (sql/092).",
       what: "the append-only history of tenant status changes",
+      // The operator who acted belongs to the platform tenant.
+      restrictionHolds: [
+        { column: "actor_tenant_user_id", tenantColumn: "actor_tenant_id" }
+      ],
       stateColumns: ["from_status", "to_status"]
     }),
     {

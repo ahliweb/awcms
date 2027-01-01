@@ -1,7 +1,8 @@
 /**
  * Issue #1397, owner decision of 2 January 2027: the three append-only histories
  * (business scope assignment events 730 days, tenant status transitions 730
- * days, domain event replays 180 days) are archived and then deleted.
+ * days, domain event replays 180 days) are archived and then deleted. A
+ * processing restriction of a person a row names holds that row (ADR-0203).
  *
  * What is provable without a database: the descriptors, the order of the
  * archive and purge passes against a fake `sql`, and that `sql/1590` and
@@ -29,6 +30,7 @@ import {
   WORKER_ROLE_GRANTS
 } from "../scripts/security-readiness";
 import { resetDatabaseCircuitBreakerForTests } from "../src/lib/database/circuit-breaker";
+import { TENANT_RETENTION_LOCK_NAMESPACE } from "../src/lib/database/tenant-retention-lock";
 import { listModules } from "../src/modules";
 import type {
   HighVolumeTableDescriptor,
@@ -39,15 +41,18 @@ import {
   runGenericPurgePass,
   summarizeArchivePurgeOutcome
 } from "../src/modules/data-lifecycle/application/archive-purge-job";
+import { planLifecycleDryRun } from "../src/modules/data-lifecycle/application/dry-run-planner";
 import type { ArchivePort } from "../src/modules/data-lifecycle/domain/archive-port";
 import { resolveDataLifecycleConfig } from "../src/modules/data-lifecycle/domain/data-lifecycle-config";
 import { validateLifecycleRegistry } from "../src/modules/data-lifecycle/domain/lifecycle-registry";
+import { purgeCandidates } from "../src/modules/data-lifecycle/domain/purgeable-rows";
 import {
   ARCHIVE_STORE_MARKER,
   createLocalArchiveAdapter
 } from "../src/modules/data-lifecycle/infrastructure/local-archive-adapter";
 
 const TENANT = "a1397300-0000-4000-8000-00000000000a";
+const PLATFORM = "a1397300-0000-4000-8000-00000000000f";
 const MIGRATION = readFileSync(
   "sql/1590_awcms_append_only_history_archive.sql",
   "utf8"
@@ -134,17 +139,29 @@ describe("the three histories", () => {
   });
 
   test("the state-like columns are named, so a new one fails the gate", () => {
+    // Besides the state columns, the columns `restrictionHolds` reads.
+    const named: Record<string, string[]> = {
+      awcms_business_scope_assignment_events: [
+        "actor_tenant_user_id",
+        "assignment_id"
+      ],
+      awcms_tenant_status_transitions: [
+        "from_status",
+        "to_status",
+        "actor_tenant_user_id",
+        "actor_tenant_id"
+      ],
+      awcms_domain_event_replays: ["requested_by"]
+    };
     const columns = new Map(
       HISTORIES.map(({ table }) => [
         table as string,
-        new Set([
-          "archived_at",
-          "ended_at",
-          ...(table === "awcms_tenant_status_transitions"
-            ? ["from_status", "to_status"]
-            : [])
-        ])
+        new Set(["archived_at", "ended_at", ...named[table]!])
       ])
+    );
+    columns.set(
+      "awcms_business_scope_assignments",
+      new Set(["tenant_id", "id", "tenant_user_id"])
     );
     const problems = findPurgeableRowsProblems(
       HISTORIES.map(({ key }) => descriptorOf(key)),
@@ -188,6 +205,10 @@ function harness(
     held?: boolean;
     manifests?: { id: string; artifact_location: string }[];
     uncovered?: number;
+    /** The platform operators the due status transitions name. */
+    operators?: string[];
+    /** Those of them without an open restriction. */
+    free?: string[];
   } = {}
 ) {
   const statements: string[] = [];
@@ -211,6 +232,18 @@ function harness(
         : [];
     }
     if (/FROM pg_index/.test(text)) return [{ column_name: "id" }];
+    if (/^SELECT DISTINCT r\.actor_tenant_id/.test(text)) {
+      return (options.operators ?? []).map((account) => ({
+        tenant_id: PLATFORM,
+        account
+      }));
+    }
+    if (/current_setting\('app\.current_tenant_id'\)/.test(text)) {
+      return [{ tenant_id: TENANT }];
+    }
+    if (/^SELECT u\.id FROM awcms_tenant_users/.test(text)) {
+      return (options.free ?? []).map((id) => ({ id }));
+    }
     if (/^SELECT min\(/.test(text)) {
       return [{ first: new Date(0), last: new Date(0) }];
     }
@@ -246,9 +279,9 @@ function harness(
 
     return [];
   };
-  const tx = ((first: unknown) => {
+  const tx = ((first: unknown, ...values: unknown[]) => {
     if (Array.isArray(first) && "raw" in first) {
-      return Promise.resolve(answer((first as string[]).join("?")));
+      return Promise.resolve(answer((first as string[]).join("?"), values));
     }
 
     return first;
@@ -263,7 +296,12 @@ function harness(
     ((first: TemplateStringsArray) =>
       Promise.resolve(answer(first.join("?")))) as unknown as Bun.SQL,
     {
-      begin: async (callback: (t: Bun.SQL) => Promise<unknown>) => callback(tx)
+      begin: async (callback: (t: Bun.SQL) => Promise<unknown>) => {
+        // Marks where a transaction starts, for the order within one.
+        bound.push({ text: "BEGIN", values: [] });
+
+        return callback(tx);
+      }
     }
   );
   /** Statements that read, mark or delete rows of one of the three tables. */
@@ -528,6 +566,261 @@ describe("archive, verify, then delete", () => {
       expect(touching("DELETE FROM")).toEqual([]);
       expect(result.archiveStoreMissing).toEqual([]);
     }
+  });
+});
+
+describe("a processing restriction holds the row (ADR-0203)", () => {
+  beforeEach(() => resetDatabaseCircuitBreakerForTests());
+
+  const OPEN = "p.status IN ('requested', 'applied')";
+  const cutoff = new Date();
+  const transitions = () => descriptorOf(HISTORIES[1].key);
+
+  test("each history names every person of its rows", () => {
+    expect(
+      HISTORIES.map(({ key }) => descriptorOf(key).restrictionHolds)
+    ).toEqual([
+      [
+        { column: "actor_tenant_user_id" },
+        {
+          column: "tenant_user_id",
+          through: {
+            table: "awcms_business_scope_assignments",
+            match: { id: "assignment_id" }
+          }
+        }
+      ],
+      [{ column: "actor_tenant_user_id", tenantColumn: "actor_tenant_id" }],
+      [{ column: "requested_by" }]
+    ]);
+  });
+
+  test("the rows that go leave them out, and the held ones are the rest", () => {
+    for (const { key } of [HISTORIES[0], HISTORIES[2]]) {
+      const { where, held } = purgeCandidates(
+        descriptorOf(key),
+        TENANT,
+        cutoff
+      );
+
+      expect(where).toContain(OPEN);
+      expect(where).toContain("o.tenant_id = ");
+      expect(held).toContain("IS NOT TRUE");
+    }
+
+    const assignment = purgeCandidates(
+      descriptorOf(HISTORIES[0].key),
+      TENANT,
+      cutoff
+    ).where;
+
+    expect(assignment).toContain(
+      "FROM awcms_business_scope_assignments AS a WHERE a.tenant_id = r.tenant_id AND a.id = r.assignment_id"
+    );
+    expect(assignment).toContain("o.id = r.actor_tenant_user_id");
+    expect(assignment).toContain("o.id = a.tenant_user_id");
+  });
+
+  test("an operator of another tenant holds the row unless released by name", () => {
+    const none = purgeCandidates(transitions(), TENANT, cutoff);
+    const one = purgeCandidates(transitions(), TENANT, cutoff, [
+      `${PLATFORM}:op`
+    ]);
+
+    expect(none.params.at(-1)).toBe("");
+    expect(one.params.at(-1)).toBe(`${PLATFORM}:op`);
+    expect(none.where).toContain(
+      "(r.actor_tenant_id::text || ':' || r.actor_tenant_user_id::text) = ANY (string_to_array($3, ','))"
+    );
+  });
+
+  test("a table without the statement is unchanged", () => {
+    const { restrictionHolds: _holds, ...plain } = transitions();
+    const { where, held, params } = purgeCandidates(plain, TENANT, cutoff);
+
+    expect(held).toBeNull();
+    expect(where).toBe("r.tenant_id = $1 AND r.created_at < $2::timestamptz");
+    expect(params).toHaveLength(2);
+  });
+
+  test("the copy and the delete both ask, before their LIMIT", async () => {
+    const { sql, statements } = harness();
+
+    await run(sql, fakePort().port, { archiveStoreConfigured: true });
+
+    for (const table of TABLES) {
+      const picked = statements.filter(
+        (text) =>
+          text.startsWith(`SELECT r.* FROM ${table} `) ||
+          text.startsWith(`DELETE FROM ${table} `)
+      );
+
+      expect(picked.length).toBeGreaterThan(1);
+      for (const text of picked) {
+        const asked = text.includes("awcms_tenant_users")
+          ? text.indexOf("awcms_tenant_users")
+          : text.indexOf("string_to_array(");
+
+        expect(asked).toBeGreaterThan(0);
+        expect(asked).toBeLessThan(text.lastIndexOf("LIMIT $"));
+      }
+    }
+  });
+
+  test("the platform tenant is read under its own context and lock, then the context returns", async () => {
+    const { sql, statements, bound } = harness({
+      operators: ["free", "restricted"],
+      free: ["free"]
+    });
+
+    const result = await run(sql, fakePort().port, {
+      archiveStoreConfigured: true
+    });
+
+    expect(result.descriptorFailures).toEqual([]);
+
+    const contexts = bound.filter(({ text }) => text.includes("set_config("));
+
+    expect(contexts.length).toBeGreaterThan(1);
+    expect(statements.join()).toContain("pg_advisory_xact_lock_shared");
+
+    const asked = bound.findIndex(({ text }) =>
+      text.startsWith("SELECT u.id FROM awcms_tenant_users")
+    );
+
+    expect(bound[asked]!.text).toContain(OPEN);
+    expect(bound[asked]!.values).toEqual([PLATFORM, "free,restricted"]);
+    expect(bound[asked - 1]!.text).toContain("set_config(");
+
+    const table = HISTORIES[1].table;
+    const removal = bound.find(({ text }) =>
+      text.startsWith(`DELETE FROM ${table} `)
+    )!;
+
+    expect(removal.values).toContain(`${PLATFORM}:free`);
+    expect(removal.values.join()).not.toContain("restricted");
+  });
+
+  test("the copy and the delete lock the platform tenant before they ask about it", async () => {
+    const { sql, bound } = harness({ operators: ["free"], free: ["free"] });
+
+    await run(sql, fakePort().port, { archiveStoreConfigured: true });
+
+    const transactions: (typeof bound)[] = [];
+
+    for (const statement of bound) {
+      if (statement.text === "BEGIN") transactions.push([]);
+      else transactions.at(-1)?.push(statement);
+    }
+
+    const table = HISTORIES[1].table;
+
+    for (const start of [
+      `SELECT r.* FROM ${table} `,
+      `DELETE FROM ${table} `
+    ]) {
+      const writing = transactions.filter((statements) =>
+        statements.some(({ text }) => text.startsWith(start))
+      );
+
+      expect(writing.length).toBeGreaterThan(0);
+      for (const statements of writing) {
+        const locked = statements.findIndex(
+          ({ text, values }) =>
+            text.includes("pg_advisory_xact_lock_shared") &&
+            values.includes(PLATFORM)
+        );
+        const asked = statements.findIndex(({ text }) =>
+          text.startsWith("SELECT u.id FROM awcms_tenant_users")
+        );
+
+        expect(locked).toBeGreaterThanOrEqual(0);
+        expect(statements[locked]!.values).toEqual([
+          TENANT_RETENTION_LOCK_NAMESPACE,
+          PLATFORM
+        ]);
+        expect(locked).toBeLessThan(asked);
+      }
+    }
+  });
+
+  test("the dry run counts the held rows apart, and a wholly held table raises no store alarm", async () => {
+    const answers: Record<string, number> = { held: 2, marked: 1, due: 3 };
+    const tx = {
+      unsafe: async (text: string) => {
+        if (text.startsWith("SELECT DISTINCT")) return [];
+        if (text.includes("IS NOT TRUE")) return [{ count: answers.held }];
+        if (text.includes("r.archived_at IS NOT NULL")) {
+          return [{ count: answers.marked }];
+        }
+
+        return [{ count: answers.due }];
+      }
+    } as unknown as Bun.SQL;
+
+    for (const { key } of HISTORIES) {
+      expect(
+        await planLifecycleDryRun(tx, descriptorOf(key), TENANT, [], new Date())
+      ).toMatchObject({
+        eligibleCount: 5,
+        heldCount: 2,
+        purgeableCount: 1,
+        blockedCount: 2
+      });
+    }
+  });
+
+  test("the registry refuses a hold no job would read", () => {
+    const descriptor = transitions();
+    const problems = (changed: Partial<HighVolumeTableDescriptor>): string =>
+      validateLifecycleRegistry([
+        {
+          key: descriptor.ownerModuleKey,
+          dataLifecycle: [{ ...descriptor, ...changed }]
+        } as ModuleDescriptor
+      ])
+        .issues.map((issue) => issue.message)
+        .join("\n");
+    const {
+      archivedColumn: _mark,
+      requiresConfiguredStore: _store,
+      ...unmarked
+    } = descriptor.archive;
+
+    expect(problems({ restrictionHolds: [] })).toContain("restrictionHolds");
+    expect(
+      problems({
+        restrictionHolds: [
+          {
+            column: "a",
+            tenantColumn: "b",
+            through: { table: "awcms_x", match: { id: "y" } }
+          }
+        ]
+      })
+    ).toContain("restrictionHolds");
+    expect(problems({ executionMode: "delegated" })).toContain(
+      "restrictionHolds needs"
+    );
+    expect(problems({ archive: unmarked })).toContain("archivedColumn");
+    expect(
+      findPurgeableRowsProblems(
+        [
+          {
+            ...descriptor,
+            restrictionHolds: [{ column: "nobody_id" }]
+          }
+        ],
+        new Map([
+          [
+            descriptor.tableName,
+            new Set(["archived_at", "from_status", "to_status"])
+          ]
+        ])
+      ).map((issue) => issue.message)
+    ).toEqual([
+      "purgeableRows names awcms_tenant_status_transitions.nobody_id, which does not exist."
+    ]);
   });
 });
 

@@ -468,6 +468,7 @@ describe("the contract version records the addition", () => {
     // 4.40.0 (Issue #2322) adds `channelProviders` of an inbox source; nothing here.
     // 4.41.0 (Issue #1397) adds a purgeableRows condition; nothing here.
     // 4.42.0 (Issue #1397) adds `requiresConfiguredStore`; nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.42.0");
+    // 4.43.0 (Issue #1397) adds `restrictionHolds`; nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.43.0");
   });
 });

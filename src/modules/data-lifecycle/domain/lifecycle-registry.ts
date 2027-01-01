@@ -159,7 +159,7 @@ function archivedColumnProblems(
   descriptor: Partial<
     Pick<
       HighVolumeTableDescriptor,
-      "archive" | "executionMode" | "purgeableRows"
+      "archive" | "executionMode" | "purgeableRows" | "restrictionHolds"
     >
   >
 ): string[] {
@@ -183,9 +183,43 @@ function archivedColumnProblems(
           "personVia" in condition || "personByAddress" in condition
       );
 
-  return executionMode === "generic" && archive?.archivable && asksAPerson
+  return executionMode === "generic" &&
+    archive?.archivable &&
+    (asksAPerson || descriptor.restrictionHolds !== undefined)
     ? [
         "an archivable table that asks about a person needs archive.archivedColumn, or one held row stops the archive of every younger one."
+      ]
+    : [];
+}
+
+/**
+ * `restrictionHolds` (Issue #1397): the engine reads it, so only a `generic`
+ * descriptor may state it, in a form the engine can apply.
+ */
+function restrictionHoldProblems(
+  descriptor: Partial<
+    Pick<HighVolumeTableDescriptor, "executionMode" | "restrictionHolds">
+  >
+): string[] {
+  const { executionMode, restrictionHolds } = descriptor;
+
+  if (restrictionHolds === undefined) return [];
+  if (executionMode !== "generic") {
+    return [
+      'restrictionHolds needs executionMode "generic": no other job reads it.'
+    ];
+  }
+
+  return restrictionHolds.length === 0 ||
+    restrictionHolds.some(
+      ({ column, through, tenantColumn }) =>
+        !column ||
+        (through !== undefined &&
+          (tenantColumn !== undefined ||
+            Object.keys(through.match).length === 0))
+    )
+    ? [
+        "restrictionHolds needs at least one entry, each with a column, and a `through` with a match and no tenantColumn."
       ]
     : [];
 }
@@ -373,6 +407,10 @@ export function validateLifecycleDescriptorShape(
   }
 
   for (const problem of archivedColumnProblems(descriptor)) {
+    push(problem);
+  }
+
+  for (const problem of restrictionHoldProblems(descriptor)) {
     push(problem);
   }
 

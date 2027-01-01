@@ -1545,6 +1545,33 @@ export type LifecyclePurgeableRows =
       reason: string;
     };
 
+/**
+ * A person a row names (Issue #1397, ADR-0203): an `awcms_tenant_users` id.
+ * While that person's processing is restricted, or a request to restrict it
+ * waits, the row is neither archived nor purged, and the dry run counts it as
+ * held. An account whose erasure has completed holds nothing. An account that
+ * cannot be resolved holds the row (fail closed).
+ */
+export type LifecycleRestrictionHold = {
+  /**
+   * The column that names the account: on this table, or on `through`. A NULL
+   * column names nobody.
+   */
+  column: string;
+  /**
+   * The account is named by a parent row of the same tenant. `match` pairs a
+   * column of that table with a column of this one; a row without its parent
+   * stays. Not together with `tenantColumn`.
+   */
+  through?: { table: string; match: Readonly<Record<string, string>> };
+  /**
+   * The account belongs to the tenant named in this column of the row, not to
+   * the tenant of the row (a platform operator). Its restriction is read under
+   * that tenant's context.
+   */
+  tenantColumn?: string;
+};
+
 export type HighVolumeTableDescriptor = {
   /** Stable, unique across the whole registry, e.g. `"logging.audit_events"` (`<ownerModuleKey>.<table_shortname>`). */
   key: string;
@@ -1580,6 +1607,12 @@ export type HighVolumeTableDescriptor = {
   existingAdopter?: LifecycleExistingAdopter;
   /** Required when `executionMode` is `"generic"`, refused otherwise. */
   purgeableRows?: LifecyclePurgeableRows;
+  /**
+   * The people whose processing restriction holds a row, reported by the dry
+   * run as held (`generic` only). An archivable table needs
+   * `archive.archivedColumn` with it.
+   */
+  restrictionHolds?: readonly LifecycleRestrictionHold[];
 };
 
 /**
@@ -2287,8 +2320,12 @@ export type SubjectDataDescriptor = {
  * `4.42.0` (Issue #1397): added the optional
  * `LifecycleArchivePolicy.requiresConfiguredStore`. MINOR: additive, and
  * without it a table is archived as before.
+ *
+ * `4.43.0` (Issue #1397, ADR-0203): added the optional
+ * `HighVolumeTableDescriptor.restrictionHolds`. MINOR: additive, and without it
+ * a table is purged as before.
  */
-export const MODULE_CONTRACT_VERSION = "4.42.0";
+export const MODULE_CONTRACT_VERSION = "4.43.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

@@ -2,7 +2,8 @@
  * Issue #1397: the three append-only histories are archived, then deleted. The
  * job runs as `awcms_worker` with the real local adapter, so the grants, floors
  * and mark guard of sql/1590 are what is tested. Ages use the database clock.
- * Rows are seeded with the foreign keys suspended: no parent is under test here.
+ * Rows are seeded with the foreign keys suspended. The parents that name a
+ * person are real: a row whose person cannot be resolved stays (ADR-0203).
  * Gated on `DATABASE_URL` (harness section Gating).
  */
 import {
@@ -36,7 +37,13 @@ import {
   pinTriggerFunction
 } from "../../scripts/security-readiness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { runDataLifecycleArchivePurge } from "../../src/modules/data-lifecycle/application/archive-purge-job";
+import { lockTenantRetentionExclusive } from "../../src/lib/database/tenant-retention-lock";
+import { listModules } from "../../src/modules";
+import {
+  runDataLifecycleArchivePurge,
+  runGenericArchivePass
+} from "../../src/modules/data-lifecycle/application/archive-purge-job";
+import { planLifecycleDryRun } from "../../src/modules/data-lifecycle/application/dry-run-planner";
 import type { ArchivePort } from "../../src/modules/data-lifecycle/domain/archive-port";
 import {
   ARCHIVE_STORE_MARKER,
@@ -45,6 +52,11 @@ import {
 
 const TENANT = "a1397300-0000-4000-8000-00000000000a";
 const OTHER = "a1397300-0000-4000-8000-00000000000b";
+/** The tenant of the operators who change a tenant's status. */
+const PLATFORM = "a1397300-0000-4000-8000-00000000000f";
+/** The account the replays name, and the assignment of the events. */
+const ACCOUNT = "a1397300-0000-4000-8000-0000000000a1";
+const ASSIGNMENT = "a1397300-0000-4000-8000-0000000000a2";
 
 const uuid = "gen_random_uuid()";
 const ago = (days: number): string => `now() - interval '${days} days'`;
@@ -63,7 +75,7 @@ const HISTORIES: readonly History[] = [
     table: "awcms_business_scope_assignment_events",
     days: 730,
     cursor: "occurred_at",
-    columns: { assignment_id: uuid, event_type: "'granted'" }
+    columns: { assignment_id: `'${ASSIGNMENT}'`, event_type: "'granted'" }
   },
   {
     key: "tenant_admin.tenant_status_transitions",
@@ -80,7 +92,7 @@ const HISTORIES: readonly History[] = [
     columns: {
       original_delivery_id: uuid,
       replay_delivery_id: uuid,
-      requested_by: uuid,
+      requested_by: `'${ACCOUNT}'`,
       reason: "'test'"
     }
   }
@@ -116,6 +128,98 @@ const history = (
     ...entry.columns,
     ...extra
   });
+
+let people = 0;
+
+type Person = { userId: string; profileId: string };
+
+/** A profile with an account in `tenant`. */
+async function person(tenant: string, userId?: string): Promise<Person> {
+  people += 1;
+
+  const admin = getAdminSql();
+  const [profile] = (await admin`
+    INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+    VALUES (${tenant}, 'person', ${`Person ${people}`}) RETURNING id
+  `) as { id: string }[];
+  const [identity] = (await admin`
+    INSERT INTO awcms_identities
+      (tenant_id, profile_id, login_identifier, password_hash)
+    VALUES (${tenant}, ${profile!.id}, ${`h-${people}@example.test`}, 'hash')
+    RETURNING id
+  `) as { id: string }[];
+  const [user] = (await admin`
+    INSERT INTO awcms_tenant_users (id, tenant_id, identity_id)
+    VALUES (${userId ?? crypto.randomUUID()}, ${tenant}, ${identity!.id})
+    RETURNING id
+  `) as { id: string }[];
+
+  return { userId: user!.id, profileId: profile!.id };
+}
+
+const assignment = (tenant: string, userId: string, id?: string) =>
+  seedRow("awcms_business_scope_assignments", {
+    id: id ? `'${id}'` : uuid,
+    tenant_id: `'${tenant}'`,
+    tenant_user_id: `'${userId}'`,
+    scope_type: "'office'",
+    scope_id: uuid,
+    granted_by_tenant_user_id: uuid
+  });
+
+/** A request to restrict processing, waiting unless `applied`. */
+async function restrict(tenant: string, profileId: string): Promise<string> {
+  return seedRow("awcms_processing_restrictions", {
+    tenant_id: `'${tenant}'`,
+    profile_id: `'${profileId}'`,
+    received_at: "now()",
+    request_note: "'Asked by letter.'",
+    recorded_by: uuid
+  });
+}
+
+/** Withdrawn by the person. Foreign keys suspended, as the recorder is. */
+async function withdraw(id: string): Promise<void> {
+  await getAdminSql().begin(async (tx) => {
+    await tx.unsafe("SET LOCAL session_replication_role = replica");
+    await tx`
+      UPDATE awcms_processing_restrictions
+      SET status = 'closed', decided_by = recorded_by, decided_at = now(),
+          decision_reason = 'Withdrawn by letter.', close_cause = 'withdrawn'
+      WHERE id = ${id}
+    `;
+  });
+}
+
+const descriptorOf = (entry: History, batchLimit?: number) => {
+  const found = listModules()
+    .flatMap((module) => module.dataLifecycle ?? [])
+    .find((item) => item.key === entry.key)!;
+
+  return { ...found, batchLimit: batchLimit ?? found.batchLimit };
+};
+
+const plan = (entry: History) =>
+  withTenantOrThrow(getWorkerRoleSql(), TENANT, (tx) =>
+    planLifecycleDryRun(tx, descriptorOf(entry), TENANT, [], new Date())
+  );
+
+/** Until a session of this database waits for an advisory lock. */
+async function lockWaiter(): Promise<void> {
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    const [row] = (await getAdminSql()`
+      SELECT count(*)::int AS waiting FROM pg_locks
+      WHERE locktype = 'advisory' AND NOT granted
+        AND database = (SELECT oid FROM pg_database
+                        WHERE datname = current_database())
+    `) as { waiting: number }[];
+
+    if (row!.waiting > 0) return;
+    await Bun.sleep(20);
+  }
+
+  throw new Error("nothing waited for a lock");
+}
 
 async function present(table: string, ids: string[]): Promise<string[]> {
   const rows = (await getAdminSql().unsafe(`SELECT id FROM ${table}`)) as {
@@ -189,9 +293,12 @@ suite("archive, then delete, of the append-only histories (#1397)", () => {
     await getAdminSql()`
       INSERT INTO awcms_tenants (id, tenant_code, tenant_name, status)
       VALUES (${TENANT}, 'tenant-1397h', 'Tenant 1397 H', 'active'),
-             (${OTHER}, 'tenant-1397i', 'Tenant 1397 I', 'active')
+             (${OTHER}, 'tenant-1397i', 'Tenant 1397 I', 'active'),
+             (${PLATFORM}, 'tenant-1397p', 'Platform 1397', 'active')
       ON CONFLICT (id) DO NOTHING
     `;
+    await person(TENANT, ACCOUNT);
+    await assignment(TENANT, ACCOUNT, ASSIGNMENT);
   });
 
   function workerTest(name: string, body: () => Promise<void>): void {
@@ -390,6 +497,205 @@ suite("archive, then delete, of the append-only histories (#1397)", () => {
           ])
         ).toEqual([archivedYoung, unarchived, foreign]);
       }
+    }
+  );
+
+  type Restricted = {
+    entry: History;
+    /** Row columns that name the restricted person. */
+    columns: Record<string, string>;
+    /** Where the restriction is recorded. */
+    tenant: string;
+    profileId: string;
+  };
+
+  /** One way each row can name a person, every one of them another person. */
+  async function namedPeople(): Promise<Restricted[]> {
+    const [events, transitions, replays] = HISTORIES as [
+      History,
+      History,
+      History
+    ];
+    const holder = await person(TENANT);
+    const actor = await person(TENANT);
+    const operator = await person(PLATFORM);
+    const requester = await person(TENANT);
+
+    return [
+      {
+        entry: events,
+        columns: {
+          assignment_id: `'${await assignment(TENANT, holder.userId)}'`
+        },
+        tenant: TENANT,
+        profileId: holder.profileId
+      },
+      {
+        entry: events,
+        columns: { actor_tenant_user_id: `'${actor.userId}'` },
+        tenant: TENANT,
+        profileId: actor.profileId
+      },
+      {
+        entry: transitions,
+        columns: {
+          actor_tenant_id: `'${PLATFORM}'`,
+          actor_tenant_user_id: `'${operator.userId}'`
+        },
+        tenant: PLATFORM,
+        profileId: operator.profileId
+      },
+      {
+        entry: replays,
+        columns: { requested_by: `'${requester.userId}'` },
+        tenant: TENANT,
+        profileId: requester.profileId
+      }
+    ];
+  }
+
+  const seedNamed = (named: Restricted, age = named.entry.days + 10) =>
+    history(named.entry, age, TENANT, named.columns);
+
+  workerTest(
+    "a restriction of any person a row names keeps it, until it ends",
+    async () => {
+      for (const named of await namedPeople()) {
+        const held = await seedNamed(named);
+        const free = await history(named.entry, named.entry.days + 1);
+        const restriction = await restrict(named.tenant, named.profileId);
+
+        expect(await plan(named.entry)).toMatchObject({
+          eligibleCount: 2,
+          heldCount: 1,
+          blockedCount: 1
+        });
+
+        const result = await run();
+
+        expect(result.descriptorFailures).toEqual([]);
+        expect(await present(named.entry.table, [held, free])).toEqual([held]);
+        // Neither copied nor deleted.
+        expect(await marked(named.entry.table)).toBe(0);
+
+        await withdraw(restriction);
+        await run();
+
+        expect(await present(named.entry.table, [held])).toEqual([]);
+      }
+    }
+  );
+
+  workerTest("a held row stops no other in a full batch", async () => {
+    for (const named of await namedPeople()) {
+      // The held row is the oldest: a batch of one would pick it first.
+      const held = await seedNamed(named);
+      const free = await history(named.entry, named.entry.days + 1);
+      const restriction = await restrict(named.tenant, named.profileId);
+
+      const { count } = await runGenericArchivePass(
+        getWorkerRoleSql(),
+        descriptorOf(named.entry, 1),
+        TENANT,
+        new Date(Date.now() - named.entry.days * 86_400_000),
+        createLocalArchiveAdapter(archiveRoot),
+        "test-1397"
+      );
+
+      expect(count).toBe(1);
+
+      const rows = (await getAdminSql().unsafe(
+        `SELECT id FROM ${named.entry.table} WHERE archived_at IS NOT NULL`
+      )) as { id: string }[];
+
+      expect(rows.map((row) => row.id)).toEqual([free]);
+      expect(await present(named.entry.table, [held])).toEqual([held]);
+
+      await withdraw(restriction);
+      await run();
+    }
+  });
+
+  workerTest("a row copied before the request is not deleted", async () => {
+    for (const named of await namedPeople()) {
+      const old = await seedNamed(named);
+
+      await runGenericArchivePass(
+        getWorkerRoleSql(),
+        descriptorOf(named.entry),
+        TENANT,
+        new Date(Date.now() - named.entry.days * 86_400_000),
+        createLocalArchiveAdapter(archiveRoot),
+        "test-1397"
+      );
+      const restriction = await restrict(named.tenant, named.profileId);
+
+      expect((await run()).descriptorFailures).toEqual([]);
+      expect(await present(named.entry.table, [old])).toEqual([old]);
+
+      await withdraw(restriction);
+    }
+  });
+
+  workerTest(
+    "a copy waits for a restriction being recorded in the platform tenant",
+    async () => {
+      const transitions = HISTORIES[1]!;
+      const operator = await person(PLATFORM);
+      const held = await history(transitions, transitions.days + 1, TENANT, {
+        actor_tenant_id: `'${PLATFORM}'`,
+        actor_tenant_user_id: `'${operator.userId}'`
+      });
+      const inserted = Promise.withResolvers<void>();
+      const commit = Promise.withResolvers<void>();
+      const recorder = getAdminSql().begin(async (tx) => {
+        await lockTenantRetentionExclusive(tx, PLATFORM);
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`
+          INSERT INTO awcms_processing_restrictions
+            (tenant_id, profile_id, received_at, request_note, recorded_by)
+          VALUES (${PLATFORM}, ${operator.profileId}, now(),
+                  'Asked by letter.', gen_random_uuid())
+        `;
+        inserted.resolve();
+        await commit.promise;
+      });
+      await Promise.race([inserted.promise, recorder]);
+
+      const pass = runGenericArchivePass(
+        getWorkerRoleSql(),
+        descriptorOf(transitions),
+        TENANT,
+        new Date(Date.now() - transitions.days * 86_400_000),
+        createLocalArchiveAdapter(archiveRoot),
+        "test-1397"
+      );
+
+      try {
+        await lockWaiter();
+      } finally {
+        commit.resolve();
+        await Promise.allSettled([recorder, pass]);
+      }
+
+      expect((await pass).count).toBe(0);
+      expect(await marked(transitions.table)).toBe(0);
+      expect(await present(transitions.table, [held])).toEqual([held]);
+    }
+  );
+
+  workerTest(
+    "an account whose person cannot be found keeps the row",
+    async () => {
+      const replays = HISTORIES[2]!;
+      const unknown = await history(replays, replays.days + 1, TENANT, {
+        requested_by: uuid
+      });
+
+      expect(await plan(replays)).toMatchObject({ heldCount: 1 });
+      await run();
+
+      expect(await present(replays.table, [unknown])).toEqual([unknown]);
     }
   );
 

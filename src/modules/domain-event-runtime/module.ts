@@ -591,7 +591,8 @@ export const domainEventRuntimeModule = defineModule({
       retentionDays: 180,
       indexColumns: ["tenant_id", "created_at"],
       indexName: "awcms_domain_event_replays_tenant_created_idx (sql/1450).",
-      what: "the append-only history of event replays"
+      what: "the append-only history of event replays",
+      restrictionHolds: [{ column: "requested_by" }]
     })
   ],
   // Issue #1397: legacy tables whose row count does not follow time or traffic.

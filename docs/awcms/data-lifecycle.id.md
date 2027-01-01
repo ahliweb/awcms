@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:3328f255e6f339b9732b70162c31220377f9410d23de5bd6c33e486ed99dbfb8 -->
+<!-- i18n-source-hash: sha256:089eaf4dbcf51a83dd804657903a111000a17f883e0fba2ed45b1573a8bcc14b -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -291,10 +291,36 @@ Yang berubah karena penghapusan:
 - Catatan replay menahan delivery-nya dari purge. Setelah catatan itu tiada,
   replay delivery yang sudah selesai dapat dipurge. Delivery asal yang
   dead-letter tidak pernah.
-- Ekspor data seseorang tidak lagi memuat baris yang sudah diarsipkan, dan
-  pembatasan pemrosesan tidak menghentikan penghapusan ini. Legal hold
-  menghentikannya.
-- Berkas arsip tidak dihapus oleh job mana pun.
+- Ekspor data seseorang tidak lagi memuat baris yang sudah diarsipkan.
+- Berkas arsip tidak dihapus oleh job mana pun. Menurut keputusan pemilik 2
+  Januari 2027, untuk sekarang berkas itu disimpan tanpa batas waktu.
+
+**Pembatasan pemrosesan juga menahan baris ini** (keputusan pemilik 2 Januari
+2027, [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
+bagian 7 butir 12). Sejak permintaan dicatat sampai ditolak, ditutup, atau
+dicabut, baris yang menyebut orang itu tidak disalin dan tidak dihapus, baik ia
+yang bertindak maupun yang dikenai tindakan:
+
+| Deskriptor                                         | Ditahan oleh                                                     |
+| -------------------------------------------------- | ---------------------------------------------------------------- |
+| `identity_access.business_scope_assignment_events` | akun yang bertindak, dan akun pemilik penugasannya               |
+| `tenant_admin.tenant_status_transitions`           | operator yang bertindak, dibatasi di tenant operator itu sendiri |
+| `domain_event_runtime.event_replays`               | akun yang meminta replay                                         |
+
+- Dry run dan riwayat run menghitung baris itu sebagai `heldCount`. Baris lain
+  pada batch yang sama tetap diproses.
+- Deskriptor menyatakannya sebagai `restrictionHolds`. Syaratnya hanya ada di
+  pernyataan job; kebijakan database `sql/1590` tidak bertanya.
+- Operator adalah akun tenant platform. Job membaca pembatasan tenant itu dengan
+  konteks dan kunci retensi tenant itu sendiri, hanya untuk akun yang disebut
+  barisnya. Diterima pemilik: lewat dry run, admin tenant mungkin dapat
+  mengenali bahwa seorang operator platform tertentu punya permintaan pembatasan
+  yang terbuka. Catatan dan alasannya tidak ditampilkan.
+- Akun yang tidak ditemukan mempertahankan barisnya. Akun yang penghapusannya
+  sudah selesai tidak.
+- Berkas arsip yang ditulis sebelum permintaan tidak diubah. Permintaan yang
+  dicatat saat sebuah pass arsip sedang berjalan masih mungkin mendapati barisnya
+  sudah disalin; barisnya tidak dihapus.
 
 **Langkah deploy untuk `sql/1590`.**
 
@@ -598,6 +624,9 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   profilnya, dan `crm-follow-up:retention:purge` menyimpan tugasnya. Tautkan prospek ke profil
   bila harus ditahan, atau pasang legal hold. Bila pertanyaannya gagal, job itu tidak menghapus
   apa pun dan melaporkan kegagalannya.
+- **Riwayat akses, status tenant, dan replay event juga tetap ada** (#1397), sejak permintaannya
+  dicatat, baik orang itu yang bertindak maupun yang dikenai tindakan. Lihat "Riwayat
+  append-only" di atas.
 - **Di luar cakupan** (ADR-0203 bagian 7 butir 9): baris yang tidak terikat ke orang tanpa
   aturan identitas baru tetap dihapus menurut umur. Yaitu baris yang hanya memuat nomor
   telepon atau nomor atau alamat yang di-hash atau dienkripsi, event provider surel dan
@@ -605,7 +634,7 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   profil, prospek tanpa tautan, serta log dan antrean teknis. Pasang legal hold bila Anda
   memerlukannya; ia berlaku untuk seluruh tabel.
 - **Juga di luar cakupan, karena alasan lain** (butir 10): hibah akses delegasi, instance dan
-  riwayat workflow. Barisnya menyebut akun, tetapi barisnya catatan kewenangan dan siapa
+  riwayat workflow (tiga riwayat yang diarsipkan tidak termasuk, lihat "Riwayat append-only"). Barisnya menyebut akun, tetapi barisnya catatan kewenangan dan siapa
   bertindak, bukan data tentang orang itu. Legal hold pada deskriptor lifecycle tabelnya
   menyimpannya; tabel tanpa deskriptor memerlukan legal hold seluruh tenant.
 - **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job pesan, kunjungan, dan komentar (misalnya grant

@@ -1645,6 +1645,17 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_business_scope_assignment_events",
       ownerModuleKey: "identity_access",
       cursorColumn: "occurred_at",
+      // Who acted, and whose assignment it is.
+      restrictionHolds: [
+        { column: "actor_tenant_user_id" },
+        {
+          column: "tenant_user_id",
+          through: {
+            table: "awcms_business_scope_assignments",
+            match: { id: "assignment_id" }
+          }
+        }
+      ],
       retentionDays: 730,
       indexColumns: ["tenant_id", "occurred_at"],
       indexName:
