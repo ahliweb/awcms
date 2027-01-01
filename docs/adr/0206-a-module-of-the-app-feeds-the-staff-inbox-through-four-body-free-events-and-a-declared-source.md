@@ -2,9 +2,9 @@
 
 # ADR-0206 — A module of the app feeds the staff inbox through four body-free events and a declared source
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-29
-- **Decision maker:** not yet accepted. Issue #2322 sets the goal and the scope; the mechanism below is proposed for the owner to accept.
+- **Decision maker:** the repository owner, 1 January 2027 (choice dialog in a working session; recorded on Issue #2322). Accepted as written.
 - **Related:** Issue #2322; [ADR-0160](0160-omnichannel-inbox-is-a-rebuildable-body-free-staff-work-projection-over-verified-envelopes.md) and [ADR-0187](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md), which this refines; [ADR-0150](0150-inbound-omnichannel-events-enter-as-verified-redacted-envelopes-with-no-generic-interactions-store.md) N6; [ADR-0164](0164-descriptor-declared-email-categories-whatsapp-templates-and-a-data-driven-worker-category-allow-list.md).
 
 ## Context
