@@ -196,8 +196,8 @@ DECLARE
   v_rows integer;
   v_total integer := 0;
 BEGIN
-  EXECUTE 'ALTER TABLE awcms_inbox_conversations '
-    'DISABLE TRIGGER awcms_inbox_conversations_state_provenance';
+  ALTER TABLE awcms_inbox_conversations
+    DISABLE TRIGGER awcms_inbox_conversations_state_provenance;
 
   FOR v_tenant IN SELECT id FROM awcms_tenants ORDER BY id LOOP
     PERFORM set_config('app.current_tenant_id', v_tenant::text, true);
@@ -224,8 +224,8 @@ BEGIN
     v_total := v_total + v_rows;
   END LOOP;
 
-  EXECUTE 'ALTER TABLE awcms_inbox_conversations '
-    'ENABLE TRIGGER awcms_inbox_conversations_state_provenance';
+  ALTER TABLE awcms_inbox_conversations
+    ENABLE TRIGGER awcms_inbox_conversations_state_provenance;
   RAISE NOTICE 'sql/1550: % conversation(s) settled from the stored submission', v_total;
 
   PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true);
