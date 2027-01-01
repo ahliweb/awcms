@@ -28,6 +28,7 @@ import {
   setPayrollActor,
   type PayrollActor
 } from "./hr-payroll-actor";
+import { isOneMonth } from "../domain/hr-payroll-run-calculation";
 import {
   askPayrollRestrictions,
   checkRunCalculation,
@@ -123,6 +124,7 @@ export type RunRefusalReason =
   | "calculation_record_missing"
   | "open_findings"
   | "inputs_changed"
+  | "period_not_one_month"
   | "processing_restricted_payment"
   | "rules_changed";
 
@@ -220,7 +222,7 @@ export async function createRun(
   await lockPayrollTenant(tx, tenantId, "exclusive");
 
   const found = (await tx`
-    SELECT p.status,
+    SELECT p.status, p.starts_on::text AS starts_on, p.ends_on::text AS ends_on,
            EXISTS (
              SELECT 1 FROM awcms_hr_payroll_runs o
              WHERE o.tenant_id = p.tenant_id AND o.period_id = p.id
@@ -231,11 +233,24 @@ export async function createRun(
            ) AS may_pay_twice
     FROM awcms_hr_payroll_periods p
     WHERE p.tenant_id = ${tenantId} AND p.id = ${input.periodId}
-  `) as { status: string; may_pay_twice: boolean }[];
+  `) as {
+    status: string;
+    starts_on: string;
+    ends_on: string;
+    may_pay_twice: boolean;
+  }[];
   const period = found[0];
 
   if (!period) return refuse("period_not_found");
   if (period.status !== "open") return refuse("period_not_open");
+  // Refused here because a period with any run, a cancelled one too, cannot be voided:
+  // the calculation would find the mistake when the month can no longer be replaced.
+  if (
+    input.kind === "regular" &&
+    !isOneMonth(period.starts_on, period.ends_on)
+  ) {
+    return refuse("period_not_one_month");
+  }
 
   const rows = (await tx`
     INSERT INTO awcms_hr_payroll_runs (tenant_id, period_id, kind, currency_code)

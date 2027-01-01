@@ -158,6 +158,11 @@ const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
     "RUN_CALCULATION_RECORD_MISSING",
     "This run has no record of its current calculation. Calculate a calculated run again; cancel an approved one."
   ],
+  period_not_one_month: [
+    409,
+    "RUN_PERIOD_NOT_ONE_MONTH",
+    "A regular run needs a period of exactly one month. Void this period while it has no run, and create it again."
+  ],
   inputs_changed: [
     409,
     "RUN_INPUTS_CHANGED",

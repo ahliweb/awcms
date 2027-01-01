@@ -153,9 +153,9 @@ describe("the migration and the readiness map", () => {
     expect(sql).not.toMatch(
       /awcms_app/i.test(sql) ? /GRANT[^;]*awcms_app/ : /$^/
     );
+    // INSERT is column-only since sql/1540 (WORKER_COLUMN_GRANTS).
     expect([...WORKER_ROLE_GRANTS.awcms_domain_events!].sort()).toEqual([
       "DELETE",
-      "INSERT",
       "SELECT"
     ]);
   });

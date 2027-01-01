@@ -262,6 +262,9 @@ async function readCompensations(
   return byPerson;
 }
 
+/** Raised when what the digest covers, or how it is written, changes. */
+const INPUTS_DIGEST_VERSION = 1;
+
 export type CalculationInputs = {
   settings: CalculationSettings | null;
   employees: Omit<CalculationEmployee, "restricted">[];
@@ -309,7 +312,7 @@ export async function readCalculationInputs(
     settings,
     employees,
     digest: createHash("sha256")
-      .update(JSON.stringify([settings, employees]))
+      .update(JSON.stringify([INPUTS_DIGEST_VERSION, settings, employees]))
       .digest("hex")
   };
 }

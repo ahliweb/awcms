@@ -25265,7 +25265,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT or PERIOD_NOT_OPEN.
+          description: IDEMPOTENCY_CONFLICT, PERIOD_NOT_OPEN or, for a regular run in a period that is not exactly one month, RUN_PERIOD_NOT_ONE_MONTH; such a period can still be voided.
           content:
             application/json:
               schema:

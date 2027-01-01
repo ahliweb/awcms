@@ -17327,15 +17327,15 @@ Gated by `hr_payroll.runs.create`. An empty draft in an open period, of kind `re
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The masked receipt.                                                                                            | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
-| 404    | PERIOD_NOT_FOUND.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or PERIOD_NOT_OPEN.                                                                       | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                         | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The masked receipt.                                                                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                                                                               | [`ApiError`](#standard-error-envelope) |
+| 404    | PERIOD_NOT_FOUND.                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PERIOD_NOT_OPEN or, for a regular run in a period that is not exactly one month, RUN_PERIOD_NOT_ONE_MONTH; such a period can still be voided. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                      | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/runs/{id}` — Read one payroll run
 

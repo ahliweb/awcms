@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:119fc473c4b8d6f1bd111aa22b5a920a06c2599526e717575aa5b21913f0b4e2 -->
+<!-- i18n-source-hash: sha256:b1b1e99871e9b680be3b4e3f0903c346e05db96787d3cf7ab66e2fe404b6d6a5 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1010,7 +1010,10 @@ pemanggil sampai deployment mencatat persetujuannya.
 - **Satu periode tepat satu bulan** (keputusan pemilik): berakhir sehari sebelum tanggal yang
   sama di bulan berikutnya, misalnya 26 Maret sampai 25 April. Awal yang tanggalnya tidak ada
   di bulan berikutnya (31 Januari) tidak punya tanggal itu, jadi tidak ada periode dengan awal
-  tersebut yang diterima; arti satu bulan dari sana belum diputuskan.
+  tersebut yang diterima; arti satu bulan dari sana belum diputuskan. Run reguler untuk
+  periode seperti itu ditolak saat dibuat (409 `RUN_PERIOD_NOT_ONE_MONTH`), karena periode
+  yang punya run apa pun, termasuk yang dibatalkan, tidak dapat di-void; periodenya sendiri
+  tetap diterima.
 - **Gaji pokok** ditulis sebagai `earning` / `base_pay` dari versi gaji disetujui yang berlaku
   pada tiap hari. Mulai, berakhir, atau berubah di dalam periode diprorata dengan hari
   kalender; hanya jumlah demikian yang dibulatkan half up ke satuan yang ditetapkan, dan

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:dec5d551c321078007136451582bb632b54c3dcfb46bdf9875c116b4266aa8d6 -->
+<!-- i18n-source-hash: sha256:0c1cb9d116d2b8e5145b5644a1b5bdae1d6775197ca9838f854e9b9355879e2d -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
@@ -152,3 +152,16 @@ yang mencatat balasan dari job worker, dan hanya bagi sumber semacam itu.
 Guard ini hanya mencakup event balasan. Sumber netral tidak boleh
 dideklarasikan sebelum tipe event lain yang dapat ditambahkan role worker juga
 dibatasi. Tanpa login worker terpisah, guard ini tidak berlaku.
+
+## Amandemen — batas lain atas tulisan role worker
+
+`sql/1540` menerapkan aturan pendaftaran yang sama pada event persetujuan dan
+penghapusan netral: satu baris per (kunci sumber, tipe event) di
+`awcms_inbox_worker_reply_sources`, dengan modul penerbit. Baris `sql/1520` tetap
+berarti event balasan. Dengan ini syarat pada amandemen di atas, bahwa tipe
+event lain dibatasi sebelum sumber netral dideklarasikan, terpenuhi untuk tipe
+yang menentukan status pelanggan dan waktu respons. Role worker juga tidak
+menambahkan event persetujuan Telegram, menambahkan event penarikan website
+hanya untuk kiriman yang tersimpan sebagai ditarik, tidak mengatur `id`,
+`event_sequence`, atau `recorded_at` event baru, dan hanya menghapus percakapan
+yang sudah diam 30 hari.

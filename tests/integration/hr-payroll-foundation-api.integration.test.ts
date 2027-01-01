@@ -425,7 +425,8 @@ async function seedPeriod(
       INSERT INTO awcms_hr_payroll_periods
         (tenant_id, period_key, starts_on, ends_on, pay_date)
       VALUES (${tenantId}, ${month}, ${`${month}-01`}::date,
-              ${`${month}-28`}::date, ${`${month}-28`}::date)
+              (${`${month}-01`}::date + interval '1 month - 1 day')::date,
+              ${`${month}-28`}::date)
       RETURNING id`) as { id: string }[];
 
     return rows[0]!.id;
@@ -442,7 +443,8 @@ async function seedEndedPeriod(): Promise<string> {
       INSERT INTO awcms_hr_payroll_periods
         (tenant_id, period_key, starts_on, ends_on, pay_date)
       VALUES (${tenantId}, ${month}, ${`${month}-01`}::date,
-              ${`${month}-28`}::date, ${`${month}-28`}::date)
+              (${`${month}-01`}::date + interval '1 month - 1 day')::date,
+              ${`${month}-28`}::date)
       RETURNING id`) as { id: string }[];
 
     return rows[0]!.id;
@@ -3048,6 +3050,20 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           status: string;
         }[]
       )[0]!.status;
+
+    test("a regular run is refused in a period that is not one month, which stays voidable", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      // 1 to 28 March is not a month.
+      const period = (await addPeriod(hr.token, "2097-03")).body.data!
+        .id as string;
+
+      expect(refusalOf(await newRun(hr.token, period))).toEqual([
+        409,
+        "RUN_PERIOD_NOT_ONE_MONTH"
+      ]);
+      expect((await voidPeriod(hr.token, period)).status).toBe(200);
+    });
 
     test("a draft is created in an open period, with a warning when an off-cycle run is beside it", async () => {
       if (!handlerReady) return;

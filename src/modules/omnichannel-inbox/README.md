@@ -192,17 +192,21 @@ never tenant-authored).
   telling a forged write from a real one would need the event itself, which a
   grant or a row trigger cannot see without re-running the projector in SQL.
   Accepted as the residual; the worker credential is an operator secret.
-- A reply event of another module's source can be appended by `awcms_worker`
-  only for a (source key, module) pair registered in
-  `awcms_inbox_worker_reply_sources` (`sql/1520`, Issue #2561). The table is
-  written only by migrations and is empty, so the guard of `sql/1360` gets no
-  reply event from that role. For a registered pair the guard still checks that
-  a reply event is stored, not who stored it: register only a source whose
-  worker job records replies. This guard covers reply events only, and for
-  reply events `telegram` and `website` conversations are not affected. Do not
-  declare a neutral source until the other event types the worker role can
-  append are restricted too. Without a separate worker login the guard does not
-  apply.
+- What the `awcms_worker` role may write is limited (`sql/1520`, `sql/1540`):
+  - A reply, consent or erasure event of another module's source only for a
+    (source key, producer module, event type) row of
+    `awcms_inbox_worker_reply_sources`. The table is written only by migrations
+    and is empty. A registration covers the stored event, not who stored it:
+    register only what a worker job of that source really records.
+  - No Telegram consent event. A website withdrawal event only for a submission
+    that is stored as withdrawn.
+  - A new event gets its `id`, `event_sequence` and `recorded_at` from the
+    database.
+  - It deletes only conversations whose last inbound message is older than 30
+    days, and cannot move that time backwards. A longer configured retention
+    period and a legal hold are enforced by the purge job, not by the database.
+  - These limits need a separate worker login. A deployment that runs on the
+    table owner's login is not restricted.
 
 ## Screens (Issue #1164, UP-14)
 
@@ -293,7 +297,7 @@ A module of the app declares a source in its own `module.ts` (`inboxConversation
 The payloads are closed: the outbox refuses any other field. An instant is written as `Date.toISOString()` writes it. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; `sql/1360` grants the projector `contact_ref` and the response stamps, which its guard trigger moves only with a real reply event. `sql/1371` keeps the declaring module in `source_module`: the customer-state sweep of the SLA job applies only events of that module.
 
 - **Channel account.** An interaction may name one only of a provider listed in the source's `channelProviders`; otherwise it is not projected. Without one the conversation is tenant-wide.
-- **Replies from a worker job.** A source that records its replies as `awcms_worker` registers its `sourceKey` and module key in `awcms_inbox_worker_reply_sources` with a migration of its own (`sql/1520`); without that row the insert is refused. A source that records them on the request path needs no row.
+- **Events from a worker job.** A source that records replies, consent changes or erasures as `awcms_worker` registers its `sourceKey`, module key and `event_type` in `awcms_inbox_worker_reply_sources` with a migration of its own, one row per event type (`sql/1520`, `sql/1540`; `event_type` defaults to the reply event); without the row the insert is refused. A source that records them on the request path needs no row.
 - **Reply.** It moves the response stamps and ends a wait that began at or before it. It writes no history entry.
 - **Consent and erasure** reach every conversation of the contact and are applied even while the source module is off; interactions and replies are not.
 - **`contact_replied`** is emitted for a neutral conversation with an account, naming `contact_ref`.

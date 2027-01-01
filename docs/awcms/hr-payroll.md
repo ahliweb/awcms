@@ -959,7 +959,9 @@ caller until the deployment records the approval.
 - **A period is exactly one month** (owner decision): it ends the day before the same day of
   the next month, such as 26 March to 25 April. A start whose day the next month does not
   have (31 January) has no such day, so no period with that start is accepted; what one
-  month is from there is not decided.
+  month is from there is not decided. A regular run is refused for such a period when it is
+  created (409 `RUN_PERIOD_NOT_ONE_MONTH`), because a period with any run, a cancelled one
+  too, cannot be voided; the period itself is still accepted.
 - **Base pay** is written as `earning` / `base_pay` from the approved compensation version in
   force on each day. A start, an end or a change inside the period is prorated by calendar
   days; only such an amount is rounded, half up, to the stated unit, and the lines of one
