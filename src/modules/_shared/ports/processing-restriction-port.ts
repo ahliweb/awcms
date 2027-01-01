@@ -12,7 +12,8 @@
  * ask adds its kind here and sets `asks` on the line of
  * `_shared/processing-coverage.ts`; a test compares the two.
  */
-export type AskingProcessing = "location_verdict" | "commission";
+export type AskingProcessing =
+  "location_verdict" | "commission" | "payroll_run";
 
 /** UU PDP Pasal 41(2), PP 33/2026 Pasal 99(2): the three legal grounds. */
 export const RESTRICTION_LEGAL_GROUNDS = [

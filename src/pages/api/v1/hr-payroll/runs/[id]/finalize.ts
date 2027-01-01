@@ -1,3 +1,4 @@
+import { processingRestrictionPortAdapter } from "../../../../../../modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { runIdempotent } from "../../../../../../modules/hr-payroll/application/hr-payroll-route-support";
 import { takeRunStep } from "../../../../../../modules/hr-payroll/application/hr-payroll-run-lifecycle-store";
@@ -60,7 +61,8 @@ export const POST = defineTenantRoute<RunStepPrepared>({
           },
           id,
           "finalized",
-          calculationRevision
+          calculationRevision,
+          processingRestrictionPortAdapter
         );
 
         return result.outcome === "ok"

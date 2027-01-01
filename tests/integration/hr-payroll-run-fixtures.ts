@@ -5,11 +5,10 @@
  * handler would set, so a test can only do what the application can do. Seeding of
  * people goes through the admin connection.
  *
- * The runtime role may not remove a line or write a netting approval until the next slices
- * of Issue #960. `allowRunWrites` gives the test database the rights those slices will
+ * The runtime role may not write a netting approval until a later slice of Issue #960. `allowRunWrites` gives the test database the rights those slices will
  * grant, so that the triggers and constraints are proved against the role that will meet
  * them, and `forbidRunWrites` takes them away again. The rights on runs and events are
- * granted by `sql/1400`, the INSERT of a line by `sql/1460`.
+ * granted by `sql/1400`, the INSERT of a line by `sql/1460` and its UPDATE by `sql/1530`.
  */
 import { expect } from "bun:test";
 
@@ -20,6 +19,10 @@ import {
 } from "./harness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  readCalculationInputs,
+  readPeople
+} from "../../src/modules/hr-payroll/application/hr-payroll-run-calculation-inputs";
 
 export const ACTOR_SETTING = "awcms.hr_payroll.actor_user_id";
 
@@ -50,10 +53,7 @@ export function asActor<T>(
 }
 
 /** What the next slices of Issue #960 will grant. Never a DELETE, and an UPDATE of a line only to remove it. */
-const RUN_WRITES = [
-  "UPDATE (removed_at) ON awcms_hr_payroll_run_lines",
-  "INSERT ON awcms_hr_payroll_recovery_approvals"
-];
+const RUN_WRITES = ["INSERT ON awcms_hr_payroll_recovery_approvals"];
 
 export async function allowRunWrites(): Promise<void> {
   for (const what of RUN_WRITES) {
@@ -267,7 +267,48 @@ export async function removeLinesIn(
   expect(rows.length).toBeGreaterThan(0);
 }
 
-/** One UPDATE of a run, `change` in SQL. Fails the test when no row was touched. */
+/**
+ * The record a calculation leaves (`sql/1530`), which a regular run needs to be approved.
+ * For a run whose lines a test wrote itself; nothing for another kind of run.
+ */
+export async function recordCalculation(
+  tx: Bun.TransactionSQL,
+  runId: string
+): Promise<void> {
+  const [run] = (await tx`
+    SELECT r.tenant_id, p.starts_on::text AS starts_on, p.ends_on::text AS ends_on
+    FROM awcms_hr_payroll_runs r
+    JOIN awcms_hr_payroll_periods p
+      ON p.tenant_id = r.tenant_id AND p.id = r.period_id
+    WHERE r.id = ${runId} AND r.kind = 'regular'
+  `) as { tenant_id: string; starts_on: string; ends_on: string }[];
+
+  if (!run) return;
+
+  const { digest } = await readCalculationInputs(
+    tx,
+    run.tenant_id,
+    await readPeople(tx, run.tenant_id, run.starts_on, run.ends_on, false),
+    run.ends_on
+  );
+
+  await tx`
+    INSERT INTO awcms_hr_payroll_run_calculations
+      (tenant_id, run_id, calculation_revision, period_starts_on, period_ends_on,
+       pay_date, rules, inputs_digest)
+    SELECT r.tenant_id, r.id, r.calculation_revision, p.starts_on, p.ends_on,
+           p.pay_date, '[]'::jsonb, ${digest}
+    FROM awcms_hr_payroll_runs r
+    JOIN awcms_hr_payroll_periods p
+      ON p.tenant_id = r.tenant_id AND p.id = r.period_id
+    WHERE r.id = ${runId}
+  `;
+}
+
+/**
+ * One UPDATE of a run, `change` in SQL. Fails the test when no row was touched. With
+ * `CALCULATE` it also records the calculation, as the handler does.
+ */
 export function move(
   tenantId: string,
   actor: string | null,
@@ -279,6 +320,7 @@ export function move(
       `UPDATE awcms_hr_payroll_runs SET ${change} WHERE id = '${runId}' RETURNING id`
     )) as unknown[];
     expect(rows).toHaveLength(1);
+    if (change === CALCULATE) await recordCalculation(tx, runId);
   });
 }
 

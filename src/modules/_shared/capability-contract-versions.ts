@@ -106,10 +106,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // consumed, optionally, by `booking` (Issue #949). First assigned number.
     staff_availability: "1.0.0",
     // processing_restriction is provided by `data_lifecycle` (Issue #2403,
-    // ADR-0203) and consumed by `hr_workforce` and `hr_commission`. 2.0.0 (Issue
+    // ADR-0203) and consumed by `hr_workforce`, `hr_commission` and `hr_payroll`.
+    // 2.1.0 (Issue #960): `AskingProcessing` gains `payroll_run`. 2.0.0 (Issue
     // #2462, MAJOR): `restrictedProfiles` returns a map from profile to the id of
     // the restriction in force, not a set.
-    processing_restriction: "2.0.0",
+    processing_restriction: "2.1.0",
     // commission_accrual is provided by `hr_commission` (Issue #951, ADR-0132) and
     // bound by a downstream sale-attribution adapter. The port shipped with
     // `accrue` alone and was not listed here; Issue #1109 adds `void` (a new

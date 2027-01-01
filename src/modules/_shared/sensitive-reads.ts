@@ -375,6 +375,10 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
       "the data-access layer of runs, lines and events (Issue #957, Issue #960), read only. Its four functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS: only the four GET routes import them, and each records the read under its own permission",
     "src/modules/hr-payroll/application/hr-payroll-run-lifecycle-store.ts":
       "the steps of a run (Issue #960). It selects the state of a run and never a figure or a person: figures are compared inside the database and only the answer comes back, and the lines of a reversal are copied from the original inside the database. Its functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the mutation routes return the masked receipt, and a new caller is refused",
+    "src/modules/hr-payroll/application/hr-payroll-run-calculation-store.ts":
+      "calculates a regular run (Issue #960). Pay is read and written to the lines inside one transaction and returned to nobody: the calculation returns the state of the run only. getRunCalculation returns the findings, which name employments; getRunCalculation is guarded by PAYROLL_READ_FUNCTION_IMPORTS: only the GET route of a calculation imports it, and it records the read",
+    "src/modules/hr-payroll/application/hr-payroll-run-calculation-inputs.ts":
+      "reads the pay rules, the terms of everybody, and of a run whether its calculation has findings. profilesOfRun returns which persons a run is about, without a figure, to the step that asks whether their processing is restricted; it reaches no response",
     "src/modules/hr-payroll/application/hr-payroll-deduction-type-store.ts":
       "reads and writes deduction types: a code, a legal ground and a state, no person and no amount (hr_payroll.deduction_types.read is in NOT_SENSITIVE_READS)",
     "src/modules/hr-payroll/application/hr-payroll-sod-policy-store.ts":
@@ -782,6 +786,14 @@ export const PAYROLL_READ_FUNCTION_IMPORTS: readonly PayrollReadFunctionImport[]
             "a mutation with its own audit event; it returns the masked receipt, without a total, a count or a person"
         }
       }
+    },
+    {
+      // Issue #960. The findings say why a person is not paid.
+      source:
+        "src/modules/hr-payroll/application/hr-payroll-run-calculation-store.ts",
+      functions: ["getRunCalculation"],
+      permission: "hr_payroll.run_lines.read",
+      allowedImporters: ["src/pages/api/v1/hr-payroll/runs/[id]/calculation.ts"]
     },
     {
       source: "src/modules/hr-payroll/application/hr-payroll-run-store.ts",
