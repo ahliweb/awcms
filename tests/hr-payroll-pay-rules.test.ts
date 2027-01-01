@@ -384,6 +384,9 @@ describe("no rule of a jurisdiction is shipped", () => {
     "sql/1351_awcms_hr_payroll_run_figures_rule_version.sql",
     "sql/1380_awcms_hr_pay_rule_permissions.sql",
     "sql/1381_awcms_hr_payroll_rule_publication.sql",
+    "sql/1510_awcms_hr_pay_calculation_declarations.sql",
+    "sql/1511_awcms_hr_pay_rule_retire_permission.sql",
+    "src/modules/hr-payroll/application/hr-payroll-pay-calculation-store.ts",
     "src/modules/hr-payroll/domain/hr-payroll-pay-rule-validation.ts",
     "src/modules/hr-payroll/application/hr-payroll-pay-rule-store.ts"
   ];

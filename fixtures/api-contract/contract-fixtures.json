@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "a32ad5739ca43f5b0ebd47e0b2d9aeef973b5ca0bb8665aad952b66786e55c86",
-  "contentSha256": "b646b4ad782274f77fb219d9afa69656fff44df79745f956b9f6682c628be4cd",
+  "contractSha256": "ab945f9e08d5d6e574a0785acd46dd5fccab2091a5e72b0af3a2b980647d4199",
+  "contentSha256": "924ad7f572846119b7ce2b55e7f82ff91fe1ef31926d96a9cc41ce5540c3f617",
   "summary": {
-    "operations": 850,
-    "fixtures": 2213,
-    "declared": 144,
-    "generated": 2069,
+    "operations": 855,
+    "fixtures": 2234,
+    "declared": 149,
+    "generated": 2085,
     "skipped": 9
   },
   "sharedResponses": {
@@ -26324,6 +26324,116 @@
       },
       "operationId": "hrPayrollDeductionTypeRetire"
     },
+    "GET /api/v1/hr-payroll/pay-calculation-settings": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "basePayCountsInGross": true,
+              "basePayCountsInTaxable": true,
+              "prorationRoundingUnit": "0.01",
+              "updatedAt": "2027-01-10T02:00:00.000Z",
+              "updatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayCalculationSettingsRead"
+    },
+    "PUT /api/v1/hr-payroll/pay-calculation-settings": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "changed": true,
+              "basePayCountsInGross": true,
+              "basePayCountsInTaxable": true,
+              "prorationRoundingUnit": "0.01",
+              "updatedAt": "2027-01-10T02:00:00.000Z",
+              "updatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayCalculationSettingsSet",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "basePayCountsInGross": true,
+          "basePayCountsInTaxable": true,
+          "prorationRoundingUnit": "example"
+        }
+      }
+    },
     "GET /api/v1/hr-payroll/pay-rule-sets": {
       "responses": {
         "200": {
@@ -26339,8 +26449,12 @@
                   "selectionBasis": "work_period",
                   "elementKind": "earning",
                   "elementCode": "sample-allowance",
+                  "countsInGross": true,
+                  "countsInTaxable": true,
+                  "ruleBase": null,
                   "createdAt": "2027-01-10T02:00:00.000Z",
-                  "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                  "retirement": null
                 }
               ],
               "nextCursor": null
@@ -26385,8 +26499,12 @@
               "selectionBasis": "work_period",
               "elementKind": "earning",
               "elementCode": "sample-allowance",
+              "countsInGross": true,
+              "countsInTaxable": true,
+              "ruleBase": null,
               "createdAt": "2027-01-10T02:00:00.000Z",
-              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "retirement": null
             },
             "meta": {}
           }
@@ -26439,7 +26557,263 @@
           "code": "example",
           "selectionBasis": "due_date",
           "elementKind": "earning",
-          "elementCode": "example"
+          "elementCode": "example",
+          "countsInGross": true,
+          "countsInTaxable": true,
+          "ruleBase": "gross"
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/pay-rule-sets/{id}/retirement": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1c2a90-3b4d-4e5f-8a71-9c0d2e3f4a5b",
+              "retiredFrom": "2099-07-01",
+              "reasonCode": "replaced",
+              "status": "proposed",
+              "requestedAt": "2027-01-10T02:00:00.000Z",
+              "requestedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "confirmedAt": null,
+              "confirmedBy": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayRuleSetRetirementPropose",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "retiredFrom": "2026-01-01",
+          "reasonCode": "example"
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/pay-rule-sets/{id}/retirement/confirm": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1c2a90-3b4d-4e5f-8a71-9c0d2e3f4a5b",
+              "retiredFrom": "2099-07-01",
+              "reasonCode": "replaced",
+              "status": "confirmed",
+              "requestedAt": "2027-01-10T02:00:00.000Z",
+              "requestedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "confirmedAt": "2027-01-11T03:00:00.000Z",
+              "confirmedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayRuleSetRetirementConfirm",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "retirementId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/pay-rule-sets/{id}/retirement/withdraw": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1c2a90-3b4d-4e5f-8a71-9c0d2e3f4a5b",
+              "retiredFrom": "2099-07-01",
+              "reasonCode": "replaced",
+              "status": "withdrawn",
+              "requestedAt": "2027-01-10T02:00:00.000Z",
+              "requestedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "confirmedAt": null,
+              "confirmedBy": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayRuleSetRetirementWithdraw",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "retirementId": "00000000-0000-4000-8000-000000000000"
         }
       }
     },

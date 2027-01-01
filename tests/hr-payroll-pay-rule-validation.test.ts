@@ -11,9 +11,12 @@ import {
   MAX_PAY_RULE_DECISION_REASON,
   MAX_PAY_RULE_RUN_DECISIONS,
   PAY_RULE_RUN_DECISIONS,
+  validatePayCalculationSettings,
   validatePayRuleDraft,
   validatePayRuleEdit,
   validatePayRulePublication,
+  validatePayRuleRetirement,
+  validatePayRuleRetirementStep,
   validatePayRuleSet
 } from "../src/modules/hr-payroll/domain/hr-payroll-pay-rule-validation";
 import type { Validated } from "../src/modules/hr-payroll/domain/hr-payroll-validation";
@@ -53,13 +56,138 @@ function refused(result: Validated<unknown>): string[] {
   return result.valid ? [] : result.errors.map((error) => error.field);
 }
 
+describe("what a set says about the bases", () => {
+  const set = {
+    code: "sample-pay",
+    selectionBasis: "work_period",
+    elementCode: "sample-pay"
+  };
+  const earning = {
+    ...set,
+    elementKind: "earning",
+    countsInGross: true,
+    countsInTaxable: false
+  };
+
+  test("an earning states both flags and no base; no flag has a default", () => {
+    expect(validatePayRuleSet(earning)).toEqual({
+      valid: true,
+      value: { ...earning, ruleBase: null }
+    } as never);
+
+    for (const field of ["countsInGross", "countsInTaxable"]) {
+      for (const flag of [undefined, null, "true", 1]) {
+        expect(
+          refused(validatePayRuleSet({ ...earning, [field]: flag }))
+        ).toEqual([field]);
+      }
+    }
+    expect(
+      refused(validatePayRuleSet({ ...earning, ruleBase: "gross" }))
+    ).toEqual(["ruleBase"]);
+  });
+
+  test("another set states no flag and may name one of the two bases", () => {
+    const other = { ...set, elementKind: "withholding" };
+
+    for (const ruleBase of ["gross", "taxable", null, undefined]) {
+      expect(refused(validatePayRuleSet({ ...other, ruleBase }))).toEqual([]);
+    }
+    for (const ruleBase of ["", "net", 5]) {
+      expect(refused(validatePayRuleSet({ ...other, ruleBase }))).toEqual([
+        "ruleBase"
+      ]);
+    }
+    for (const field of ["countsInGross", "countsInTaxable"]) {
+      expect(refused(validatePayRuleSet({ ...other, [field]: false }))).toEqual(
+        [field]
+      );
+    }
+  });
+});
+
+describe("the calculation settings and a retirement", () => {
+  const settings = {
+    basePayCountsInGross: true,
+    basePayCountsInTaxable: false,
+    prorationRoundingUnit: "0.01"
+  };
+  const retirement = { retiredFrom: "2099-01-01", reasonCode: "replaced" };
+
+  test("every setting is stated, and the unit is above zero", () => {
+    expect(validatePayCalculationSettings(settings)).toEqual({
+      valid: true,
+      value: settings
+    } as never);
+
+    for (const raw of NOT_A_BODY) {
+      expect(refused(validatePayCalculationSettings(raw))).toContain("body");
+    }
+    for (const prorationRoundingUnit of [
+      "0",
+      "-1",
+      "0.00001",
+      "NaN",
+      1,
+      null,
+      undefined
+    ]) {
+      expect(
+        refused(
+          validatePayCalculationSettings({
+            ...settings,
+            prorationRoundingUnit
+          })
+        )
+      ).toEqual(["prorationRoundingUnit"]);
+    }
+    expect(
+      refused(
+        validatePayCalculationSettings({
+          ...settings,
+          basePayCountsInGross: "yes"
+        })
+      )
+    ).toEqual(["basePayCountsInGross"]);
+    expect(
+      refused(validatePayCalculationSettings({ ...settings, extra: 1 }))
+    ).toHaveLength(1);
+  });
+
+  test("a retirement states a date and a reason code; a decision names the proposal", () => {
+    expect(validatePayRuleRetirement(retirement)).toEqual({
+      valid: true,
+      value: retirement
+    } as never);
+
+    for (const retiredFrom of ["", "2099-02-30", "tomorrow", null]) {
+      expect(
+        refused(validatePayRuleRetirement({ ...retirement, retiredFrom }))
+      ).toEqual(["retiredFrom"]);
+    }
+    for (const reasonCode of ["", "Free text reason", null]) {
+      expect(
+        refused(validatePayRuleRetirement({ ...retirement, reasonCode }))
+      ).toEqual(["reasonCode"]);
+    }
+    for (const retirementId of ["", "nope", null]) {
+      expect(refused(validatePayRuleRetirementStep({ retirementId }))).toEqual([
+        "retirementId"
+      ]);
+    }
+  });
+});
+
 describe("a pay rule set", () => {
   test("is a code, a selection basis and an element, and nothing else", () => {
     const value = {
       code: "sample-levy",
       selectionBasis: "work_period",
       elementKind: "withholding",
-      elementCode: "sample-levy"
+      elementCode: "sample-levy",
+      countsInGross: null,
+      countsInTaxable: null,
+      ruleBase: "gross"
     };
 
     expect(validatePayRuleSet(value)).toEqual({ valid: true, value } as never);
@@ -75,12 +203,12 @@ describe("a pay rule set", () => {
         ["selectionBasis"]
       );
     }
-    for (const elementKind of ["earning", "employer_contribution"]) {
+    for (const elementKind of ["deduction", "employer_contribution"]) {
       expect(refused(validatePayRuleSet({ ...value, elementKind }))).toEqual(
         []
       );
     }
-    for (const elementKind of ["deduction", "recovery", "", null, undefined]) {
+    for (const elementKind of ["recovery", "", null, undefined]) {
       expect(refused(validatePayRuleSet({ ...value, elementKind }))).toEqual([
         "elementKind"
       ]);

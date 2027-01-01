@@ -7,10 +7,12 @@
 import {
   isPayRuleRounding,
   parsePayRuleTerms,
+  PAY_RULE_BASES,
   PAY_RULE_ELEMENT_KINDS,
   PAY_RULE_RESERVED_ELEMENT_CODE,
   PAY_RULE_ROUNDING_MODES,
   PAY_RULE_SELECTION_BASES,
+  type PayRuleBase,
   type PayRuleElementKind,
   type PayRuleRounding,
   type PayRuleSelectionBasis,
@@ -57,6 +59,29 @@ export type PayRuleSetInput = {
   /** The kind and the code of the run line that the set produces. */
   elementKind: PayRuleElementKind;
   elementCode: string;
+  /** Of an `earning` set: whether its line counts in the base. `null` otherwise. */
+  countsInGross: boolean | null;
+  countsInTaxable: boolean | null;
+  /** Of another set: the base its rules are computed from, or `null`. */
+  ruleBase: PayRuleBase | null;
+};
+
+export type PayCalculationSettingsInput = {
+  basePayCountsInGross: boolean;
+  basePayCountsInTaxable: boolean;
+  /** A prorated base pay is rounded half up to a multiple of this. */
+  prorationRoundingUnit: string;
+};
+
+export type PayRuleRetirementInput = {
+  /** The first day on which the set no longer applies. */
+  retiredFrom: string;
+  reasonCode: string;
+};
+
+export type PayRuleRetirementStepInput = {
+  /** The proposal that was read. */
+  retirementId: string;
 };
 
 export type PayRuleDraftInput = PayRuleTerms & {
@@ -114,6 +139,20 @@ function isAbsent(value: unknown): boolean {
   return value === undefined || value === null;
 }
 
+function booleanOf(
+  body: Body,
+  field: string,
+  errors: ValidationError[]
+): boolean {
+  const value = body[field];
+
+  if (typeof value === "boolean") return value;
+
+  errors.push({ field, message: `${field} must be true or false.` });
+
+  return false;
+}
+
 function revisionOf(body: Body, errors: ValidationError[]): number {
   const value = body.revision;
 
@@ -158,9 +197,50 @@ export function validatePayRuleSet(raw: unknown): Validated<PayRuleSetInput> {
   const errors: ValidationError[] = [];
   const body = asBody(
     raw,
-    ["code", "selectionBasis", "elementKind", "elementCode"],
+    [
+      "code",
+      "selectionBasis",
+      "elementKind",
+      "elementCode",
+      "countsInGross",
+      "countsInTaxable",
+      "ruleBase"
+    ],
     errors
   );
+  const earning = body.elementKind === "earning";
+  // Both flags belong to an earning and to nothing else; there is no default.
+  const flag = (field: "countsInGross" | "countsInTaxable"): boolean | null => {
+    if (earning) return booleanOf(body, field, errors);
+
+    if (!isAbsent(body[field])) {
+      errors.push({
+        field,
+        message: `${field} is stated for an earning set only.`
+      });
+    }
+
+    return null;
+  };
+  let ruleBase: PayRuleBase | null = null;
+
+  if (!isAbsent(body.ruleBase)) {
+    if (earning) {
+      errors.push({
+        field: "ruleBase",
+        message:
+          "ruleBase is not stated for an earning set: the earnings form the bases."
+      });
+    } else {
+      ruleBase = text(
+        body,
+        "ruleBase",
+        (value) => (PAY_RULE_BASES as readonly string[]).includes(value),
+        `must be one of ${PAY_RULE_BASES.join(", ")}.`,
+        errors
+      ) as PayRuleBase;
+    }
+  }
 
   return finish(errors, {
     code: text(
@@ -193,7 +273,71 @@ export function validatePayRuleSet(raw: unknown): Validated<PayRuleSetInput> {
         value !== PAY_RULE_RESERVED_ELEMENT_CODE,
       `must be a code of at most 40 characters: lower-case letters, digits, '_', '.' or '-', starting with a letter. '${PAY_RULE_RESERVED_ELEMENT_CODE}' is reserved.`,
       errors
+    ),
+    countsInGross: flag("countsInGross"),
+    countsInTaxable: flag("countsInTaxable"),
+    ruleBase
+  });
+}
+
+export function validatePayCalculationSettings(
+  raw: unknown
+): Validated<PayCalculationSettingsInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(
+    raw,
+    ["basePayCountsInGross", "basePayCountsInTaxable", "prorationRoundingUnit"],
+    errors
+  );
+  const unit = body.prorationRoundingUnit;
+
+  if (!isPayRuleRounding({ mode: "half_up", unit })) {
+    errors.push({
+      field: "prorationRoundingUnit",
+      message:
+        "prorationRoundingUnit must be a decimal string above zero with at most 4 decimals."
+    });
+  }
+
+  return finish(errors, {
+    basePayCountsInGross: booleanOf(body, "basePayCountsInGross", errors),
+    basePayCountsInTaxable: booleanOf(body, "basePayCountsInTaxable", errors),
+    prorationRoundingUnit: typeof unit === "string" ? unit : ""
+  });
+}
+
+export function validatePayRuleRetirement(
+  raw: unknown
+): Validated<PayRuleRetirementInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["retiredFrom", "reasonCode"], errors);
+
+  return finish(errors, {
+    retiredFrom: dateText(body, "retiredFrom", errors),
+    reasonCode: text(
+      body,
+      "reasonCode",
+      (value) => REASON_CODE_PATTERN.test(value),
+      "must be a code of at most 40 characters: lower-case letters, digits, '_', '.' or '-', starting with a letter.",
+      errors
     )
+  });
+}
+
+export function validatePayRuleRetirementStep(
+  raw: unknown
+): Validated<PayRuleRetirementStepInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["retirementId"], errors);
+
+  return finish(errors, {
+    retirementId: text(
+      body,
+      "retirementId",
+      (value) => UUID_PATTERN.test(value),
+      "must be a UUID.",
+      errors
+    ).toLowerCase()
   });
 }
 

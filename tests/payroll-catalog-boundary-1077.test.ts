@@ -269,7 +269,7 @@ describe("M1 - a payroll table renamed out of the family", () => {
     const files = [
       {
         name: "1.sql",
-        sql: "CREATE TABLE awcms_hr_commission_rules (id uuid); CREATE TABLE awcms_hr_commission_accruals (id uuid); CREATE TABLE awcms_hr_commission_intents (id uuid); CREATE TABLE awcms_hr_commission_intake_settings (tenant_id uuid); CREATE TABLE awcms_hr_commission_restriction_holds (id uuid); CREATE TABLE awcms_hr_pay_rule_sets (id uuid); CREATE TABLE awcms_hr_pay_rule_versions (id uuid);"
+        sql: "CREATE TABLE awcms_hr_commission_rules (id uuid); CREATE TABLE awcms_hr_commission_accruals (id uuid); CREATE TABLE awcms_hr_commission_intents (id uuid); CREATE TABLE awcms_hr_commission_intake_settings (tenant_id uuid); CREATE TABLE awcms_hr_commission_restriction_holds (id uuid); CREATE TABLE awcms_hr_pay_rule_sets (id uuid); CREATE TABLE awcms_hr_pay_rule_versions (id uuid); CREATE TABLE awcms_hr_pay_calculation_settings (tenant_id uuid); CREATE TABLE awcms_hr_pay_rule_set_retirements (id uuid);"
       }
     ];
 
@@ -285,7 +285,10 @@ describe("M1 - a payroll table renamed out of the family", () => {
           { table: "awcms_hr_commission_restriction_holds", source: "e" },
           // Issue #958: owned by hr_payroll, the terms of everybody.
           { table: "awcms_hr_pay_rule_sets", source: "f" },
-          { table: "awcms_hr_pay_rule_versions", source: "g" }
+          { table: "awcms_hr_pay_rule_versions", source: "g" },
+          // Issue #960: the same for what a calculation is told.
+          { table: "awcms_hr_pay_calculation_settings", source: "h" },
+          { table: "awcms_hr_pay_rule_set_retirements", source: "i" }
         ],
         files
       )
@@ -313,6 +316,8 @@ describe("M1 - a payroll table renamed out of the family", () => {
       "awcms_hr_commission_restriction_holds",
       "awcms_hr_commission_intake_settings",
       // Issue #958: the terms a tenant applies to everybody, nobody's pay.
+      "awcms_hr_pay_calculation_settings",
+      "awcms_hr_pay_rule_set_retirements",
       "awcms_hr_pay_rule_sets",
       "awcms_hr_pay_rule_versions"
     ]);

@@ -381,6 +381,8 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
       "reads and writes the segregation mode: one value per tenant, no person and no amount (hr_payroll.sod_policy.read is in NOT_SENSITIVE_READS)",
     "src/modules/hr-payroll/application/hr-payroll-pay-rule-store.ts":
       "reads and writes pay rule sets and versions, the terms of everybody (hr_payroll.rules.read is in NOT_SENSITIVE_READS). Of a run it reads the id, the period and the state, to list what a publication affects and what was decided; no person who is paid, no count and no total (Issue #958)",
+    "src/modules/hr-payroll/application/hr-payroll-pay-calculation-store.ts":
+      "writes the calculation settings and the retirement of a pay rule set, terms of everybody. Of the lines of finalized runs it asks only whether one names a version of the set, and selects no column of them (Issue #960)",
     "src/modules/hr-payroll/application/hr-payroll-actor.ts":
       "names a database FUNCTION, not a table: it takes the tenant's advisory lock and returns nothing",
     "src/modules/data-lifecycle/domain/known-unreadable-delegated.ts":

@@ -81,6 +81,8 @@ describe("isPayrollTable", () => {
       "awcms_hr_employments",
       "awcms_hr_shift_assignments",
       "awcms_hr_pay_rule_sets",
+      "awcms_hr_pay_calculation_settings",
+      "awcms_hr_pay_rule_set_retirements",
       "awcms_blog_posts",
       "awcms_hr_payrollish_not",
       "awcms_hr_compensationx"
