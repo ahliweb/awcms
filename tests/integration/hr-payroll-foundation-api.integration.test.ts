@@ -4115,21 +4115,24 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await seedPerson([permission])
       ];
 
-      for (const [status, permission, step, id] of [
+      // Each run is seeded just before its step: an employee added later changes the
+      // inputs of a run calculated earlier.
+      for (const [status, permission, step, seed] of [
         [
           "approved",
           "hr_payroll.runs.approve",
           approveRun,
-          (await seedRun()).runId
+          async () => (await seedRun()).runId
         ],
         [
           "finalized",
           "hr_payroll.runs.finalise",
           finalizeRun,
-          await seedRunAt("approved")
+          () => seedRunAt("approved")
         ],
-        ["paid", "hr_payroll.runs.pay", payRun, await seedRunAt("finalized")]
+        ["paid", "hr_payroll.runs.pay", payRun, () => seedRunAt("finalized")]
       ] as const) {
+        const id = await seed();
         const answers = await Promise.all(
           (await twoWith(permission)).map((person) => step(person.token, id))
         );

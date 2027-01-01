@@ -386,7 +386,14 @@ suite("hr_payroll: the calculation of a regular run (Issue #960)", () => {
       reason: "inputs_changed"
     });
     await calculate(run);
-    expect(await liveLines(run)).toMatchObject([{ basis: "calendar_days" }]);
+    // 14 of 28 days, the termination date included: 3827160.5, half up.
+    expect(await liveLines(run)).toEqual([
+      {
+        element_code: "base_pay",
+        amount: "3827161.0000",
+        basis: "calendar_days"
+      }
+    ]);
     expect(await step(run, "approved", 2)).toMatchObject({ outcome: "ok" });
 
     await asActor(
