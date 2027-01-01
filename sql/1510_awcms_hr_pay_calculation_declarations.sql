@@ -65,8 +65,8 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $awcms_hr_pay_rule$
 BEGIN
-  -- A published version from before this migration stays changeable as sql/1240
-  -- allows, so that a successor can still end it.
+  -- A published version is immutable (sql/1240, sql/1381), so only drafts and the
+  -- publication step are checked here.
   IF TG_OP = 'UPDATE' AND OLD.status <> 'draft' THEN RETURN NEW; END IF;
 
   -- The lock of the pay rules, so that a confirmation at the same moment is seen.
