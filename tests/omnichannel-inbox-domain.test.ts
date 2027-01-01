@@ -359,8 +359,15 @@ describe("the aggregate type of a website submission", () => {
         )
       )
       .at(-1)!;
+    // The function body only: a backfill in the same file may name the value
+    // too.
+    const body = definition
+      .split(
+        "CREATE OR REPLACE FUNCTION awcms_inbox_conversations_state_provenance"
+      )[1]!
+      .split("$function$")[1]!;
 
-    expect(definition).toContain(
+    expect(body).toContain(
       `e.aggregate_type = '${WEBSITE_ENGAGEMENT_SUBMISSION_AGGREGATE_TYPE}'`
     );
   });

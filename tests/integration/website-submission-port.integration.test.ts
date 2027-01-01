@@ -41,6 +41,8 @@ import { readFileSync } from "node:fs";
 
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import { rebuildProjection } from "../../src/modules/omnichannel-inbox/application/conversation-projector";
+import { WEBSITE_SUBMISSION_AGGREGATE_TYPE } from "../../src/modules/_shared/ports/website-submission-port";
+import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { setLogSink } from "../../src/lib/logging/logger";
 import { keyedHashPrimary } from "../../src/lib/security/field-encryption";
@@ -1496,11 +1498,11 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       setEnv({ OMNICHANNEL_INBOX_ENABLED: savedSwitch });
     });
 
-    async function dispatch() {
+    async function dispatch(tenantId = T1) {
       for (let pass = 0; pass < 5; pass += 1) {
         const result = await dispatchDomainEventsForTenant(
           getWorkerRoleSql(),
-          T1,
+          tenantId,
           { limit: 100 }
         );
 
@@ -1508,12 +1510,13 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       }
     }
 
-    const conversationOf = async (id: string) =>
+    const conversationOf = async (id: string, tenantId = T1) =>
       (
         (await getAdminSql()`
-          SELECT customer_state, status, awaiting_since, response_due_at, version
+          SELECT customer_state, status, awaiting_since, response_due_at, version,
+                 customer_state_sequence::text AS sequence
           FROM awcms_inbox_conversations
-          WHERE tenant_id = ${T1} AND source_ref = ${id}
+          WHERE tenant_id = ${tenantId} AND source_ref = ${id}
         `) as Record<string, unknown>[]
       )[0];
 
@@ -1577,11 +1580,16 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       const withEvent = await submit({ email: "one@example.com" });
       const withoutEvent = await submit({ email: "two@example.com" });
       const untouched = await submit({ email: "three@example.com" });
+      const notWithdrawn = await submit({ email: "four@example.com" });
+      const otherWithdrawn = await submit({ email: "five@example.com" }, T2);
+      const otherUntouched = await submit({ email: "six@example.com" }, T2);
       await dispatch();
+      await dispatch(T2);
 
       // Withdrawn, and never dispatched: the conversations are still open.
       await withdraw("awcms_worker", withEvent);
       await withdraw("awcms_worker", withoutEvent);
+      await withdraw("awcms_worker", otherWithdrawn, {}, T2);
       await getAdminSql()`
         DELETE FROM awcms_domain_event_deliveries
         WHERE event_id IN (
@@ -1593,28 +1601,68 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         DELETE FROM awcms_domain_events
         WHERE aggregate_id = ${withoutEvent} AND event_type = ${WITHDRAWN_EVENT}
       `;
+      // A withdrawal event for a submission that is stored as received.
+      await inTenant("awcms_app", T1, (tx) =>
+        appendDomainEvent(tx, T1, {
+          eventType: WITHDRAWN_EVENT,
+          eventVersion: "1.0",
+          aggregateType: WEBSITE_SUBMISSION_AGGREGATE_TYPE,
+          aggregateId: notWithdrawn,
+          producerModule: "website_engagement",
+          payload: { submissionId: notWithdrawn }
+        })
+      );
+      await getAdminSql()`
+        DELETE FROM awcms_domain_event_deliveries
+        WHERE event_id IN (
+          SELECT id FROM awcms_domain_events
+          WHERE aggregate_id = ${notWithdrawn} AND event_type = ${WITHDRAWN_EVENT}
+        )
+      `;
 
       await migrate();
 
-      const settled = [
+      const sequenceOfEvent = async (id: string) =>
+        (
+          (await getAdminSql()`
+            SELECT event_sequence::text AS sequence FROM awcms_domain_events
+            WHERE aggregate_id = ${id} AND event_type = ${WITHDRAWN_EVENT}
+          `) as { sequence: string }[]
+        )[0]!.sequence;
+      const settledRows = async () => [
         await conversationOf(withEvent),
-        await conversationOf(withoutEvent)
+        await conversationOf(withoutEvent),
+        await conversationOf(otherWithdrawn, T2)
       ];
-      expect(settled[0]).toMatchObject(CLOSED);
-      expect(settled[1]).toMatchObject(CLOSED);
-      expect(await conversationOf(untouched)).toMatchObject({
-        customer_state: "active",
-        status: "open"
+
+      const settled = await settledRows();
+      expect(settled[0]).toMatchObject({
+        ...CLOSED,
+        sequence: await sequenceOfEvent(withEvent)
       });
+      expect(settled[1]).toMatchObject({ ...CLOSED, sequence: "0" });
+      expect(settled[2]).toMatchObject({
+        ...CLOSED,
+        sequence: await sequenceOfEvent(otherWithdrawn)
+      });
+      for (const [id, tenantId] of [
+        [untouched, T1],
+        [notWithdrawn, T1],
+        [otherUntouched, T2]
+      ] as const) {
+        expect(await conversationOf(id, tenantId)).toMatchObject({
+          customer_state: "active",
+          status: "open",
+          sequence: "0"
+        });
+      }
 
       await migrate();
       // A delivery still waiting (or replayed by an operator) changes nothing.
       await dispatch();
+      await dispatch(T2);
 
-      expect([
-        await conversationOf(withEvent),
-        await conversationOf(withoutEvent)
-      ]).toEqual(settled);
+      expect(await settledRows()).toEqual(settled);
       expect(new Set(await inboxDeliveries())).toEqual(new Set(["delivered"]));
 
       expect(

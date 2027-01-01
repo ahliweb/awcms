@@ -24,10 +24,20 @@
 -- `sql/1181` pattern).
 --
 --   a. The withdrawal event is still in the log: the conversation takes its
---      sequence, and the trigger above checks it.
+--      sequence, and the trigger above checks it. A submission that is still
+--      stored with another status than `withdrawn` is left alone: the stored
+--      row is the fact.
 --   b. The event is gone (purged after its retention window) but the submission
 --      is stored as withdrawn: there is no sequence to name, so the provenance
---      trigger is off for this one statement, inside this transaction.
+--      trigger is off for this one statement, inside one block.
+--
+-- The limit: where the event AND the submission are both purged, nothing in the
+-- database says that the submission was withdrawn. Such a conversation stays as
+-- it is.
+--
+-- The table is locked against other writers first, so no conversation changes
+-- between 2a and 2b. The settled counts are raised as notices (numbers only;
+-- `bun run db:migrate` does not print notices).
 --
 -- No explicit BEGIN/COMMIT: the runner wraps the file.
 
@@ -122,11 +132,15 @@ BEGIN
 END;
 $function$;
 
+LOCK TABLE awcms_inbox_conversations IN SHARE ROW EXCLUSIVE MODE;
+
 -- 2a. From the stored event.
 DO $$
 DECLARE
   v_tenant uuid;
   v_previous text := current_setting('app.current_tenant_id', true);
+  v_rows integer;
+  v_total integer := 0;
 BEGIN
   FOR v_tenant IN SELECT id FROM awcms_tenants ORDER BY id LOOP
     PERFORM set_config('app.current_tenant_id', v_tenant::text, true);
@@ -156,22 +170,35 @@ BEGIN
      WHERE c.tenant_id = v_tenant
        AND c.source_kind = 'website'
        AND c.source_ref = w.aggregate_id
-       AND c.customer_state <> 'withdrawn';
+       AND c.customer_state <> 'withdrawn'
+       AND NOT EXISTS (
+         SELECT 1 FROM awcms_engagement_submissions s
+          WHERE s.tenant_id = v_tenant
+            AND s.id = w.aggregate_id
+            AND s.status <> 'withdrawn'
+       );
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    v_total := v_total + v_rows;
   END LOOP;
+
+  RAISE NOTICE 'sql/1550: % conversation(s) settled from the stored event', v_total;
 
   PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true);
 END
 $$;
 
--- 2b. From the stored submission, when no event is left.
-ALTER TABLE awcms_inbox_conversations
-  DISABLE TRIGGER awcms_inbox_conversations_state_provenance;
-
+-- 2b. From the stored submission, when no event is left. The trigger is off and
+-- on again inside one block, so it cannot be left off.
 DO $$
 DECLARE
   v_tenant uuid;
   v_previous text := current_setting('app.current_tenant_id', true);
+  v_rows integer;
+  v_total integer := 0;
 BEGIN
+  EXECUTE 'ALTER TABLE awcms_inbox_conversations '
+    'DISABLE TRIGGER awcms_inbox_conversations_state_provenance';
+
   FOR v_tenant IN SELECT id FROM awcms_tenants ORDER BY id LOOP
     PERFORM set_config('app.current_tenant_id', v_tenant::text, true);
 
@@ -193,11 +220,14 @@ BEGIN
        AND c.source_kind = 'website'
        AND c.source_ref = s.id
        AND c.customer_state <> 'withdrawn';
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    v_total := v_total + v_rows;
   END LOOP;
+
+  EXECUTE 'ALTER TABLE awcms_inbox_conversations '
+    'ENABLE TRIGGER awcms_inbox_conversations_state_provenance';
+  RAISE NOTICE 'sql/1550: % conversation(s) settled from the stored submission', v_total;
 
   PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true);
 END
 $$;
-
-ALTER TABLE awcms_inbox_conversations
-  ENABLE TRIGGER awcms_inbox_conversations_state_provenance;
