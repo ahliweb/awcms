@@ -29,6 +29,10 @@ import {
   workerRoleActivated
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  INBOX_WORKER_GUARD_HELPER_FUNCTIONS,
+  pinInvokerFunction
+} from "../../scripts/security-readiness";
 import { listModules } from "../../src/modules";
 import {
   buildInboxSourceEvent,
@@ -893,5 +897,128 @@ suite("inbox conversation sources, projection (#2322)", () => {
 
     await stampAsWorker(ref, repliedAt, own);
     expect((await conversation(ref))!.first_responded_at).toEqual(repliedAt);
+  });
+
+  /** A reply event appended by the worker role, in TENANT's context. */
+  function replyAsWorker(
+    conversationRef: string,
+    options: { producer?: string; sourceKey?: string; tenantId?: string } = {}
+  ) {
+    const tenantId = options.tenantId ?? TENANT;
+
+    return withTenantOrThrow(getWorkerRoleSql(), TENANT, (tx) =>
+      appendDomainEvent(
+        tx,
+        tenantId,
+        buildInboxSourceEvent(options.producer ?? APP, {
+          kind: "reply",
+          sourceKey: options.sourceKey ?? SOURCE,
+          conversationRef,
+          repliedAt: ago(5)
+        })
+      )
+    );
+  }
+
+  /** What the migration of a source that replies from a worker job does. */
+  async function registerWorkerReplies(): Promise<void> {
+    await getAdminSql()`
+      INSERT INTO awcms_inbox_worker_reply_sources (source_key, module_key)
+      VALUES (${SOURCE}, ${APP})
+    `;
+  }
+
+  test("the worker role records no reply for an unregistered source", async () => {
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, crypto.randomUUID(), ago(10));
+    await dispatch();
+    const before = await eventCount();
+
+    const error = await assertRejected(
+      replyAsWorker(ref),
+      "a reply of an unregistered source"
+    );
+
+    expect(error.message).toContain("WORKER_REPLY_SOURCE_NOT_REGISTERED");
+    expect(await eventCount()).toBe(before);
+    expect((await conversation(ref))!.first_responded_at).toBeNull();
+  });
+
+  test("the worker role records a reply for a registered source, which is projected", async () => {
+    const ref = crypto.randomUUID();
+
+    await registerWorkerReplies();
+    await interaction(ref, crypto.randomUUID(), ago(10));
+    await dispatch();
+    await replyAsWorker(ref);
+    await dispatch();
+
+    expect((await conversation(ref))!.first_responded_at).not.toBeNull();
+  });
+
+  test("a registration covers only its own module, source and tenant", async () => {
+    const ref = crypto.randomUUID();
+
+    await registerWorkerReplies();
+    const before = await eventCount();
+
+    for (const [options, what] of [
+      [{ producer: "undeclared_app" }, "another producer module"],
+      [{ sourceKey: "forged_chat" }, "a forged source key"]
+    ] as const) {
+      const error = await assertRejected(replyAsWorker(ref, options), what);
+
+      expect(error.message).toContain("WORKER_REPLY_SOURCE_NOT_REGISTERED");
+    }
+
+    const error = await assertRejected(
+      replyAsWorker(ref, { tenantId: crypto.randomUUID() }),
+      "a reply written into another tenant"
+    );
+
+    expect(error.message).toContain("row-level security");
+    expect(await eventCount()).toBe(before);
+  });
+
+  test("readiness reports a changed role test behind the guard", async () => {
+    const rollback = new Error("rollback");
+
+    await getAdminSql()
+      .begin(async (tx) => {
+        for (const pin of INBOX_WORKER_GUARD_HELPER_FUNCTIONS) {
+          expect(await pinInvokerFunction(tx, pin)).toBeNull();
+          await tx.unsafe(`
+            CREATE OR REPLACE FUNCTION ${pin.signature} RETURNS boolean
+            LANGUAGE sql STABLE SET search_path = public, pg_temp
+            AS 'SELECT false'
+          `);
+          expect(await pinInvokerFunction(tx, pin)).toContain(
+            "no longer the reviewed one"
+          );
+        }
+
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+  });
+
+  test("neither runtime role can register a source", async () => {
+    for (const sql of [getRuntimeSql(), getWorkerRoleSql()]) {
+      const error = await assertRejected(
+        (async () => {
+          await sql`
+            INSERT INTO awcms_inbox_worker_reply_sources
+              (source_key, module_key)
+            VALUES (${SOURCE}, ${APP})
+          `;
+        })(),
+        "a registration by a runtime role"
+      );
+
+      expect(error.message).toContain("permission denied");
+    }
   });
 });

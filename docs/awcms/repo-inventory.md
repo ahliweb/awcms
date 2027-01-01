@@ -8,10 +8,10 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 522   |
-| `awcms_*` tables                    | 324   |
+| Migrations                          | 523   |
+| `awcms_*` tables                    | 325   |
 | Tables with `FORCE` RLS             | 302   |
-| RLS-free tables (global, by design) | 22    |
+| RLS-free tables (global, by design) | 23    |
 | Test files                          | 1562  |
 | Route files                         | 804   |
 | ADR                                 | 420   |
@@ -588,6 +588,7 @@
 | 520 | `sql/1490_awcms_hr_pay_rule_set_element.sql`                              |
 | 521 | `sql/1510_awcms_hr_pay_calculation_declarations.sql`                      |
 | 522 | `sql/1511_awcms_hr_pay_rule_retire_permission.sql`                        |
+| 523 | `sql/1520_awcms_inbox_worker_reply_source_guard.sql`                      |
 
 ### Tables & Row-Level Security
 
@@ -758,6 +759,7 @@
 | `awcms_inbox_sla_policies`                     | `sql/382_awcms_omnichannel_inbox_schema.sql`               | yes | yes   |
 | `awcms_inbox_sla_summaries`                    | `sql/474_awcms_inbox_sla_daily_summaries.sql`              | yes | yes   |
 | `awcms_inbox_tags`                             | `sql/382_awcms_omnichannel_inbox_schema.sql`               | yes | yes   |
+| `awcms_inbox_worker_reply_sources`             | `sql/1520_awcms_inbox_worker_reply_source_guard.sql`       | no  | no    |
 | `awcms_inventory_balances`                     | `sql/169_awcms_inventory_schema.sql`                       | yes | yes   |
 | `awcms_inventory_locations`                    | `sql/169_awcms_inventory_schema.sql`                       | yes | yes   |
 | `awcms_inventory_low_stock_signals`            | `sql/169_awcms_inventory_schema.sql`                       | yes | yes   |

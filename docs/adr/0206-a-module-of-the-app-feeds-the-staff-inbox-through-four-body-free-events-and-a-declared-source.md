@@ -128,3 +128,15 @@ taken; each is part of what the owner accepts or changes with this ADR.
 - **Rollback.** Removing a declaration stops its source. The columns and grants
   of `sql/1232` and `sql/1360` can be withdrawn by a forward migration once no
   neutral row is left.
+
+## Amendment — the worker role and reply events (Issue #2561)
+
+`awcms_worker` appends `awcms.inbox_source.reply.recorded` only for a (source
+key, module) pair registered in `awcms_inbox_worker_reply_sources`
+(`sql/1520`). The table is written only by migrations and is empty. This adds
+one step to point 1 for a source that records replies from a worker job, and
+only for such a source.
+
+The guard covers reply events only. No neutral source should be declared until
+the other event types the worker role can append are restricted too. Without a
+separate worker login the guard does not apply.

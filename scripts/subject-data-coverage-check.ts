@@ -228,6 +228,11 @@ export const NO_SUBJECT_DATA: readonly { table: string; reason: string }[] = [
       "ADR-0164 (sql/410). The allow-list of e-mail category NAMES an awcms_worker transaction may enqueue, migration-written and read-only for both runtime roles. A category name is a string a module author chose; it identifies no one."
   },
   {
+    table: "awcms_inbox_worker_reply_sources",
+    reason:
+      "Issue #2561 (sql/1520). A source key and the module that declares it, global and written only by migrations. It names code, not a person."
+  },
+  {
     table: "awcms_workflow_resource_retention",
     reason:
       "ADR-0185 (sql/756, Issue #1818). The months a workflow approval of a governed resource type is kept after it completed: a resource type name, a number and the reason for it, global and written only by migrations. It is policy, not an observation about anyone."
