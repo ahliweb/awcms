@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "b28d1f3f6a6cff2385e6fd379095d716783858af3d400c49bcef2031d0cb76d2",
-  "contentSha256": "acf36702f3963a609a2007d67453262bcd042585cc3b6748b4a57a6f9b2fbe1b",
+  "contractSha256": "ab945f9e08d5d6e574a0785acd46dd5fccab2091a5e72b0af3a2b980647d4199",
+  "contentSha256": "924ad7f572846119b7ce2b55e7f82ff91fe1ef31926d96a9cc41ce5540c3f617",
   "summary": {
     "operations": 855,
     "fixtures": 2234,
@@ -26361,9 +26361,6 @@
               "requestId": "example"
             }
           }
-        },
-        "429": {
-          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrPayrollPayCalculationSettingsRead"

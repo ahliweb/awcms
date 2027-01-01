@@ -16663,13 +16663,12 @@ Gated by `hr_payroll.rules.read`. What the tenant states for the calculation of 
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The settings.                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The settings.                                                                         | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
 
 ### `PUT /api/v1/hr-payroll/pay-calculation-settings` — State the calculation settings
 

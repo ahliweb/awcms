@@ -2691,8 +2691,6 @@ paths:
                     $ref: "#/components/schemas/HrPayrollPayCalculationSettings"
                   meta:
                     type: object
-        "429":
-          $ref: "#/components/responses/RateLimited"
     put:
       operationId: hrPayrollPayCalculationSettingsSet
       tags:

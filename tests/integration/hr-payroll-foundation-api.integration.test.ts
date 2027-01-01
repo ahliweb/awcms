@@ -950,14 +950,15 @@ const proposeSetRetirement = (
 const decideSetRetirement = (
   step: "confirm" | "withdraw",
   token: string | null,
-  seeded: { setId: string; retirementId: string }
+  seeded: { setId: string; retirementId: string },
+  key?: string | null
 ) =>
   call(
     step === "confirm" ? confirmRetirementRoute : withdrawRetirementRoute,
     "POST",
     `pay-rule-sets/${seeded.setId}/retirement/${step}`,
     token,
-    { id: seeded.setId, body: { retirementId: seeded.retirementId } }
+    { id: seeded.setId, key, body: { retirementId: seeded.retirementId } }
   );
 const calculationSettings = (token: string | null) =>
   call(readSettingsRoute, "GET", "pay-calculation-settings", token);
@@ -966,8 +967,9 @@ const SETTINGS = {
   basePayCountsInTaxable: false,
   prorationRoundingUnit: "0.01"
 };
-const putCalculationSettings = (token: string | null) =>
+const putCalculationSettings = (token: string | null, key?: string | null) =>
   call(putSettingsRoute, "PUT", "pay-calculation-settings", token, {
+    key,
     body: SETTINGS
   });
 const ruleVersions = (token: string | null, id: string, query?: string) =>
@@ -2355,6 +2357,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await retireAccount(boss.token, accountId),
         await editRule(hr.token, rule),
         await publishRule(boss.token, rule, { revision: 2 }),
+        await putCalculationSettings(boss.token),
+        await decideSetRetirement("withdraw", hr.token, await seedRetirement()),
         await approve(boss.token, id),
         await reject(boss.token, otherId),
         await publishType(boss.token, typeId),
@@ -2365,6 +2369,18 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       ]) {
         expect(answer.status).toBe(200);
       }
+
+      const retiring = await proposeSetRetirement(hr.token, setId);
+
+      expect(retiring.status).toBe(201);
+      expect(
+        (
+          await decideSetRetirement("confirm", boss.token, {
+            setId,
+            retirementId: retiring.body.data!.id as string
+          })
+        ).status
+      ).toBe(200);
 
       const approver = await seedPerson(RUN_APPROVER);
       const payer = await seedPerson(RUN_PAYER);
@@ -2432,9 +2448,12 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         expect(row.text).not.toContain("Quillfeather");
         expect(row.text).not.toContain(ACCOUNT_DIGITS);
         expect(row.text).not.toContain(HOLDER);
+        // The two flags that name the gross base are booleans, not figures.
         expect(
-          keysOf(row.response_body).filter((key) =>
-            /amount|account|salary|gross|totals|^net/i.test(key)
+          keysOf(row.response_body).filter(
+            (key) =>
+              /amount|account|salary|gross|totals|^net/i.test(key) &&
+              !["countsInGross", "basePayCountsInGross"].includes(key)
           )
         ).toEqual([]);
 
@@ -4669,7 +4688,21 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await createRuleSet(hr.token, {}, null),
         await draftRule(hr.token, rule.setId, {}, null),
         await editRule(hr.token, rule, {}, null),
-        await publishRule(boss.token, other, {}, null)
+        await publishRule(boss.token, other, {}, null),
+        await putCalculationSettings(boss.token, null),
+        await proposeSetRetirement(hr.token, rule.setId, null),
+        await decideSetRetirement(
+          "confirm",
+          boss.token,
+          { setId: rule.setId, retirementId: rule.versionId },
+          null
+        ),
+        await decideSetRetirement(
+          "withdraw",
+          boss.token,
+          { setId: rule.setId, retirementId: rule.versionId },
+          null
+        )
       ]) {
         expect(code(answer)).toEqual([400, "IDEMPOTENCY_REQUIRED"]);
       }

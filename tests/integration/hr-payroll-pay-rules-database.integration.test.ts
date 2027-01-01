@@ -700,7 +700,12 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       change(author.userId, open, "citation = 'Invented clause 2'"),
       /the set is retired/
     );
-    await assertRejected(publish(publisher.userId, open), /the set is retired/);
+    // With the decision on the run that the draft would affect, so that the
+    // publication reaches the version: without it, it is refused before that.
+    await assertRejected(
+      publish(publisher.userId, open, [leave(run)]),
+      /the set is retired/
+    );
   });
 
   test("the calculation settings are stamped, never deleted and not set by support", async () => {
