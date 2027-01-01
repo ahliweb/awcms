@@ -1,5 +1,153 @@
 # awcms
 
+## 12.2.0
+
+### Minor Changes
+
+- 45ed96b: Tenants can now see and manage their own provider app (Instagram, Facebook or TikTok) on the new screen `/admin/channel-provider-apps` and list it with `GET /api/v1/channel-accounts/provider-apps` (metadata only: provider, app id, when and by whom changed; never the secret). Both need `channel_accounts.provider_apps.configure`. Saving an app switches no provider on, and no connector uses it yet (Issue #2358).
+- 0431271: The staff inbox now shows the conversations of a source another module declares (Issue #2322, ADR-0206 `Proposed`): the four neutral events are projected and rebuilt without any message content, a staff reply ends the wait, and consent changes and erasure reach every conversation of the contact. `sql/1360` grants the projector `contact_ref` and the response stamps behind a guard trigger. A source may name a channel account only of a provider it lists in `channelProviders` (module contract 4.40.0).
+- 7f9a391: Payroll can store the bank or wallet account a person is paid to (#959, ADR-0137). It stays
+  switched off with the rest of payroll, no role gets a permission, and no run or payment
+  uses an account yet.
+  
+  - The database holds the encrypted number, a keyed hash and a mask. Two people put an
+    account in force, never the person it pays. Removal is a stamp; no row is deleted.
+  - One number can be revealed at a time, with its own permission, an enrolled factor, a fresh
+    step-up, a reason and an audit row. One login can reveal 10 in an hour.
+  - New variables `HR_PAYOUT_ENCRYPTION_KEYS` and `HR_PAYOUT_HASH_KEYS`, needed only where
+    payroll is switched on. Without them nothing is stored or revealed (503).
+  - `POST /api/v1/hr-payroll/payout-accounts/rekey` moves the rows of one tenant to a new key.
+    `security:readiness` counts what is left over all tenants.
+- e3be061: Run histories, event effect markers, daily rollups and theme preview sessions now have a retention period and are deleted by age (Issue #1397, owner decision of 31 December 2026): search index runs and sync push batches after 90 days, reporting rebuild and reconciliation runs and consumer effect markers after 180 days, daily event counts and visitor totals after 730 days, preview sessions 7 days after expiry. A legal hold stops the purge. Migration `sql/1430` adds indexes and `awcms_worker` grants. The database refuses the worker's delete of a younger push batch, and of an effect marker that is younger or still has a delivery.
+  
+  **Deploy step.** The first purge run deletes everything already older than the period, and nothing is archived:
+  
+  1. Pause the `data-lifecycle:archive-purge` cron line (or timer or platform task) and let a running one finish.
+  2. Deploy and apply the migrations.
+  3. Run `bun run data-lifecycle:archive-purge --dry-run` and read the eligible counts of each tenant.
+  4. Place legal holds on what has to stay. To keep what a sync node sent, hold `sync_storage.sync_inbox`, `sync_storage.sync_conflicts` and `sync_storage.sync_push_batches`, or the whole tenant.
+  5. Put the cron line back.
+- 42b5f3b: The next retention periods of Issue #1397 (`sql/1450`). Soft-deleted content and configuration is purged 180 days after removal, a post keeps its newest 50 revisions, the client secret of a removed SSO provider is cleared at once (also for providers removed earlier). Business scope assignment history, tenant status history and event replay history are kept forever. Removed roles and offices, removed menus and ads that still have items or placements, and page revisions are kept by owner decision. Removed SSO providers, removed tenant domains and module health checks are not purged yet. Module contract 4.41.0 adds the `newerRowsAtLeast` condition.
+  
+  Deploy step: pause `data-lifecycle:archive-purge`, apply the migration, run it with `--dry-run`, place legal holds, then re-enable it. Between the migration and the rollout (or after a code rollback), removing an SSO provider with a stored secret fails closed. A legal hold on `blog_content.blog_posts` does not cover `blog_content.blog_revisions`. See `docs/awcms/data-lifecycle.md`.
+- 768e93f: The SEO admin write routes (defaults, redirect rules, import, URL-change capture, redirect settings and 404 observations) now run on the tenant route factory, so the default per-principal rate limit applies to them (ADR-0193 step 4, wave 4). Permission checks, idempotency, audit rows and responses are unchanged, except that an invalid body, id or query value is answered after the permission check (the redirect lifecycle route still answers its input refusals first). A machine credential that sends a refused body to the lifecycle route now gets `403` instead of `400`.
+- 6b3f159: Approving a payout account now asks for the account number again (#959, owner decision of
+  31 December 2026). Payroll stays switched off.
+  
+  - `POST /api/v1/hr-payroll/payout-accounts/{id}/approve` requires a body with
+    `accountNumber`. A number that does not match is `409 PAYOUT_ACCOUNT_NUMBER_MISMATCH`,
+    audited without the number. One login gets 5 wrong numbers in an hour, then `429`.
+  - An account that another employee has stays allowed. The approval is first answered
+    `409 PAYOUT_ACCOUNT_SHARED_UNCONFIRMED` and goes through with
+    `acknowledgeSharedAccount: true`.
+  - The approval needs the payout account keys (`503` without them).
+  - A person who has revealed an account number, under any login, may not approve
+    it (`403 PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`).
+  - An approval is refused (`403 PAYOUT_ACCOUNT_NOT_INDEPENDENT`) when the
+    proposer or the approver is, or was, paid to the number and the account is for
+    another employee.
+- 82b72cd: A tenant can store its own provider app for Instagram, Facebook or TikTok (Issue #2358, `sql/1410`). `PUT /api/v1/channel-accounts/provider-apps/{provider}` takes the app id and the app secret, and `DELETE` removes both. The secret is encrypted in the channel secret vault, is never returned, and only the token job's database role can read it. Both calls need the new permission `channel_accounts.provider_apps.configure`, an enrolled MFA factor, a fresh step-up and an `Idempotency-Key`; a support session and a machine credential are refused. `DELETE` also works while channel accounts are switched off. No admin screen and no connector uses the app yet, and every provider stays switched off.
+  
+  **After you upgrade:** run `bun run identity-access:permissions:backfill` so tenants that exist already get the new permission.
+- 903fcc9: What a regular payroll run has to be told before it can be calculated (Issue #960, owner decisions of 1 January 2027), behind the switch that keeps payroll off (`sql/1510`, `sql/1511`). `POST /api/v1/hr-payroll/pay-rule-sets` now requires `countsInGross` and `countsInTaxable` for an `earning` set, accepts `ruleBase` (`gross` or `taxable`) for other sets, which is needed before they take a rule other than `fixed`, and accepts `deduction` sets that take the code of a published deduction type. A set with a confirmed retirement takes no new draft and no publication (409 `PAY_RULE_SET_RETIRED`). New: `GET`/`PUT /api/v1/hr-payroll/pay-calculation-settings`, and the two-person dated retirement of a set under `/api/v1/hr-payroll/pay-rule-sets/{id}/retirement` with the new high-risk permission `hr_payroll.rules.retire`, which is not granted to any role and conflicts with approving a run. No regular run is calculated yet.
+- bb0ca6e: Pay rule sets and versions can be written through `/api/v1/hr-payroll/pay-rule-sets`
+  (Issue #958, `sql/1380`, `sql/1381`): one person drafts and edits, another publishes, with
+  the new permissions `hr_payroll.rules.read`, `.create` and `.publish` (the last one needs an
+  enrolled factor and a recent step-up). A publication names the revision that was read and records one decision,
+  with a reason, for every affected run that is finalized by then: an end of the version does
+  not shorten that list, and the pay date or the month counts where the rule is selected by it.
+  The database compares the two under the lock of a finalization, and refuses a version that is
+  published by its author, its last editor or a support session. At most 200 sets per tenant and
+  500 versions per set, and 200 decisions with a reason of 250 characters per publication. No permission is granted to a role by the
+  migration. Payroll stays switched off, a run is still not calculated, and no rate is shipped.
+- fa27f38: Workflow history is kept 1,825 days instead of 24 months (`sql/1480`, owner decision of 1 January 2027 on Issue #1397, amending ADR-0185). It applies to finished approval instances and ended delegations. The 120-month floors of HR corrections and procurement documents, the referrer rule, legal holds and the grants are unchanged, and `workflow:purge` stays off until it is enabled. The dry-run breakdown renames its two `24m` figures to `PastPeriod` (telemetry `breakdown_instancesFinishedPastPeriod`, `breakdown_delegationsEndedPastPeriod`).
+- 8a62537: `/admin/channel-accounts` has a "Connect" button for a provider whose publishing OAuth connector is installed, for a person who may register accounts. The OAuth callback now answers a browser page load with `303` to the screen and one result code (`?connect=pending|denied|invalid|unavailable`); other callers get the same JSON as before. The provider table also reports an installed connector as installed (it never did). Under an authorization that names its account, `externalId` of `POST accounts` is optional and taken from it, and the screen offers to move an already registered account to a new authorization.
+- 63d7417: Payroll runs, second slice (Issue #960), behind the switch that keeps payroll off: `POST /api/v1/hr-payroll/runs/{id}/calculate` calculates a draft reversal. The database writes the negation of every line of the original and, when the original was paid, one claim per employee over what they received. It takes no body, applies no rate or rule, and is refused for the person who asked for the reversal and for a person the run pays. A regular or off-cycle run is still not calculated.
+  
+  `sql/1460` adds the permission `hr_payroll.runs.calculate`, granted to no role, and lets the application insert run lines.
+- 1b226ce: After a restore, a person whose password or MFA changed after the backup was made has to set it up again: `erasures:replay` takes the old password away, and after an MFA change the factor and its recovery codes too (ADR-0209, Refs #2437). Migration `sql/1370` records each change (person, tenant and time, no secret) in the ledger of executed erasures; a password or second factor can now only be changed in a transaction with a tenant set. `bun run identity:reset-link --tenant=<code> --user=<tenant user id>` prints a one-time reset link for an account without a working mailbox. Replay a list that holds the new kinds with this release or a later one. Migration `sql/1372` links accounts that had no principal. Such an account can now be reached by tenant switch and tenantless sign-in, and a change of its password is recorded. The migration stops when two accounts of one tenant share an address and one of them is not linked; run `bun run identity:principals:preflight` first.
+- 33c4491: The web role no longer reads channel ciphertext from the table (`sql/1340`, Issue #2352, the second of two releases). `awcms_app` keeps `SELECT` on every column of `awcms_channel_secrets` except `ciphertext`, and still stores, replaces and erases credentials. The web process reads webhook signing secrets through the function of `sql/1085`; the temporary table fallback is removed.
+  
+  **Before you upgrade:**
+  
+  - Run 12.1.0 first. A version older than 12.1.0 that is still running after the migration refuses signed webhooks.
+  - With `CHANNEL_ACCOUNTS_ENABLED=true`, set `WORKER_DATABASE_URL` to the `awcms_worker` login. Without it, `email:dispatch`, `whatsapp:dispatch` and `whatsapp:media:fetch` run as `awcms_app` and cannot open a tenant's channel credential. They hold what waits; an e-mail older than one hour fails. `security:readiness` fails for that setup.
+- 91ee7d3: Pay rule sets are typed (Issue #960, owner decision of 1 January 2027), behind the switch that keeps payroll off: `POST /api/v1/hr-payroll/pay-rule-sets` now requires `elementKind` (`earning`, `withholding` or `employer_contribution`) and `elementCode`, and answers carry both (`null` for a set created before). They never change, and a run line that names a version of the set has to carry them (`sql/1490`). `deduction` was not accepted in this step (see the later changeset), and the element code `base_pay` is reserved. No route calculates a regular run yet; the open decisions are listed in section 7.3 of `docs/awcms/hr-payroll.md`.
+- dca8359: The comment moderation, office and profile routes now run on the tenant route factory, so the default per-principal rate limit applies to their writes (ADR-0193 step 4, wave 5). Permission checks, idempotency, audit rows, soft delete and responses are unchanged, except that an invalid body, a body that is too large and an invalid query value are answered after the session and permission checks: a dead session gets `401`, and an allowed caller leaves a decision-log row (the `moderate` and `bulk-moderate` routes still answer their input refusals first). A machine credential that sends a refused input to one of those two now gets `403` (`401` for a revoked one) instead of `400` or `413`.
+- ddaf59f: Payroll runs, first slice of the lifecycle (Issue #960), as API routes behind the switch that keeps payroll off. A draft is created and cancelled, a calculated run is approved, finalized and recorded as paid by the people the segregation mode allows, a finalized or paid run is reversed, and a period is locked for good. A reversal is not cancelled by a person the original run pays or by the person who paid it, and whoever cancelled a reversal of a run does not record its payment. Approving, finalizing, paying and reversing need an enrolled factor and a recent step-up; locking a period needs a recent step-up from a person who has a factor. Answers, audit rows and events carry no amount. Nothing calculates a run yet, so outside the tests a run ends as a draft or is cancelled.
+  
+  `sql/1400` adds seven permissions, granted to no role, and lets the application write runs and their events. The declared separation rule for the segregation mode named `runs.finalize`, a permission that never existed; it now names `runs.finalise`.
+- 2a24994: `hr_payroll`: `POST /api/v1/hr-payroll/runs/{id}/calculate` now also calculates a draft or
+  calculated regular run (Issue #960, `sql/1530`, `sql/1531`): base pay from the approved
+  compensation, prorated by calendar days, then the published pay rules. What cannot be
+  settled becomes a finding, and a run with a finding is not approved. A monthly period has to
+  be exactly one month, and a regular run is refused at creation for any other. `terminatedOn` is the last working day and is paid. Approval and
+  finalization of a regular run need the record of its calculation and are refused when the
+  people, dates, terms, compensation, settings or rules changed since, and approval,
+  finalization and payment when a person in the run has a processing restriction in force.
+  New read `GET /api/v1/hr-payroll/runs/{id}/calculation` (`hr_payroll.run_lines.read`, audited).
+  Payroll stays switched off until the DPIA addendum is recorded. Nothing moves money.
+
+### Patch Changes
+
+- 7e8c55d: `bun run ci:evidence:verify` reads the CI evidence of a commit back and says whether it still describes that commit. Without `--file` it exits 0 only when the newest CI run of the commit concluded with success and its record says that every job succeeded. With `--file` it judges a file without asking for the run (#2056).
+- b0ddcf9: Deletion by age now keeps the data-subject request records about a person whose processing is restricted. The archive marks each row it has written, so a held or undecided record is skipped by itself instead of holding back every younger one, and only an archived row is purged (ADR-0203, Closes #2463). Migration `sql/1320` adds the mark, its column grant, a guard that keeps the application role from setting it, and a database floor for the worker (marked, decided and at least 730 days old). Migration `sql/1321` makes lead retention and its notice also hold the surviving lead of a merge when only the absorbed lead is linked to a restricted person. The follow-up task purge reads the live merge records too, so the hold stays when erasing an absorbed lead has cleared its pointer. Out of scope, and documented: rows that are not tied to a person without a new identity rule, and records of authority and of who acted (delegated access grants, workflow instances and history).
+- 95eeb1d: 33 legacy tables now state why they need no age-based retention descriptor: what bounds each one and what can still make it grow (Issue #1397). The retention debt list shrinks from 74 to 41 tables. No schema or behavior change.
+- 3f82962: The scheduled purge of tax snapshots now also looks at the tax date, as the database does. Before, one snapshot dated far ahead of the day it was written would have made the purge of that tenant fail on every run, from about 2037. Such a snapshot now stays until its tax date is old enough, and the snapshots written after it wait with it. No snapshot is deleted earlier than before (#1447).
+- ed766ab: A website withdrawal now closes its conversation in the staff inbox. `website_engagement` records the aggregate type `website_engagement.submission`, but the inbox read `website_engagement_submission` (since v10.12.0): the database refused the change, the delivery dead-lettered, the 48-hour sweep did not select the event, and a projection rebuild stopped at it. The system sent no message to anyone through the inbox, which has no send path; staff saw the conversation as still open.
+  
+  `sql/1550` re-creates `awcms_inbox_conversations_state_provenance` with the producer's value and settles, once, every website conversation whose withdrawal is already stored.
+  
+  Operator action: run `bun run db:migrate` and deploy the application and the workers together. Nothing else is required. Old dead-lettered deliveries of `omnichannel_inbox.conversation_projector` may be replayed to clear them (`POST /api/v1/domain-events/deliveries/{id}/replay`); a replay changes no conversation.
+- 25027f7: A payroll run line can record the pay rule version it used (Issue #958, `sql/1350`). The
+  database accepts a published version of the tenant only, a line of a reversal repeats the
+  version of the line it negates, and publishing a version writes a digest of its terms that
+  is checked when a line names it. The totals digest of a run covers the recorded version
+  (`sql/1351`); runs calculated earlier keep their digest. Payroll stays switched off, no route writes runs or rules,
+  and no rate is shipped.
+- 81f4aed: `bun run idn-regions:import -- --commit` records a dump that fails validation as a `rejected` dataset, with the reasons, as its documentation already said. Until now the command only printed them, so the admin screen could not show a failed import. The rejected row has its own code (`…-rejected`), so the same dump can still be imported once the cause is fixed, and a region code with an unknown shape is listed as a problem instead of ending the command with an error (#768).
+- e349341: Deletion by age now also keeps an invitation nobody accepted and a registration request without an account while their address is a login or email identifier of a person whose processing is restricted (ADR-0203, Refs #2463). A changed address is missed and a shared address is kept longer. Migration `sql/1300` lets the worker read the invited address.
+- 76ad9a7: A session completed with a second factor now keeps the origin of the sign-in that created the MFA challenge or enrollment grant (ADR-0088). A challenge or grant with no recorded origin yields a session that cannot switch tenants. Adds `sql/1440`.
+- a15bd22: Deletion by age now keeps the visit events and sessions of an account, and the author details of a registered author's aged comments, while that person's processing is restricted (ADR-0203, Refs #2463). Anonymous visits and comments name no account and are purged as before.
+- c93df3e: `deploy/cron/awcms.crontab` now schedules `channel-accounts:authorization-notice`, so an installation from that file sends the e-mail about a channel authorization that ended. The file still does not schedule every declared job; its header now says so, and `ops/awcms-jobs.crontab` is the complete list. If you installed the file by hand, copy the new line to your crontab.
+- ec5fc86: In the admin and on the public account pages (sign-in, registration, password, invitation), keyboard focus goes back to the button that started an action when the reader cancels the question or the action fails. The button is disabled while the action runs, so the browser could not return the focus, and a keyboard user had to start again at the top of the page.
+- acb3e79: The "No hardcoded secret" readiness check now reads the files directly under `src/` and `scripts/`, which its pathspecs left out. It also reads a quoted key (including in `package.json`), a `string`-annotated declaration and a literal wrapped to the next line. Lines that were labels, messages or fixtures are excluded narrowly; the remaining limits are listed in the source comment.
+- 237e726: After a restore, `erasures:replay` also revokes again the role grants, business-scope assignments, machine credentials and delegated access grants that were revoked after the backup was made (ADR-0208, Refs #2437). A scope assignment that is a person's last scope limit is left in place and reported. Migration `sql/1330` records these revocations in the ledger of executed erasures and `sql/1331` adds the ones already revoked. Run `db:migrate` on a restored database before the replay.
+- a206629: Deletion by age now keeps the form drafts an account created, the invitation it accepted and the registration request it was created from while that person's processing is restricted (ADR-0203, Refs #2463). Migration `sql/1290` lets the worker read the accepting account of an invitation.
+- ec1cc22: `security:readiness`: the critical check "No hardcoded secret" no longer fails on
+  15 lines that hold a label, a path, a role name or a placeholder. Each new
+  exclusion requires a specific shape, and the scan now reads every match on a
+  line that does not overlap an earlier one, instead of the first one only.
+- a5ae4ca: The table picker in the dry-run plan form on `/admin/data-lifecycle` now lists the tenant-scoped tables. Its options were rendered from registry rows without unwrapping the descriptor, so every option had an empty value and text.
+- 481f561: Payroll runs (Issue #960, finding PS-12), behind the switch that keeps payroll off: finalize and pay answer `409 RUN_PAYOUT_ACCOUNT_CHANGED` when a payout account of an employee the run pays was put in force, or one in force was retired, after the run was approved. Only if no money was sent: cancel an approved run or reverse a finalized one, then calculate and approve a new run. How to record a payment already made is an open question before payroll is switched on. A reversal is never refused for this. `sql/1470` holds the rule in the database.
+- 49cfa5e: The Telegram, omnichannel inbox, site search, email suppression, email templates, site profile, comment moderation, follow-up, region dataset, WhatsApp and social publishing admin screens now show the texts written by their browser scripts (questions, prompts, busy labels, status lines and failure notices) in the reader's language. The sign-out busy label no longer falls back to English. On the converted screens, an action whose question has no text is not taken. In Indonesian, the retire and rollback questions of the theming screen now use the same verbs as their buttons (Issue #2232).
+- 146d10f: After a restore, an account whose second factor changed after the backup now has
+  to enroll a new factor before it is signed in (#2437, ADR-0209), also through
+  single sign-on and whatever the tenant's MFA policy says. Sign-in answers
+  `MFA_ENROLLMENT_REQUIRED` with an enrollment grant, or `403 MFA_DISABLED` where
+  `AUTH_MFA_ENABLED` is off. A person who is also in another tenant needs their
+  password to enroll after single sign-on. Grants and MFA challenges from before
+  the replay are refused. Migration `sql/1420` adds the column that holds the
+  requirement; apply it before `erasures:replay`.
+- f446cfe: Document proposed OCI and rootless Podman compatibility matrix (#2507). Docker/Coolify/CI and deployment unchanged; runtime NOT_RUN.
+- 1718bde: `omnichannel_inbox`: a conversation of another module's source keeps the key of that module (`source_module`, `sql/1371`), and the SLA job applies consent changes and erasures only of that module, also after the interaction has left the event log. An erasure now closes a conversation even when a newer consent change was applied first (Refs #2322).
+- 802277b: Restrict what the `awcms_worker` database role can write (`sql/1540`). For that role: a consent or erasure event of a module's inbox source now needs a registration per event type in `awcms_inbox_worker_reply_sources`, as the reply event does; a Telegram consent event is not accepted; a website withdrawal event is accepted only for a submission stored as withdrawn; the insert on `awcms_domain_events` is a column grant without `id`, `event_sequence` and `recorded_at`; and an inbox conversation can be deleted only 30 days after its last inbound message, a time the role cannot move backwards.
+  
+  Action for derived apps: a worker job that appends a neutral consent or erasure event must add its registration row (with `event_type`) in a migration. Custom worker code that appends Telegram consent events or supplies `id`, `event_sequence` or `recorded_at` is now refused.
+- e557648: Documentation: the payout account key rotation is now two steps. The new key is first deployed as the second entry of `HR_PAYOUT_ENCRYPTION_KEYS` (the first key still writes), so every process can read rows under it; only then is it moved to the first place and the rekey runs. The data-lifecycle reason for the IDN administrative regions dataset table now also covers rejected imports (one row per imported file and one per rejected file).
+- 4f8568a: Approving a pay proposal asks for a recent step-up, as ADR-0141 section 6 requires.
+  Publishing and retiring a payroll deduction type ask for it too. A session whose last
+  second-factor check is too old gets 403 `STEP_UP_REQUIRED` and nothing is decided.
+  Rejecting a pay proposal needs the enrolled factor only, as before. Payroll stays switched off.
+- 07b2a4a: `DELETE /api/v1/seo/redirects/{id}` checks the 500-character limit on `reason` before it writes. A longer reason was answered with `400` after the rule had already been soft-deleted and audited; it now changes nothing.
+- 2b7b677: ADR-0203 (restriction of processing) is accepted. The payroll DPIA now says that commission asks for a restriction and payroll does not yet; its version stays 2.1, so no adoption has to be repeated. Nothing in the application changes (Refs #2403).
+- 068021d: Deletion by age now keeps, while a person's processing is restricted, their newsletter subscriptions, erasure notices, settled commission intake requests, and leads and follow-up tasks linked to their profile (ADR-0203, Refs #2463). Migrations `sql/1310` and `sql/1311` add the column grants and replace the two lead retention functions.
+- c848268: Tests only: the two-process access revocation test no longer picks ports that the operating system gives to outgoing connections, and it tries again when a port is taken. A required check on `main` failed once because of this.
+- bdce290: The SEO, theming, subject requests, reporting, media library, push notifications and data lifecycle admin screens now show the texts written by their browser scripts (questions, prompts, busy labels, status lines and failure notices) in the reader's language. The default busy label of the shared admin save helper follows the reader's language too. On the converted screens, an action whose question has no text is not taken (Issue #2232).
+- 1875606: The `awcms_worker` database role can append a reply event of a module's inbox source (`awcms.inbox_source.reply.recorded`) only when that source and module are registered in the new table `awcms_inbox_worker_reply_sources` (`sql/1520`), which only migrations write and which is empty. A source module whose worker job records replies must add its row in a migration; replies recorded on the request path are unchanged.
+- de42613: Proposed amendment to ADR-0161: which reads may use a database replica, how the lag is measured, and the test that proves it. Documentation only; it is not accepted yet (Issue #2474).
+- 217c8aa: `POST` and `PATCH /api/v1/blog/posts` and `/pages` now refuse a gallery `caption` that is not a string with 400 and name the field, in `bodyPortableText` and in `contentJson.blocks`. Before, `true`, a number other than 0, a list or an object there ended in a server error in `bodyPortableText`, and `false` or `0` was stored. A missing or null caption is still accepted (Issue #2217).
+
 ## 12.1.0
 
 ### Minor Changes
