@@ -312,12 +312,18 @@
     {
       "key": "hr_payroll",
       "name": "HR Payroll",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "status": "experimental",
       "type": "domain",
       "dependencies": ["tenant_admin", "identity_access", "hr_workforce"],
       "capabilitiesProvided": [],
-      "capabilitiesConsumed": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "processing_restriction",
+          "providedBy": "data_lifecycle",
+          "optional": false
+        }
+      ],
       "permissionCount": 28,
       "navigationCount": 0,
       "jobCount": 0,

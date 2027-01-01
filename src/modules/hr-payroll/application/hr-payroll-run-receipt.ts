@@ -27,8 +27,13 @@ export const RUN_RECEIPT_KEYS = [
  * `OTHER_RUN_IN_PERIOD`: another run of the period can hold the same employees, and one of
  * the two is `off_cycle`. The database refuses to pay an employee twice between two
  * regular runs only, so a person has to compare them.
+ * `CALCULATION_FINDINGS`: the calculation left findings (`GET /runs/{id}/calculation`);
+ * the run cannot be approved, and without a line it kept its state.
  */
-export const RUN_WARNINGS = ["OTHER_RUN_IN_PERIOD"] as const;
+export const RUN_WARNINGS = [
+  "OTHER_RUN_IN_PERIOD",
+  "CALCULATION_FINDINGS"
+] as const;
 export type RunWarning = (typeof RUN_WARNINGS)[number];
 
 export function toRunReceipt(

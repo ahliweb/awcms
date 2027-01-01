@@ -102,6 +102,8 @@ yet — there is no finance/inventory/HR-payroll module yet):
 | `hr_payroll.runs`                     | `awcms_hr_payroll_runs` (built)                                                | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.run_lines`                | `awcms_hr_payroll_run_lines` (built)                                           | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.run_events`               | `awcms_hr_payroll_run_events` (built)                                          | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_calculations`         | `awcms_hr_payroll_run_calculations` (built)                                    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_findings`             | `awcms_hr_payroll_run_findings` (built)                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.recovery_approvals`       | `awcms_hr_payroll_recovery_approvals` (built)                                  | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.deduction_types`          | `awcms_hr_payroll_deduction_types` (built)                                     | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.payout_accounts`          | `awcms_hr_payout_accounts` (built; period after retirement decided, not built) | `hr_payroll`     | `delegated` | `financial_tax`         |

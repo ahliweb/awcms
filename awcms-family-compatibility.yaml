@@ -265,7 +265,7 @@ contracts:
     staff_availability: "1.0.0"
     # processing_restriction is owned (provided) by the base `data_lifecycle` module
     # and consumed by `hr_workforce` (#2403): may the data of this person be used?
-    processing_restriction: "2.0.0"
+    processing_restriction: "2.1.0"
     # commission_accrual is owned (provided) by the base `hr_commission` module
     # (#951) and bound by a downstream sale-attribution adapter at its own
     # composition root. 1.1.0 since #1109: `void` (reverse an accrual by source

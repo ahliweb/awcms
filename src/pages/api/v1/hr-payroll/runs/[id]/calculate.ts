@@ -1,9 +1,11 @@
+import { processingRestrictionPortAdapter } from "../../../../../../modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   prepareDecision,
   runIdempotent,
   type DecisionPrepared
 } from "../../../../../../modules/hr-payroll/application/hr-payroll-route-support";
+import { calculateRegularRun } from "../../../../../../modules/hr-payroll/application/hr-payroll-run-calculation-store";
 import { calculateReversalRun } from "../../../../../../modules/hr-payroll/application/hr-payroll-run-lifecycle-store";
 import {
   projectStoredRunBody,
@@ -15,10 +17,13 @@ import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/h
 
 /**
  * `POST /api/v1/hr-payroll/runs/{id}/calculate` — calculate a draft reversal from the run
- * it undoes. It takes no body (400 for any field): every line follows from the original. Refused with 403 for
- * whoever asked for the reversal and for a person the run pays, also under another login,
- * and with 409 for a run that is not a reversal or no longer a draft. High-risk, with an
- * `Idempotency-Key` and audited without an amount. It approves and pays nothing.
+ * it undoes, or a draft or calculated regular run from the approved pay and the published
+ * rules (again if need be). It takes no body (400 for any field): nothing of a line comes
+ * from the caller. Refused with 403 for a person the run pays, also under another login,
+ * and on a reversal for whoever asked for it; 409 for an off-cycle run or a run in another
+ * state. A calculation that could not settle something answers 200 with the warning
+ * `CALCULATION_FINDINGS`; such a run is not approved. High-risk, with an `Idempotency-Key`
+ * and audited without an amount. It approves and pays nothing.
  */
 export const POST = defineTenantRoute<DecisionPrepared>({
   workClass: "interactive",
@@ -44,18 +49,37 @@ export const POST = defineTenantRoute<DecisionPrepared>({
       auth.context.tenantUserId,
       { id },
       async () => {
-        const result = await calculateReversalRun(
+        const actor = {
+          actorTenantUserId: auth.context.tenantUserId,
+          correlationId: locals.correlationId
+        };
+        const reversal = await calculateReversalRun(tx, tenantId, actor, id);
+
+        if (
+          reversal.outcome !== "refused" ||
+          reversal.reason !== "calculation_not_available"
+        ) {
+          return reversal.outcome === "ok"
+            ? { status: 200, body: toRunReceipt(reversal.run) }
+            : runRefusal(reversal);
+        }
+
+        const result = await calculateRegularRun(
           tx,
           tenantId,
-          {
-            actorTenantUserId: auth.context.tenantUserId,
-            correlationId: locals.correlationId
-          },
-          id
+          actor,
+          id,
+          processingRestrictionPortAdapter
         );
 
         return result.outcome === "ok"
-          ? { status: 200, body: toRunReceipt(result.run) }
+          ? {
+              status: 200,
+              body: toRunReceipt(
+                result.run,
+                result.hasFindings ? ["CALCULATION_FINDINGS"] : []
+              )
+            }
           : runRefusal(result);
       },
       projectStoredRunBody

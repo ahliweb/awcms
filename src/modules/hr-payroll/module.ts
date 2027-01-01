@@ -4,10 +4,9 @@
  * The segregation-of-duties mode of a tenant, compensation versions, the payroll
  * calendar, deduction types, pay rule sets and versions, payout accounts (Issue #959),
  * and runs with their lines. A run is created, cancelled, approved, finalized, paid and
- * reversed here (Issue #960). Only a reversal is calculated, from the lines it negates.
- * Nothing calculates a regular or off-cycle run, so outside a test there is no run to
- * reverse: that is a later slice of #960, with the engine of #958 and the payout accounts
- * of #959. `README.md` is the map of the code.
+ * reversed here (Issue #960). A regular run is calculated from the approved pay and the
+ * published rules, with findings for what is not settled; a reversal from the lines it
+ * negates. Nothing calculates an off-cycle run. `README.md` is the map of the code.
  *
  * ## It is switched off
  *
@@ -40,6 +39,8 @@ const PAYOUT_ACCOUNTS = "awcms_hr_payout_accounts";
 const RUNS = "awcms_hr_payroll_runs";
 const RUN_LINES = "awcms_hr_payroll_run_lines";
 const RUN_EVENTS = "awcms_hr_payroll_run_events";
+const RUN_CALCULATIONS = "awcms_hr_payroll_run_calculations";
+const RUN_FINDINGS = "awcms_hr_payroll_run_findings";
 const DEDUCTION_TYPES = "awcms_hr_payroll_deduction_types";
 const RECOVERY_APPROVALS = "awcms_hr_payroll_recovery_approvals";
 const RULE_SETS = "awcms_hr_pay_rule_sets";
@@ -68,7 +69,10 @@ const RUN_PRIVILEGE_REASON =
   "sql/1153, sql/1400: a run is born a draft and moves forward by its triggers, which also hold the columns; it is never deleted, and awcms_worker holds nothing.";
 
 const RUN_LINE_PRIVILEGE_REASON =
-  "sql/1153, sql/1460: a line is written by the calculation of its run and held by its trigger; nothing is deleted, awcms_app holds no UPDATE yet and awcms_worker holds nothing.";
+  "sql/1153, sql/1460, sql/1530: a line is written by the calculation of its run and held by its trigger; nothing is deleted, awcms_app may update removed_at only (a column grant) and awcms_worker holds nothing.";
+
+const CALCULATION_PRIVILEGE_REASON =
+  "sql/1530: the record of a calculation and its findings are append-only; awcms_app reads and inserts, awcms_worker holds nothing.";
 
 const SCREEN_REASON =
   "API only (Issue #957): payroll is switched off until the DPIA addendum is approved, and its screens come with a later slice of Issue #960";
@@ -164,15 +168,24 @@ const SALARY_CONFLICT =
 export const hrPayrollModule = defineModule({
   key: HR_PAYROLL_MODULE_KEY,
   name: "HR Payroll",
-  version: "0.5.0",
+  version: "0.6.0",
   // `experimental` while it has no admin screen (ADR-0021 criterion 1).
   status: "experimental",
   // Follows the hr_* modules it builds on (Issue #1465).
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. A run is created as an empty draft, cancelled, approved, finalized and recorded as paid, a reversal is requested, calculated from the run it undoes and finalized, and a period is locked (Issue #960); each step names the calculation it read where one exists, and paying records a fact and moves no money. Nothing calculates a regular or off-cycle run or writes its lines yet, so only a reversal gets past draft. The database holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid. A caller confined to a business scope reads no pay. Payout accounts hold the bank or wallet account of an employment: the number is stored encrypted, with a keyed hash and a mask, one person adds it and another approves it, never the person who is paid, and one number is shown in clear only through its own permission, with a step-up, a limit and an audit row (Issue #959, ADR-0137). Nothing is paid to them yet. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every affected run that is finalized by then; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal, and a run finalized later is not covered yet (Issue #960). A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. A set declares whether its earning counts in the gross and the taxable base, or which of the two its rules are computed from; the tenant states the same for base pay and the unit a prorated amount is rounded to; a set is retired from a date by two people (Issue #960). Nothing reads these yet. Calculation of a regular run, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. A run is created as an empty draft, cancelled, approved, finalized and recorded as paid, a reversal is requested, calculated from the run it undoes and finalized, and a period is locked (Issue #960); each step names the calculation it read where one exists, and paying records a fact and moves no money. A regular run is calculated from the approved pay and the published rules: base pay prorated by calendar days, then the rules, and a finding instead of a line wherever something is not settled; a run with a finding is not approved. Nothing calculates an off-cycle run. The database holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid. A caller confined to a business scope reads no pay. Payout accounts hold the bank or wallet account of an employment: the number is stored encrypted, with a keyed hash and a mask, one person adds it and another approves it, never the person who is paid, and one number is shown in clear only through its own permission, with a step-up, a limit and an audit row (Issue #959, ADR-0137). Nothing is paid to them yet. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every affected run that is finalized by then; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal, and a run finalized later is not covered yet (Issue #960). A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. A set declares whether its earning counts in the gross and the taxable base, or which of the two its rules are computed from; the tenant states the same for base pay and the unit a prorated amount is rounded to; a set is retired from a date by two people (Issue #960). The calculation reads them and stores what it used with the run. Payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
+  /**
+   * ADR-0203: calculating, approving, finalizing and recording the payment of a run ask
+   * whether the processing of a person in it is restricted.
+   */
+  capabilities: {
+    consumes: [
+      { capability: "processing_restriction", providedBy: "data_lifecycle" }
+    ]
+  },
   type: "domain",
   api: {
     openApiPath: "openapi/modules/hr-payroll.openapi.yaml",
@@ -261,7 +274,7 @@ export const hrPayrollModule = defineModule({
       activityCode: "runs",
       action: "calculate",
       description:
-        "Calculate the draft reversal of a payroll run that somebody else requested — audited, high-risk"
+        "Calculate a draft or calculated regular payroll run, or the reversal of a run that somebody else requested — audited, high-risk"
     },
     {
       activityCode: "runs",
@@ -453,6 +466,16 @@ export const hrPayrollModule = defineModule({
       table: RUN_LINES,
       appMay: ["SELECT", "INSERT"],
       reason: RUN_LINE_PRIVILEGE_REASON
+    },
+    {
+      table: RUN_CALCULATIONS,
+      appMay: ["SELECT", "INSERT"],
+      reason: CALCULATION_PRIVILEGE_REASON
+    },
+    {
+      table: RUN_FINDINGS,
+      appMay: ["SELECT", "INSERT"],
+      reason: CALCULATION_PRIVILEGE_REASON
     }
   ],
   // docs/awcms/hr-payroll.md section 7.5.
@@ -576,6 +599,28 @@ export const hrPayrollModule = defineModule({
         "The record of who did which step of a run, append-only. It stays as long as the run.",
       indexColumns: ["tenant_id", "run_id", "seq"],
       cursorColumn: "occurred_at"
+    }),
+    retained({
+      key: "hr_payroll.run_calculations",
+      tableName: RUN_CALCULATIONS,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "A few rows per run, at most fifty.",
+      deletionWhy:
+        "The settings and rule versions a run was calculated with, so that a payment can be explained. It stays as long as the run.",
+      indexColumns: ["tenant_id", "run_id", "attempt"],
+      cursorColumn: "created_at"
+    }),
+    retained({
+      key: "hr_payroll.run_findings",
+      tableName: RUN_FINDINGS,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "A row per employee or rule set that a calculation could not settle.",
+      deletionWhy:
+        "Why a person was not paid by a calculation. It stays as long as the calculation it belongs to.",
+      indexColumns: ["tenant_id", "calculation_id", "id"],
+      cursorColumn: "created_at"
     }),
     retained({
       key: "hr_payroll.recovery_approvals",
@@ -787,6 +832,31 @@ export const hrPayrollModule = defineModule({
       erasure: "retain_under_obligation",
       rationale:
         "What a person was paid, line by line. The export hands it out only to a caller who also holds `hr_payroll.run_lines.read`, withholds it and says so otherwise, and records the read as a sensitive read. The person is reached through the employment (`profile_id` only). `payee_tenant_user_id` is the login the line recorded so that nobody approves their own pay later; `created_by` and `removed_by` name whoever wrote or removed the line. None is a subject column. No name, identifier, contact or free text is stored. Frozen from the approval of the run and kept under the employer's labour and tax obligations, so an erasure does not rewrite it."
+    },
+    {
+      key: "hr_payroll.run_calculations",
+      tableName: RUN_CALCULATIONS,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "The settings and rule versions of one calculation of a run: terms of everybody, no employee who is paid and no amount of pay. A person appears only as the stamp of whoever calculated."
+    },
+    {
+      key: "hr_payroll.run_findings",
+      tableName: RUN_FINDINGS,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [],
+      subjectVia: {
+        column: "employment_id",
+        parentKey: "hr_workforce.employments",
+        parentColumns: ["profile_id"]
+      },
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "Why a calculation did not pay a person: a code, no amount and no free text. The export names the table as withheld, and whoever answers the person reads it from the calculation of the run, which needs `hr_payroll.run_lines.read`. Kept with the run."
     },
     {
       key: "hr_payroll.runs",

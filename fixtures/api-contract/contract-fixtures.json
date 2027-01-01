@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "ab945f9e08d5d6e574a0785acd46dd5fccab2091a5e72b0af3a2b980647d4199",
-  "contentSha256": "924ad7f572846119b7ce2b55e7f82ff91fe1ef31926d96a9cc41ce5540c3f617",
+  "contractSha256": "6603940a43630d34d3514fabdb2e59ebb53d317010c9a7b8ac87abb2e7e1d5e6",
+  "contentSha256": "764bd5c41cd79bb18eb7644b7a4d4a99b36683597c8d560bfb0a0ad1db789583",
   "summary": {
-    "operations": 855,
-    "fixtures": 2234,
-    "declared": 149,
-    "generated": 2085,
+    "operations": 856,
+    "fixtures": 2237,
+    "declared": 150,
+    "generated": 2087,
     "skipped": 9
   },
   "sharedResponses": {
@@ -28624,6 +28624,82 @@
         }
       },
       "operationId": "hrPayrollRunCalculate"
+    },
+    "GET /api/v1/hr-payroll/runs/{id}/calculation": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "calculation": {
+                "attempt": 1,
+                "calculationRevision": 1,
+                "calculatedAt": "2027-02-20T02:05:00.000Z",
+                "calculatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                "settings": {
+                  "basePayCountsInGross": true,
+                  "basePayCountsInTaxable": true,
+                  "prorationRoundingUnit": "1"
+                },
+                "period": {
+                  "startsOn": "2027-02-01",
+                  "endsOn": "2027-02-28",
+                  "payDate": "2027-02-25"
+                },
+                "rules": [],
+                "findings": [
+                  {
+                    "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+                    "code": "compensation_missing",
+                    "employmentId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+                    "ruleSetId": null
+                  }
+                ]
+              }
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollRunCalculationRead"
     },
     "POST /api/v1/hr-payroll/runs/{id}/cancel": {
       "responses": {

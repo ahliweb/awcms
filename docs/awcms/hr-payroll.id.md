@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:976741ba84a42141e25d4bafc11dc2b1a9fc13054b627c9f354545f229f4b620 -->
+<!-- i18n-source-hash: sha256:a0cb2948dfbcacf15ee3b5fc9527acba1ef97cf75cb048ecea03673632892f59 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -968,11 +968,10 @@ sekali lagi saat penerbitan.
 `elementCode` di samping kode dan `selection_basis`. Database mewajibkan keduanya,
 mencadangkan kode `base_pay`, tidak pernah mengubahnya, dan menolak baris run yang menyebut
 versi set itu dengan jenis atau kode lain. Set yang dibuat sebelum `sql/1490` tidak punya
-keduanya dan tidak dapat diberi. **Tidak ada run reguler atau off-cycle yang dihitung:**
-tidak ada yang menerapkan set dengan sendirinya.
+keduanya dan tidak dapat diberi.
 
 **Sudah dibangun (#960, irisan kelima, `sql/1510`, `sql/1511`): hal yang harus diberitahukan
-kepada perhitungan.** Belum ada yang membacanya.
+kepada perhitungan.** Perhitungan run reguler membacanya.
 
 - **Dasar.** Set `earning` baru menyatakan `countsInGross` dan `countsInTaxable`. Set lain
   boleh menyatakan `ruleBase` (`gross` atau `taxable`), dan wajib sebelum menerima aturan
@@ -998,35 +997,74 @@ kepada perhitungan.** Belum ada yang membacanya.
   `PAY_RULE_SET_USED_AFTER_DATE`; diperiksa rute di bawah lock payroll tenant, bukan oleh
   trigger). Pemegang `rules.retire` tidak boleh menyetujui run.
 
-**Sudah diputuskan (pemilik, 1 Januari 2027), belum dibangun:** perhitungan run reguler.
+**Sudah dibangun (#960, irisan keenam, `sql/1530`, `sql/1531`): perhitungan run reguler**
+(keputusan pemilik 1 Januari 2027). `POST /runs/{id}/calculate` menerima run reguler draft
+atau terhitung, berulang bila diminta. Sakelar adendum DPIA (#1449) tetap menolak setiap
+pemanggil sampai deployment mencatat persetujuannya.
 
-- `base_pay` ditulis dari `base_amount` sebagai `earning` / `base_pay`.
-- Pendapatan dihitung lebih dulu, lalu elemen lain hanya dari dasar bruto atau kena pajak.
-- Setiap set berlaku untuk semua orang yang dibayar di periode itu. Aturan `lookup` yang
-  memerlukan kategori, yang belum dicatat, menjadi temuan.
-- Hanya gaji pokok yang diprorata, dengan hari kalender, untuk kepegawaian yang baru,
-  berakhir, atau berubah di dalam periode.
-- Gaji `daily` dan `hourly` menjadi temuan yang menahan karyawan itu.
-- Run tidak dapat disetujui selama ada temuan terbuka.
-- Jumlah tetap memakai mata uang run, yang harus sama dengan mata uang versi gaji; bila
-  tidak, menjadi temuan.
-- Set terbit tanpa pernyataan, dan set yang berakhir tanpa pemensiunan, menghentikan run.
+- **Siapa yang dibayar.** Setiap kepegawaian yang tidak dihapus, direkrut paling lambat akhir
+  periode, dan tanggal pemberhentiannya sesudah awal periode. Tanggal pemberhentian adalah
+  hari pertama masa `terminated` dan tidak dibayar.
+- **Gaji pokok** ditulis sebagai `earning` / `base_pay` dari versi gaji disetujui yang berlaku
+  pada tiap hari. Mulai, berakhir, atau berubah di dalam periode diprorata dengan hari
+  kalender; hanya jumlah demikian yang dibulatkan half up ke satuan yang ditetapkan, dan
+  baris satu orang berjumlah sama dengan total yang dibulatkan. Periode penuh memakai jumlah
+  tersimpan.
+- **Aturan.** Setiap set dengan versi terbit berlaku untuk semua orang, kecuali yang
+  dipensiunkan mulai tanggal pada atau sebelum periode dan yang versi pertamanya mulai
+  belakangan. Pendapatan lebih dulu; gaji pokok dan setiap pendapatan masuk dasar bruto dan
+  kena pajak sesuai tandanya; set lain dihitung dari dasar yang dinyatakannya. Jumlah aturan
+  tidak diprorata.
+- **Tanggal pemilihan.** `work_period`: periode. `due_date`: tanggal bayar rencana,
+  satu-satunya jatuh tempo yang dicatat. `contribution_month`: bulan awal, akhir, dan tanggal
+  bayar harus memberi jawaban yang sama.
+- **Temuan.** Yang belum pasti menjadi temuan, bukan tebakan. Temuan tentang aturan atau
+  setelan menahan seluruh run: `calculation_settings_missing`, `period_length_unsupported`
+  (bukan 28 sampai 31 hari), `no_one_to_pay`, `rule_set_undeclared`, `rule_set_ended`,
+  `rule_changes_inside_period`, `rule_set_retires_inside_period`,
+  `contribution_month_ambiguous`, `rule_needs_base_on_earning`, `rule_base_missing`,
+  `lookup_category_unknown`, `deduction_type_unusable`, `element_shared_by_sets`,
+  `rule_unreadable`. Temuan tentang orang menahan orang itu: `processing_restricted`,
+  `employment_status_undecided` (masa `on_leave` atau `suspended` menyentuh periode),
+  `compensation_missing`, `compensation_gap`, `currency_mismatch`, `pay_basis_unsupported`
+  (`daily`, `hourly`), `amount_out_of_range`, `deductions_exceed_earnings`,
+  `deduction_limit_exceeded` (potongan melebihi separuh pendapatan dikurangi pemotongan
+  pajak).
+- **Persetujuan dan finalisasi.** Run yang perhitungan terbarunya punya temuan tidak disetujui
+  (409 `RUN_FINDINGS_OPEN`, dan sebuah trigger). Persetujuan dan finalisasi ditolak bila
+  aturan yang kini berlaku berbeda dari yang dipakai: penerbitan, set baru, pemensiunan
+  terkonfirmasi, atau jenis potongan yang berubah (409 `RUN_RULES_CHANGED`). Run yang sudah
+  disetujui lalu dibatalkan dan dibuat ulang. Persetujuan, finalisasi, dan pembayaran
+  menanyakan apakah pemrosesan seseorang di run itu dibatasi (ADR-0203).
+- **Catatan.** Tiap perhitungan menyimpan setelan, periode, tanggal bayar, dan versi aturan
+  beserta tanggal pemilihannya (`awcms_hr_payroll_run_calculations`), serta temuannya
+  (`awcms_hr_payroll_run_findings`), append-only. `GET /runs/{id}/calculation` mengembalikan
+  yang terbaru dan memerlukan `run_lines.read`; pembacaannya dicatat. Baris membawa versi
+  gaji dan aturan.
+- **Ditolak:** orang yang dibayar run itu (`OWN_PAY_FORBIDDEN`), run reguler terhitung kedua
+  pada periode yang sama, periode dengan run terbayar yang sudah dibalik (run pengganti belum
+  dibangun), dan lebih dari 1000 karyawan, 20000 baris, atau 50 perhitungan untuk satu run.
 
-**Terbuka, belum diputuskan:**
+**Terbuka, belum diputuskan** (perhitungan menahan atau menolak bila bisa):
 
 1. **Run `off_cycle`.** (a) tidak dihitung dari set, baris diisi lewat rute (rekomendasi);
-   (b) pemanggil menyebut set yang dipakai.
-2. **Dua set dengan satu elemen.** (a) diizinkan, dua baris (rekomendasi); (b) ditolak. Saat
-   ini tidak ditolak.
-3. **Aturan selain `fixed` pada set `earning`.** Diterima, padahal belum ada dasar saat
-   pendapatan dihitung. Perhitungan harus menolaknya atau melaporkan temuan.
-4. **Run yang sudah dihitung atau disetujui saat pemensiunan dikonfirmasi** tidak diperiksa.
-   Finalisasi harus memeriksanya.
-5. **Setelan perhitungan diubah oleh satu orang.** Menerbitkan aturan butuh dua orang.
+   (b) pemanggil menyebut set yang dipakai. Tidak dihitung.
+2. **Dua set dengan satu elemen.** (a) diizinkan, dua baris (rekomendasi); (b) ditolak.
+   Ditahan sebagai `element_shared_by_sets`.
+3. **Aturan selain `fixed` pada set `earning`.** Ditahan sebagai `rule_needs_base_on_earning`.
+4. **Setelan perhitungan diubah oleh satu orang.** Menerbitkan aturan butuh dua orang.
+5. **Perubahan gaji, kepegawaian, atau setelan sesudah perhitungan** tidak menahan
+   persetujuan; hanya aturan dan pembatasan yang diperiksa lagi.
+6. **`on_leave` dan `suspended`,** serta apakah kepegawaian tanpa versi gaji seharusnya
+   menahan run. Keduanya menahan.
+7. **Periode yang bukan satu bulan, tanggal jatuh tempo, dan bulan iuran** tidak dicatat;
+   lihat tanggal pemilihan di atas.
 
-**Belum dibangun:** perhitungan itu sendiri, temuannya, dan penahanan persetujuan; baris mana
-yang wajib menyebut versi; tanggal pemilihan yang dicatat pada run; peninjau bernama untuk
-sebuah versi, terpisah dari penerbitnya; dan layar dengan pernyataan tanggung jawabnya.
+**Belum dibangun:** baris mana yang wajib menyebut versi pada run yang dibuat dengan cara
+lain; langkah "konfirmasi bayar" yang diaudit sebelum pembayaran diaktifkan; batas laju per
+orang untuk perhitungan; run pengganti dan netting klaim; peninjau bernama untuk sebuah versi;
+dan layar dengan pernyataan tanggung jawabnya. Penghapusan atau ekspor subjek menyebut tabel
+temuan sebagai ditahan.
 
 ### 7.4 Finalisasi, imutabilitas, dan koreksi
 

@@ -920,11 +920,10 @@ draft and again on the publication.
 `employer_contribution`; `deduction` since `sql/1510`) and `elementCode` besides its code and
 `selection_basis`. The database requires both, reserves the code `base_pay`, never changes
 them, and refuses a run line that names a version of the set with another kind or code. A set
-created before `sql/1490` has neither and cannot get one. **No regular or off-cycle run is
-calculated:** nothing applies a set by itself.
+created before `sql/1490` has neither and cannot get one.
 
 **Built (#960, fifth slice, `sql/1510`, `sql/1511`): what a calculation has to be told.**
-Nothing reads any of it yet.
+The calculation of a regular run reads them.
 
 - **Bases.** A new `earning` set states `countsInGross` and `countsInTaxable`. Another set
   may state `ruleBase` (`gross` or `taxable`), and has to before it takes a rule other than
@@ -948,35 +947,71 @@ Nothing reads any of it yet.
   used the set (409 `PAY_RULE_SET_USED_AFTER_DATE`; checked by the route under the payroll
   lock of the tenant, not by a trigger). Nobody who holds `rules.retire` may approve a run.
 
-**Decided (owner, 1 January 2027), not built yet:** the calculation of a regular run.
+**Built (#960, sixth slice, `sql/1530`, `sql/1531`): the calculation of a regular run**
+(owner decisions of 1 January 2027). `POST /runs/{id}/calculate` takes a draft or calculated
+regular run, again if asked. The switch of the DPIA addendum (#1449) still refuses every
+caller until the deployment records the approval.
 
-- `base_pay` is written from `base_amount` as `earning` / `base_pay`.
-- Earnings are computed first, then the other elements from the gross or taxable base only.
-- Every set applies to everyone paid in the period. A `lookup` rule that needs a category,
-  which is not recorded, is a finding.
-- Only base pay is prorated, by calendar days, for an employment that is new, ending or
-  changed inside the period.
-- `daily` and `hourly` pay is a finding that holds that employee.
-- A run cannot be approved while a finding is open.
-- A fixed amount is in the currency of the run, which has to equal that of the pay version;
-  otherwise it is a finding.
-- A published set without a declaration, and an ended set without a retirement, stop the run.
+- **Who is paid.** Every employment that is not deleted, was hired by the end of the period
+  and whose termination date is after its start. The termination date is the first day of the
+  `terminated` term and is not paid.
+- **Base pay** is written as `earning` / `base_pay` from the approved compensation version in
+  force on each day. A start, an end or a change inside the period is prorated by calendar
+  days; only such an amount is rounded, half up, to the stated unit, and the lines of one
+  person add up to the rounded total. A full period is the stored amount.
+- **Rules.** Every set with a published version applies to everyone, except one retired from
+  a date on or before the period and one whose first version starts later. Earnings run
+  first; base pay and each earning count in the gross and taxable base as their flags say;
+  the other sets run on the base they declare. Rule amounts are not prorated.
+- **Selection date.** `work_period`: the period. `due_date`: the planned pay date, the only
+  due date recorded. `contribution_month`: the months of the start, the end and the pay date
+  have to give the same answer.
+- **Findings.** What is not settled is a finding, never a guess. A finding about a rule or a
+  setting holds the whole run: `calculation_settings_missing`, `period_length_unsupported`
+  (not 28 to 31 days), `no_one_to_pay`, `rule_set_undeclared`, `rule_set_ended`,
+  `rule_changes_inside_period`, `rule_set_retires_inside_period`,
+  `contribution_month_ambiguous`, `rule_needs_base_on_earning`, `rule_base_missing`,
+  `lookup_category_unknown`, `deduction_type_unusable`, `element_shared_by_sets`,
+  `rule_unreadable`. A finding about a person holds that person: `processing_restricted`,
+  `employment_status_undecided` (an `on_leave` or `suspended` term touches the period),
+  `compensation_missing`, `compensation_gap`, `currency_mismatch`, `pay_basis_unsupported`
+  (`daily`, `hourly`), `amount_out_of_range`, `deductions_exceed_earnings`,
+  `deduction_limit_exceeded` (deductions above half of earnings less withholding).
+- **Approval and finalization.** A run whose newest calculation has a finding is not approved
+  (409 `RUN_FINDINGS_OPEN`, and a trigger). Approval and finalization are refused when the
+  rules that would apply now differ from those used: a publication, a new set, a confirmed
+  retirement or a changed deduction type (409 `RUN_RULES_CHANGED`). An approved run is then
+  cancelled and made again. Approval, finalization and payment ask whether the processing of
+  a person in the run is restricted (ADR-0203).
+- **The record.** Each calculation stores the settings, the period, the pay date and the
+  rule versions with their selection dates (`awcms_hr_payroll_run_calculations`), and its
+  findings (`awcms_hr_payroll_run_findings`), append-only. `GET /runs/{id}/calculation`
+  returns the newest one and needs `run_lines.read`; the read is recorded. The lines carry
+  the compensation and rule versions.
+- **Refused:** a person the run pays (`OWN_PAY_FORBIDDEN`), a second calculated regular run
+  of the period, a period with a reversed paid run (the replacement run is not built), and
+  more than 1000 employees, 20000 lines or 50 calculations of one run.
 
-**Open, not decided:**
+**Open, not decided** (the calculation holds or refuses where it can):
 
 1. **`off_cycle` runs.** (a) not calculated from sets, lines are entered by route
-   (recommended); (b) the caller names the sets.
-2. **Two sets with one element.** (a) allowed, two lines (recommended); (b) refused. Not
-   refused today.
-3. **A rule other than `fixed` on an `earning` set.** It is accepted, and no base exists
-   while the earnings are computed. The calculation has to refuse it or report a finding.
-4. **A run that is calculated or approved when a retirement is confirmed** is not looked at.
-   The finalization has to check it.
-5. **The calculation settings are changed by one person.** Publishing a rule takes two.
+   (recommended); (b) the caller names the sets. Not calculated.
+2. **Two sets with one element.** (a) allowed, two lines (recommended); (b) refused. Held as
+   `element_shared_by_sets`.
+3. **A rule other than `fixed` on an `earning` set.** Held as `rule_needs_base_on_earning`.
+4. **The calculation settings are changed by one person.** Publishing a rule takes two.
+5. **A change of pay, employment or settings after a calculation** does not hold the
+   approval; only rules and restrictions are looked at again.
+6. **`on_leave` and `suspended`,** and whether an employment without a compensation version
+   should hold the run. Both hold.
+7. **A period that is not a month, the due date and the contribution month** are not
+   recorded; see the selection date above.
 
-**Not built:** the calculation itself, its findings and the hold on approval; which lines must
-name a version; the selection date recorded on the run; a named reviewer of a version, apart
-from its publisher; and the screen with its statement of responsibility.
+**Not built:** which lines must name a version for runs made otherwise; the audited "pay
+confirmed" step before payment is switched on; a rate limit per person on calculations; the
+replacement run and the netting of claims; a named reviewer of a version; and the screen with
+its statement of responsibility. An erasure or subject export names the findings table as
+withheld.
 
 ### 7.4 Finalization, immutability and correction
 

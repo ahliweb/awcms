@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:656be2127611bace52e95eab22a05b99a6b29e7667b7896bc452434626a905a6 -->
+<!-- i18n-source-hash: sha256:064a0f544dc2eb01441ebd4618a4ad3bb72f7935cc777a712d279a3ebfb88596 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -102,6 +102,8 @@ kode — belum ada modul finance/inventory/HR-payroll):
 | `hr_payroll.runs`                     | `awcms_hr_payroll_runs` (sudah dibangun)                                                  | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.run_lines`                | `awcms_hr_payroll_run_lines` (sudah dibangun)                                             | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.run_events`               | `awcms_hr_payroll_run_events` (sudah dibangun)                                            | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_calculations`         | `awcms_hr_payroll_run_calculations` (sudah dibangun)                                      | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_findings`             | `awcms_hr_payroll_run_findings` (sudah dibangun)                                          | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.recovery_approvals`       | `awcms_hr_payroll_recovery_approvals` (sudah dibangun)                                    | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.deduction_types`          | `awcms_hr_payroll_deduction_types` (sudah dibangun)                                       | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.payout_accounts`          | `awcms_hr_payout_accounts` (sudah dibangun; jangka setelah dipensiunkan belum diputuskan) | `hr_payroll`     | `delegated` | `financial_tax`         |

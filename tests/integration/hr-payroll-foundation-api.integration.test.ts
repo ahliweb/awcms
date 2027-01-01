@@ -35,7 +35,8 @@
  *     new and a known account; a key rotation keeps every account readable; and a
  *     canary number is in no table, log line, refusal or stored reply.
  *
- * No route calculates a run yet. A run that has to be calculated is written by the
+ * The calculation of a regular run is proved in
+ * `hr-payroll-run-calculation.integration.test.ts`. Here a calculated run is written by the
  * fixtures below, through the same triggers and as another person. Payslips are not
  * built (#961), so nothing here covers them.
  *
@@ -158,6 +159,7 @@ import {
 import { POST as rekeyAccountsRoute } from "../../src/pages/api/v1/hr-payroll/payout-accounts/rekey";
 import { POST as payRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/pay";
 import { POST as reverseRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/reversal";
+import { GET as calculationRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/calculation";
 import { POST as calculateRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/calculate";
 import {
   GET as listRuns,
@@ -843,6 +845,8 @@ const calculateRun = (
     body
   });
 const payRun = runStep("pay", payRunRoute);
+const runCalculation = (token: string | null, id: string) =>
+  call(calculationRoute, "GET", `runs/${id}/calculation`, token, { id });
 const cancelRun = (
   token: string | null,
   id: string,
@@ -1194,6 +1198,12 @@ const SURFACE: {
     permission: "hr_payroll.run_lines.read",
     success: 200,
     run: async (token) => runLines(token, (await seedRun()).runId)
+  },
+  {
+    route: "runs/[id]/calculation GET",
+    permission: "hr_payroll.run_lines.read",
+    success: 200,
+    run: async (token) => runCalculation(token, (await seedRun()).runId)
   },
   {
     route: "runs/[id]/events GET",
@@ -3757,7 +3767,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(await stateOf(second)).toBe("reversed");
     });
 
-    test("only a reversal is calculated, and not by who asked for it or whom it takes money from", async () => {
+    test("a reversal is not calculated by who asked for it or whom it takes money from", async () => {
       if (!handlerReady) return;
       const asker = await seedPerson([
         "hr_payroll.runs.reverse",
@@ -3768,10 +3778,6 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await seedEmployment({ profileId: payee.profileId })
       );
 
-      expect(refusalOf(await calculateRun(asker.token, runId))).toEqual([
-        409,
-        "RUN_CALCULATION_NOT_AVAILABLE"
-      ]);
       await advanceRun(runId, "finalized");
 
       const reversalId = idOf(

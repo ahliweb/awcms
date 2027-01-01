@@ -1,8 +1,8 @@
 /**
  * The steps of a payroll run (Issue #960; `docs/awcms/hr-payroll.md` sections 7.4, 7.5
  * and 8): create, cancel, calculate a reversal, approve, finalize, record as paid, and
- * request a reversal. Only the calculation of a reversal writes lines; no step calculates
- * any other run or moves money.
+ * request a reversal. Of these only the calculation of a reversal writes lines; that of a
+ * regular run is in `hr-payroll-run-calculation-store.ts`. No step moves money.
  *
  * The triggers of `sql/1153` and `sql/1154` are the rule. A function here asks the same
  * functions of the database first, only to answer with the right status; if the two ever
@@ -15,6 +15,7 @@
  * reversal are written from the original by the database itself. An audit row names
  * ids, a state and codes, and for an approval the digest of what was approved.
  */
+import type { ProcessingRestrictionPort } from "../../_shared/ports/processing-restriction-port";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { HR_PAYROLL_MODULE_KEY } from "../domain/hr-payroll-permissions";
 import type {
@@ -27,6 +28,11 @@ import {
   setPayrollActor,
   type PayrollActor
 } from "./hr-payroll-actor";
+import {
+  askPayrollRestrictions,
+  checkRunCalculation,
+  profilesOfRun
+} from "./hr-payroll-run-calculation-inputs";
 import type { PayrollRunKind, PayrollRunStatus } from "./hr-payroll-run-store";
 
 /** The state of a run, without its figures and without a person. */
@@ -47,7 +53,7 @@ export type RunState = {
   cancelledAt: string | null;
 };
 
-type StateRow = {
+export type StateRow = {
   id: string;
   period_id: string;
   run_no: number;
@@ -65,11 +71,11 @@ type StateRow = {
   cancelled_at: Date | null;
 };
 
-const STATE_COLUMNS = `id, period_id, run_no, kind, currency_code, status, sod_mode,
+export const STATE_COLUMNS = `id, period_id, run_no, kind, currency_code, status, sod_mode,
   calculation_revision::text AS calculation_revision, totals_digest, reverses_run_id,
   created_at, approved_at, finalized_at, paid_at, cancelled_at`;
 
-function toState(row: StateRow): RunState {
+export function toState(row: StateRow): RunState {
   return {
     id: row.id,
     periodId: row.period_id,
@@ -106,7 +112,15 @@ export type RunRefusalReason =
   | "reversal_open"
   | "reversal_canceler"
   | "reversal_not_paid"
-  | "calculation_not_available";
+  | "calculation_not_available"
+  | "other_regular_run"
+  | "replacement_not_built"
+  | "calculation_limit"
+  | "run_too_large"
+  | "restriction_unknown"
+  | "processing_restricted"
+  | "open_findings"
+  | "rules_changed";
 
 export type RunRefusal =
   | { outcome: "not_found" }
@@ -142,7 +156,7 @@ const SEVERITY: Record<RunAction, "info" | "warning" | "critical"> = {
   reversed: "critical"
 };
 
-async function audit(
+export async function auditRunStep(
   tx: Bun.SQL,
   tenantId: string,
   actor: PayrollActor,
@@ -172,7 +186,7 @@ async function audit(
 }
 
 /** Waits for the run. Every writer of a run and of its lines starts with this row. */
-async function lockRun(
+export async function lockRun(
   tx: Bun.SQL,
   tenantId: string,
   id: string
@@ -225,7 +239,7 @@ export async function createRun(
     RETURNING ${tx.unsafe(STATE_COLUMNS)}
   `) as StateRow[];
   const run = toState(rows[0]!);
-  await audit(tx, tenantId, actor, "created", run);
+  await auditRunStep(tx, tenantId, actor, "created", run);
 
   return { outcome: "ok", run, mayPayTwice: period.may_pay_twice };
 }
@@ -268,7 +282,7 @@ export async function cancelRun(
     RETURNING ${tx.unsafe(STATE_COLUMNS)}
   `) as StateRow[];
   const run = toState(rows[0]!);
-  await audit(
+  await auditRunStep(
     tx,
     tenantId,
     actor,
@@ -284,8 +298,8 @@ export async function cancelRun(
 /**
  * Writes the lines of a draft reversal from the run it undoes, and calculates it: the
  * negation of every line, and for a run that was paid one claim per employee over what
- * they received. Nothing is taken from the caller, and no rule or rate is applied. The
- * other kinds of run are not calculated here.
+ * they received. Nothing is taken from the caller, and no rule or rate is applied. A
+ * regular run is calculated elsewhere, an off-cycle run not at all.
  */
 export async function calculateReversalRun(
   tx: Bun.SQL,
@@ -360,7 +374,7 @@ export async function calculateReversalRun(
     RETURNING ${tx.unsafe(STATE_COLUMNS)}
   `) as StateRow[];
   const run = toState(rows[0]!);
-  await audit(tx, tenantId, actor, "calculated", run, {
+  await auditRunStep(tx, tenantId, actor, "calculated", run, {
     reversesRunId: originalId
   });
 
@@ -451,6 +465,31 @@ async function readFacts(
   return rows[0]!;
 }
 
+/**
+ * What holds a step of a run that is not a reversal, beyond what the database asks: for
+ * an approval and a finalization, the rules it was calculated with still apply (a
+ * publication or a retirement since then is seen here); for those and a payment, nobody
+ * in it is restricted now. A restriction that lets the payroll run go on does not count.
+ * Open findings are also refused by the database (`sql/1530`).
+ */
+async function calculationProblem(
+  tx: Bun.SQL,
+  tenantId: string,
+  step: RunStep,
+  id: string,
+  restricted: ReadonlySet<string> | null
+): Promise<RunRefusalReason | null> {
+  // A payment is a recorded fact: the rules are not judged again.
+  const check =
+    step === "paid" ? null : await checkRunCalculation(tx, tenantId, id);
+
+  if (step === "approved" && check?.openFindings) return "open_findings";
+  if (check?.rulesChanged) return "rules_changed";
+  if (!restricted) return "restriction_unknown";
+
+  return restricted.size > 0 ? "processing_restricted" : null;
+}
+
 /** The first rule that stands in the way: the person first, then what they read. */
 function findProblem(
   step: RunStep,
@@ -503,7 +542,8 @@ export async function takeRunStep(
   actor: PayrollActor,
   id: string,
   step: RunStep,
-  calculationRevision: number
+  calculationRevision: number,
+  restrictions: ProcessingRestrictionPort
 ): Promise<RunResult> {
   await setPayrollActor(tx, actor.actorTenantUserId);
   const current = await lockRun(tx, tenantId, id);
@@ -520,6 +560,17 @@ export async function takeRunStep(
     ? await lockRun(tx, tenantId, current.reversesRunId)
     : null;
 
+  // The persons first, as a calculation does.
+  const restricted =
+    current.kind === "reversal"
+      ? new Set<string>()
+      : await askPayrollRestrictions(
+          tx,
+          tenantId,
+          restrictions,
+          await profilesOfRun(tx, tenantId, id)
+        );
+
   // Waits for a payout account that is being approved or retired, so that the facts
   // below see it. Before the tenant lock, as `sql/1470` says.
   if (current.kind !== "reversal") {
@@ -527,12 +578,16 @@ export async function takeRunStep(
   }
   await lockPayrollTenant(tx, tenantId, "shared");
 
-  const problem = findProblem(
-    step,
-    current,
-    await readFacts(tx, tenantId, actor.actorTenantUserId, id),
-    calculationRevision
-  );
+  const problem =
+    findProblem(
+      step,
+      current,
+      await readFacts(tx, tenantId, actor.actorTenantUserId, id),
+      calculationRevision
+    ) ??
+    (current.kind === "reversal"
+      ? null
+      : await calculationProblem(tx, tenantId, step, id, restricted));
 
   if (problem === "payout_account_changed") {
     await recordAuditEvent(tx, {
@@ -567,7 +622,7 @@ export async function takeRunStep(
     RETURNING ${tx.unsafe(STATE_COLUMNS)}
   `) as StateRow[];
   const run = toState(rows[0]!);
-  await audit(
+  await auditRunStep(
     tx,
     tenantId,
     actor,
@@ -579,7 +634,7 @@ export async function takeRunStep(
   );
 
   if (step === "finalized" && original) {
-    await audit(tx, tenantId, actor, "reversed", original, {
+    await auditRunStep(tx, tenantId, actor, "reversed", original, {
       reversalRunId: run.id
     });
   }
@@ -654,7 +709,7 @@ export async function requestReversal(
     RETURNING ${tx.unsafe(STATE_COLUMNS)}
   `) as StateRow[];
   const run = toState(rows[0]!);
-  await audit(tx, tenantId, actor, "reversal_requested", run, {
+  await auditRunStep(tx, tenantId, actor, "reversal_requested", run, {
     reversesRunId: originalId,
     reasonCode: input.reasonCode
   });
