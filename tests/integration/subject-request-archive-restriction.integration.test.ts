@@ -78,7 +78,9 @@ const memoryArchive = {
       checksumHex: "0".repeat(64),
       restoreProcedureRef: "test"
     };
-  }
+  },
+  // The engine marks rows only when the artifact verifies (Issue #1397).
+  verify: async () => true
 } as unknown as ArchivePort;
 
 function workerReady(): boolean {

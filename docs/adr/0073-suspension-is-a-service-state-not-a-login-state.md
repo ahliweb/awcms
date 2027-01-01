@@ -134,3 +134,7 @@ to cut a customer off — the same split `machine_credentials` already drew betw
 - **One permission for both suspend and restore** — rejected, §F.
 - **Allowing the platform tenant to be suspended, with a warning** — rejected, §E.
   There is no in-band recovery, and a warning is not a control.
+
+## Addendum (2027-01-02): how long the transition history stays
+
+`awcms_tenant_status_transitions` stays append-only for the application. It is no longer kept forever: after 730 days the worker archives a row and then deletes it (Issue #1397, [ADR-0037](0037-data-lifecycle-module-admission.md) addendum of the same date). The tenant status itself lives in `awcms_tenants` and is not affected.

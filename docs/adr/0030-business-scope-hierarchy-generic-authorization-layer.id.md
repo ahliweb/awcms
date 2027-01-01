@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0030-business-scope-hierarchy-generic-authorization-layer.md)
 
-<!-- i18n-source-hash: sha256:d99c39fa9969fe6fd9b7961226e7df9c164491c59deab876dde021a3e8b367f2 -->
+<!-- i18n-source-hash: sha256:64c137e57bc9aa2619f3438b0f5b55f2472e149c692293a4b736eafa588b143d -->
 
 # ADR-0030 — Business-scope hierarchy sebagai lapis authorization generik untuk ERP multi-entity
 
@@ -56,3 +56,7 @@ Mem-port **hanya fondasi business-scope generik** dari mini dan meninggalkan sea
 ## Adendum (2026-12-27): penetapan dibatasi oleh apa yang dipegang pemberinya
 
 Selain penolakan pemberian ke diri sendiri, pembuatan penetapan dibatasi oleh kunci permission dan scope milik pemberinya, di balik `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (bawaan `report`, yang tidak menolak siapa pun): [ADR-0191 Amandemen 4](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.id.md), issue #2176. Orang yang dibatasi juga tidak mengakhiri pembatasan terakhir seseorang (Amandemen 5, saklar yang sama).
+
+## Adendum (2027-01-02): event penugasan diarsipkan lalu dihapus
+
+`awcms_business_scope_assignment_events` tetap hanya-tambah bagi aplikasi. Ia tidak lagi disimpan selamanya: setelah 730 hari worker mengarsipkan baris lalu menghapusnya (Issue #1397, adendum [ADR-0037](0037-data-lifecycle-module-admission.id.md) bertanggal sama). Penugasannya sendiri tidak terdampak.

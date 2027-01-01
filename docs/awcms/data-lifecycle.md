@@ -213,13 +213,9 @@ the tenant stops the purge.
 - **The secret of a removed SSO provider** is cleared in the same statement that
   removes the provider. `sql/1450` also clears it for providers removed earlier.
   Its row stays.
-- **Kept forever** (owner decision of 1 January 2027), as an exception to the
-  periods of 730, 730 and 180 days:
-  `identity_access.business_scope_assignment_events`,
-  `tenant_admin.tenant_status_transitions` and
-  `domain_event_runtime.event_replays`. Their descriptors say `rows: "none"`, and
-  `awcms_worker` holds no DELETE on the tables. Because a replay is kept, so are
-  the event and the deliveries it names.
+- **Three append-only histories are archived, then deleted** (owner decision of
+  2 January 2027; it replaces the decision of 1 January 2027 to keep them
+  forever). See "Append-only histories" below.
 - **Kept by owner decision of 1 January 2027,** as exceptions to the 180 days:
   removed roles (`identity_access.roles`) and removed offices
   (`tenant_admin.offices`), which other records still name; a removed menu that
@@ -247,6 +243,72 @@ Two limits to plan for:
   out the new code and remove it again.
 - A legal hold on `blog_content.blog_posts` does not cover revisions. To keep
   them, hold `blog_content.blog_revisions` too, or the whole tenant.
+
+### Append-only histories
+
+| Descriptor                                         | Period   | Age from      |
+| -------------------------------------------------- | -------- | ------------- |
+| `identity_access.business_scope_assignment_events` | 730 days | `occurred_at` |
+| `tenant_admin.tenant_status_transitions`           | 730 days | `created_at`  |
+| `domain_event_runtime.event_replays`               | 180 days | `created_at`  |
+
+`data-lifecycle:archive-purge` writes the due rows to JSONL, reads the file back
+and compares its checksum. Only then it marks them (`archived_at`), records the
+manifest as `verified`, and deletes marked rows. In the database (`sql/1590`):
+
+- only `awcms_worker` can delete, and a restrictive policy lets it delete only a
+  marked row past its period;
+- the application role can read and insert. It cannot update or delete, and it
+  cannot insert a row that is already marked.
+
+A legal hold stops both the copy and the delete. **Without an archive store
+nothing is copied or deleted**, and once rows are due the job ends `partial` and
+names them. The store is there only when `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` is
+set and the root holds a file named `.awcms-archive-store`, which the operator
+creates. The job never creates that file, nor the root for these tables, so an
+unmounted or wiped directory does not pass as the store. A write or a
+verification that fails also deletes nothing.
+
+The artifact is read back again right before the delete. A row marked by an
+earlier run is deleted only if every manifest whose cursor range holds it still
+verifies. A lost or changed file keeps its rows, the job ends `partial` and logs
+`data_lifecycle.archive_cover_broken`. Restore the file from the backup; the next
+run then deletes the rows.
+
+The local adapter creates directories with mode 0700 and files with mode 0600.
+
+What changes with the delete:
+
+- Current state is not read from these tables: assignments are in
+  `awcms_business_scope_assignments`, the tenant status in `awcms_tenants`.
+- A replay record stops its deliveries from being purged. Once it is gone, a
+  settled replay delivery can be purged. The dead-lettered original never is.
+- The export of a person's data no longer holds the archived rows, and a
+  processing restriction does not stop this delete. A legal hold does.
+- The archive files are not erased by any job.
+
+**Deploy step for `sql/1590`.**
+
+1. Create the archive root on persistent storage, back it up with the database,
+   and put the marker file in it. With `ops/run-job.sh` the root has to be under
+   `var/`, which is the mounted volume; the runner refuses the job otherwise. With
+   the default data directory and job user:
+
+   ```bash
+   install -d -m 0700 -o 1000 -g 1000 /var/lib/awcms-jobs/data-lifecycle-archive
+   install -m 0600 -o 1000 -g 1000 /dev/null \
+     /var/lib/awcms-jobs/data-lifecycle-archive/.awcms-archive-store
+   ```
+
+   Then set `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH=./var/data-lifecycle-archive` for
+   the job. The built-in default does not count, though this is the same value.
+   The runner cannot tell whether the data directory itself outlives a reboot.
+
+2. Deploy the release and apply the migrations.
+3. Run `bun run data-lifecycle:archive-purge --dry-run`, read the counts of the
+   three descriptors, and place a legal hold on what must stay.
+4. Let the job run, then check that the manifests are `verified` and that the
+   files are there.
 
 ### Financial records: 4018 days (Issue #1447)
 
@@ -298,8 +360,8 @@ Named in the privacy policy only:
 
 No notice, because nothing about a person is erased automatically:
 
-- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1
-- **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.run_calculations` 4018, `hr_payroll.run_findings` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180, `identity_access.roles` 180, `tenant_admin.offices` 180 (kept forever whatever the number says)
+- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180 (the last three after a copy in the archive)
+- **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.run_calculations` 4018, `hr_payroll.run_findings` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.roles` 180, `tenant_admin.offices` 180 (kept forever whatever the number says)
 
 An identifier that was deleted on its own, without its profile, is also erased after 90
 days. No code deletes one like that today, so there is no notice for it.
@@ -897,7 +959,7 @@ execution steps):**
 ## Config and readiness checks
 
 One new var (target): `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` (default
-`./var/data-lifecycle-archive`). `security:readiness` adds two checks
+`./var/data-lifecycle-archive`; the append-only histories above need it set). `security:readiness` adds two checks
 (`checkDataLifecycleRegistryValid` — critical, revalidates the entire
 registry; `checkDataLifecycleLegalHoldReleaseSeparate` — critical, verifies
 that `legal_hold.create`/`.release` remain separate permissions and that

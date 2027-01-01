@@ -17,15 +17,22 @@ export const DEFAULT_ARCHIVE_ROOT_PATH = "./var/data-lifecycle-archive";
 
 export type DataLifecycleConfig = {
   archiveRootPath: string;
+  /**
+   * Whether the operator named the path. A table with
+   * `archive.requiresConfiguredStore` is left alone without it (Issue #1397).
+   */
+  archiveStoreConfigured: boolean;
 };
 
 export function resolveDataLifecycleConfig(): DataLifecycleConfig {
   const envValue = process.env.DATA_LIFECYCLE_ARCHIVE_ROOT_PATH;
 
+  const archiveStoreConfigured = Boolean(envValue?.trim());
+
   return {
-    archiveRootPath:
-      envValue && envValue.trim().length > 0
-        ? envValue
-        : DEFAULT_ARCHIVE_ROOT_PATH
+    archiveRootPath: archiveStoreConfigured
+      ? envValue!
+      : DEFAULT_ARCHIVE_ROOT_PATH,
+    archiveStoreConfigured
   };
 }

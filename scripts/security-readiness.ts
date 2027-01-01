@@ -1236,6 +1236,10 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_crm_lead_funnel_state: ["SELECT"],
   awcms_access_policy_events: ["SELECT", "INSERT"],
   awcms_business_scope_assignment_events: ["SELECT", "INSERT"],
+  // Issue #1397 / `sql/1590`. Append-only histories that only the archive job
+  // removes, as `awcms_worker`.
+  awcms_tenant_status_transitions: ["SELECT", "INSERT"],
+  awcms_domain_event_replays: ["SELECT", "INSERT"],
   awcms_domain_events: ["SELECT", "INSERT"],
   awcms_access_assignments: ["SELECT"],
   // Issues #1521 and #1627 / `sql/468`, `sql/490`. NOT retired: the tenant's
@@ -2573,8 +2577,10 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // expiry backlog + refresh gauges, UPDATE elapsed assignments to expired,
   // INSERT the append-only lifecycle event rows. No DELETE (status transition
   // only). The aggregate audit INSERT reuses awcms_audit_events above.
+  // SELECT and DELETE on the events are the archive job's (sql/1590, Issue
+  // #1397), under a RESTRICTIVE floor on marked rows.
   awcms_business_scope_assignments: ["SELECT", "UPDATE"],
-  awcms_business_scope_assignment_events: ["INSERT"],
+  awcms_business_scope_assignment_events: ["INSERT", "SELECT", "DELETE"],
   // Issue #181 — the same expiry job's SoD-exception pass (sql/029): SELECT the
   // approved-but-elapsed backlog, UPDATE those rows to expired. No DELETE, and
   // NO access to awcms_sod_conflict_evaluations (request-path chokepoint only,
@@ -2832,16 +2838,14 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // archived to JSONL before purge and the archive is written by the job, not
   // by a second table this role would need to write.
   awcms_subject_requests: ["SELECT", "DELETE"],
-  // domain_event_runtime — SELECT ONLY, and it is not a purge target at all.
-  // `domain-events:deliveries:purge` reads this table as an EXISTS guard so a
-  // delivery a replay row still points at is never deleted. It has no
-  // `dataLifecycle` descriptor and nothing purges it, so it is invisible to the
-  // registry-derived `data-lifecycle:worker-grants:check` — it surfaced only by
-  // running the job (`permission denied for table awcms_domain_event_replays`).
-  // Replay rows are WRITTEN on the request path as `awcms_app`; a worker with
-  // INSERT here could fabricate a replay that pins a delivery against retention
-  // forever.
-  awcms_domain_event_replays: ["SELECT"],
+  // domain_event_runtime — `domain-events:deliveries:purge` reads this table as
+  // an EXISTS guard so a delivery a replay row still points at is never deleted,
+  // and `data-lifecycle:archive-purge` deletes archived replays older than 180
+  // days (sql/1590, Issue #1397). No INSERT: replay rows are WRITTEN on the
+  // request path as `awcms_app`, and a worker with INSERT here could fabricate a
+  // replay that pins a delivery against retention.
+  awcms_domain_event_replays: ["SELECT", "DELETE"],
+  awcms_tenant_status_transitions: ["SELECT", "DELETE"],
   // omes_control — the generic data_lifecycle purge engine (sql/154's
   // descriptors, all `mode: "hard_delete"`, `executionMode: "generic"`). No
   // scheduled job in this module writes any of these eight tables — the
@@ -3143,14 +3147,12 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_hr_employments: { UPDATE: ["updated_at"] },
   // sql/1450 (Issue #1397): only what the age purge and its dry run read.
   awcms_blog_menu_items: { SELECT: ["tenant_id", "menu_id"] },
-  awcms_business_scope_assignment_events: {
-    SELECT: ["id", "tenant_id", "occurred_at"]
-  },
+  // sql/1590 (Issue #1397): the archive pass marks what it has written.
+  awcms_business_scope_assignment_events: { UPDATE: ["archived_at"] },
+  awcms_tenant_status_transitions: { UPDATE: ["archived_at"] },
+  awcms_domain_event_replays: { UPDATE: ["archived_at"] },
   awcms_roles: { SELECT: ["id", "tenant_id", "deleted_at"] },
   awcms_offices: { SELECT: ["id", "tenant_id", "deleted_at"] },
-  awcms_tenant_status_transitions: {
-    SELECT: ["id", "tenant_id", "created_at"]
-  },
   // sql/1430 (Issue #1397): the age purge of preview sessions reads these only.
   awcms_theming_preview_sessions: {
     SELECT: ["id", "tenant_id", "expires_at"]
@@ -4193,6 +4195,62 @@ export const SUBJECT_REQUEST_ARCHIVE_MARK_TRIGGER: PinnedTrigger = {
   columns: ["archived_at"],
   body: "BEGIN IF current_user = 'awcms_app' AND NEW.archived_at IS DISTINCT FROM (CASE WHEN TG_OP = 'UPDATE' THEN OLD.archived_at END) THEN RAISE EXCEPTION 'only the archive job marks a data-subject request as archived' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
 };
+
+/** The append-only histories of Issue #1397 with their retention periods. */
+const ARCHIVED_HISTORIES = [
+  {
+    table: "awcms_business_scope_assignment_events",
+    cursor: "occurred_at",
+    days: 730
+  },
+  {
+    table: "awcms_tenant_status_transitions",
+    cursor: "created_at",
+    days: 730
+  },
+  { table: "awcms_domain_event_replays", cursor: "created_at", days: 180 }
+];
+
+/**
+ * sql/1590 (Issue #1397): the worker never deletes a history row that was not
+ * archived, or one younger than the period of its descriptor.
+ */
+export const APPEND_ONLY_HISTORY_ARCHIVE_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  ARCHIVED_HISTORIES.map(({ table, cursor, days }) => ({
+    table,
+    policy: `${table}_worker_retention_floor`,
+    role: WORKER_ROLE,
+    command: "d" as const,
+    expression: `((archived_at IS NOT NULL) AND (${cursor} < (now() - '${days} days'::interval)))`
+  }));
+
+const HISTORY_ARCHIVE_MARK_GUARD_BODY =
+  "BEGIN IF current_user = 'awcms_app' AND NEW.archived_at IS NOT NULL THEN RAISE EXCEPTION 'only the archive job marks a history row as archived' USING ERRCODE = '42501'; END IF; RETURN NEW; END;";
+
+/** sql/1590 (Issue #1397): the application role never inserts a marked row. */
+export const HISTORY_ARCHIVE_MARK_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_business_scope_assignment_events",
+    trigger: "awcms_business_scope_assignment_events_archive_mark_guard",
+    fn: "awcms_history_archive_mark_guard",
+    columns: ["archived_at"],
+    body: HISTORY_ARCHIVE_MARK_GUARD_BODY
+  },
+  {
+    table: "awcms_tenant_status_transitions",
+    trigger: "awcms_tenant_status_transitions_archive_mark_guard",
+    fn: "awcms_history_archive_mark_guard",
+    columns: ["archived_at"],
+    body: HISTORY_ARCHIVE_MARK_GUARD_BODY
+  },
+  {
+    table: "awcms_domain_event_replays",
+    trigger: "awcms_domain_event_replays_archive_mark_guard",
+    fn: "awcms_history_archive_mark_guard",
+    columns: ["archived_at"],
+    body: HISTORY_ARCHIVE_MARK_GUARD_BODY
+  }
+];
 
 /**
  * sql/735 (Issue #1829): the worker's retention DELETE on the test-send
@@ -5696,6 +5754,19 @@ export const INBOX_WORKER_GUARD_HELPER_FUNCTIONS: readonly PinnedInvokerFunction
   ];
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
+  // sql/1590 (Issue #1397): the mark guard is the only trigger of each history.
+  {
+    table: "awcms_business_scope_assignment_events",
+    triggers: ["awcms_business_scope_assignment_events_archive_mark_guard"]
+  },
+  {
+    table: "awcms_tenant_status_transitions",
+    triggers: ["awcms_tenant_status_transitions_archive_mark_guard"]
+  },
+  {
+    table: "awcms_domain_event_replays",
+    triggers: ["awcms_domain_event_replays_archive_mark_guard"]
+  },
   {
     // sql/1180 (Issue #2404): no trigger may drop or rewrite a ledger entry.
     table: "awcms_executed_erasures",
@@ -13017,6 +13088,19 @@ export async function checkWorkerSetupRoleGrants(
 
       if (subjectRequestMark) findings.push(subjectRequestMark);
 
+      // sql/1590 (Issue #1397): no history row goes unarchived or early.
+      for (const pin of APPEND_ONLY_HISTORY_ARCHIVE_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of HISTORY_ARCHIVE_MARK_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       // sql/1450 (Issue #1397): a live or recently removed row is never purged.
       for (const pin of SOFT_DELETE_RETENTION_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
@@ -17988,6 +18072,7 @@ export const TELEGRAM_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
 export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   Record<string, readonly PinnedTrigger[]>
 > = {
+  HISTORY_ARCHIVE_MARK_TRIGGERS,
   CHANNEL_CONNECTION_PURPOSE_TRIGGERS,
   CHANNEL_AUTHORIZATION_END_TRIGGERS,
   CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,

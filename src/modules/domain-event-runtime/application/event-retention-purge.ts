@@ -22,8 +22,10 @@
  *     the event. Nothing here inspects a status, deliberately: a status list is
  *     a second copy of a rule that already lives in the delivery purge.
  *   * a replay naming a delivery: `purgeSettledDeliveries` skips such a
- *     delivery (and its replay children) for good, so the delivery row exists and
- *     predicate 1 keeps the event.
+ *     delivery (and the one it replays) while the replay record exists, so the
+ *     delivery row exists and predicate 1 keeps the event. That record is
+ *     archived and deleted after 180 days (Issue #1397); the dead-lettered
+ *     original is never purged, so its event stays.
  *   * "only after its deliveries were deleted": predicate 1 literally.
  *   * "90 days after the last delivery settled": once a delivery is gone its
  *     settle time is gone, so this cannot be read back from the event. It is

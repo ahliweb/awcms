@@ -262,12 +262,9 @@ describe("the decisions", () => {
 
   test("the tables that keep some or all old rows", () => {
     expect(keys("none")).toEqual([
-      "domain_event_runtime.event_replays",
-      "identity_access.business_scope_assignment_events",
       "identity_access.roles",
       "omes_control.repository_progress_config",
-      "tenant_admin.offices",
-      "tenant_admin.tenant_status_transitions"
+      "tenant_admin.offices"
     ]);
     expect(keys("only")).toEqual([
       "blog_content.blog_ads",
@@ -296,7 +293,7 @@ describe("the decisions", () => {
       "site_search.index_runs",
       "tax.snapshots"
     ]);
-    expect(keys("all").length).toBe(generic.length - 31);
+    expect(keys("all").length).toBe(generic.length - 28);
   });
 });
 

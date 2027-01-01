@@ -546,8 +546,10 @@ job targets of `ops/awcms-jobs.crontab` (transitive imports of every
 No other job writes to the filesystem (the object-sync, news-media and OMES
 jobs only read). A `*_ROOT_PATH` set outside `var/` was already logged as a
 warning by the runner; with a read-only root it now also fails at the first
-write, so the warning is the early signal. `/tmp` is a 64 MB tmpfs and counts
-against the memory limit.
+write, so the warning is the early signal. `data-lifecycle:archive-purge` is
+refused (exit 1) when `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` points outside `var/`
+or contains `..`, because it deletes rows it has archived (Issue #1397). `/tmp`
+is a 64 MB tmpfs and counts against the memory limit.
 
 **Memory and CPU limits.** Defaults 512 MB and 1 CPU for every job, set on the
 host (the cron environment): `JOB_MEMORY` and `JOB_CPUS` for all jobs, and

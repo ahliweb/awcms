@@ -1,6 +1,7 @@
 /**
- * The two shapes Issue #1397 repeats across modules: a table whose soft-deleted
- * rows are purged, and a table that the owner keeps forever.
+ * The shapes Issue #1397 repeats across modules: a table whose soft-deleted
+ * rows are purged, an append-only history that is archived and then purged, and
+ * a table that the owner keeps forever.
  */
 import type {
   HighVolumeTableDescriptor,
@@ -128,5 +129,66 @@ export function keptForeverLifecycle(input: {
     backupRestoreNotes: "Included in ordinary database backups.",
     executionMode: "generic",
     purgeableRows: { rows: "none", reason }
+  };
+}
+
+/**
+ * An append-only history that is archived and then deleted (owner decision of
+ * 2 January 2027). Each row is marked once its copy is written and verified,
+ * and only marked rows go. Without a configured archive store nothing happens.
+ * The database floor under the worker's DELETE is `sql/1590`.
+ */
+export function archivedHistoryLifecycle(input: {
+  key: string;
+  tableName: string;
+  ownerModuleKey: string;
+  cursorColumn: string;
+  retentionDays: number;
+  indexColumns: readonly string[];
+  indexName: string;
+  what: string;
+  /** State-like columns besides the archive mark. */
+  stateColumns?: readonly string[];
+}): HighVolumeTableDescriptor {
+  const decision = `Owner decision of 2 January 2027 (Issue #1397): ${input.what} is archived and then deleted after ${input.retentionDays} days.`;
+
+  return {
+    key: input.key,
+    tableName: input.tableName,
+    ownerModuleKey: input.ownerModuleKey,
+    scope: "tenant",
+    cursorColumn: input.cursorColumn,
+    retentionClass: "audit_security",
+    retentionMinDays: input.retentionDays,
+    retentionMaxDays: 3650,
+    defaultRetentionDays: input.retentionDays,
+    partition: {
+      eligible: false,
+      rationale:
+        "Rows come from administrative acts, not from requests; no range needs to be dropped."
+    },
+    archive: {
+      archivable: true,
+      format: "jsonl",
+      port: "local_offline",
+      rationale:
+        "The history is evidence of who did what, so a copy outlives the row.",
+      archivedColumn: "archived_at",
+      requiresConfiguredStore: true
+    },
+    deletion: { mode: "hard_delete", rationale: decision },
+    legalHold: { applicable: true, precedence: "overrides_retention" },
+    requiredIndexes: [
+      { columns: input.indexColumns, purpose: input.indexName }
+    ],
+    batchLimit: 1000,
+    backupRestoreNotes:
+      "A deleted row survives in the JSONL archive artifact and in database backups taken before the purge. Back up the archive directory with the database.",
+    executionMode: "generic",
+    purgeableRows: {
+      rows: "all",
+      stateColumns: ["archived_at", ...(input.stateColumns ?? [])],
+      reason: `${decision} A history row is never in force: current state lives in another table.`
+    }
   };
 }

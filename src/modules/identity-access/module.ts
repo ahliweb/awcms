@@ -1,5 +1,8 @@
 import { defineModule } from "../_shared/module-contract";
-import { keptForeverLifecycle } from "../_shared/soft-delete-retention";
+import {
+  archivedHistoryLifecycle,
+  keptForeverLifecycle
+} from "../_shared/soft-delete-retention";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { turnstileChallengeProvider } from "./infrastructure/turnstile-challenge-provider";
 import { PLATFORM_SECTION_ACCESS } from "../_shared/platform-sidebar-sections";
@@ -1637,15 +1640,15 @@ export const identityAccessModule = defineModule({
       indexName: "awcms_roles_tenant_deleted_idx (sql/1450).",
       what: "a removed role, which assignments and histories still name,"
     }),
-    keptForeverLifecycle({
+    archivedHistoryLifecycle({
       key: "identity_access.business_scope_assignment_events",
       tableName: "awcms_business_scope_assignment_events",
       ownerModuleKey: "identity_access",
       cursorColumn: "occurred_at",
-      approvedPeriodDays: 730,
-      indexColumns: ["tenant_id", "assignment_id", "occurred_at"],
+      retentionDays: 730,
+      indexColumns: ["tenant_id", "occurred_at"],
       indexName:
-        "awcms_business_scope_assignment_events_assignment_idx (sql/027).",
+        "awcms_business_scope_assignment_events_tenant_occurred_idx (sql/1590).",
       what: "the append-only history of business scope assignments"
     }),
     /**
