@@ -69,7 +69,7 @@ const RUN_PRIVILEGE_REASON =
   "sql/1153, sql/1400: a run is born a draft and moves forward by its triggers, which also hold the columns; it is never deleted, and awcms_worker holds nothing.";
 
 const RUN_LINE_PRIVILEGE_REASON =
-  "sql/1153, sql/1460, sql/1530: a line is written by the calculation of its run and held by its trigger; nothing is deleted, awcms_app may update removed_at only (a column grant) and awcms_worker holds nothing.";
+  "sql/1153, sql/1460, sql/1530: a line is written by the calculation of its run and held by its trigger, which lets an UPDATE only mark it as removed; nothing is deleted and awcms_worker holds nothing.";
 
 const CALCULATION_PRIVILEGE_REASON =
   "sql/1530: the record of a calculation and its findings are append-only; awcms_app reads and inserts, awcms_worker holds nothing.";
@@ -464,7 +464,7 @@ export const hrPayrollModule = defineModule({
     },
     {
       table: RUN_LINES,
-      appMay: ["SELECT", "INSERT"],
+      appMay: ["SELECT", "INSERT", "UPDATE"],
       reason: RUN_LINE_PRIVILEGE_REASON
     },
     {

@@ -245,9 +245,10 @@ REVOKE ALL ON awcms_hr_payroll_run_findings FROM awcms_worker;
 GRANT SELECT, INSERT ON awcms_hr_payroll_run_calculations TO awcms_app;
 GRANT SELECT, INSERT ON awcms_hr_payroll_run_findings TO awcms_app;
 
--- A calculation that is repeated takes the lines of the one before out. The column only:
--- the guard of `sql/1153` refuses every other change of a line.
-GRANT UPDATE (removed_at) ON awcms_hr_payroll_run_lines TO awcms_app;
+-- A calculation that is repeated takes the lines of the one before out: it sets
+-- `removed_at`. The guard of the lines (`sql/1153`, `sql/1154`) refuses every other change,
+-- and every change once the run is approved, as on the other payroll tables.
+GRANT UPDATE ON awcms_hr_payroll_run_lines TO awcms_app;
 
 COMMENT ON TABLE awcms_hr_payroll_run_calculations IS
   'payroll-boundary: Issue #960 / ADR-0132 — internal. What one calculation of a regular run was told: settings, period and rule versions, and who ran it. Append-only. No person who is paid and no amount of pay.';

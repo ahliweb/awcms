@@ -91,9 +91,10 @@ suite("hr_payroll: the calculation of a regular run (Issue #960)", () => {
     const id = await asActor(TENANT_A, preparer.userId, async (tx) => {
       const rows = (await tx`
         INSERT INTO awcms_hr_compensation
-          (tenant_id, employment_id, effective_from, pay_basis, base_amount, currency_code)
+          (tenant_id, employment_id, effective_from, pay_basis, base_amount,
+           currency_code, reason_code)
         VALUES (${TENANT_A}, ${employmentId}, '2025-01-01', 'monthly',
-                ${amount}::numeric, 'XTS')
+                ${amount}::numeric, 'XTS', 'correction')
         RETURNING id
       `) as { id: string }[];
 

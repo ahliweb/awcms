@@ -5,6 +5,7 @@
  */
 import type { ProcessingRestrictionPort } from "../../_shared/ports/processing-restriction-port";
 import { log } from "../../../lib/logging/logger";
+import { utcMicrosecondTextSql } from "../../_shared/keyset-pagination";
 import {
   planRules,
   type CalculationPeriod,
@@ -65,6 +66,7 @@ export async function loadCalculationRuleSets(
      AND t.evidence_scope = 'type'
     WHERE s.tenant_id = ${tenantId}
   `) as SetRow[];
+  const publishedAt = tx.unsafe(utcMicrosecondTextSql("published_at", "Z"));
   const versions = (await tx`
     SELECT id, rule_set_id, calculation_kind, parameters, base_rounding_mode,
            trim_scale(base_rounding_unit)::text AS base_rounding_unit,
@@ -72,8 +74,7 @@ export async function loadCalculationRuleSets(
            trim_scale(result_rounding_unit)::text AS result_rounding_unit,
            effective_from::text AS effective_from,
            effective_to::text AS effective_to,
-           to_char(published_at AT TIME ZONE 'UTC',
-                   'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS published_at
+           ${publishedAt} AS published_at
     FROM awcms_hr_pay_rule_versions
     WHERE tenant_id = ${tenantId} AND status = 'published'
   `) as VersionRow[];

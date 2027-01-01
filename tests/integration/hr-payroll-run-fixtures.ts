@@ -8,7 +8,7 @@
  * The runtime role may not write a netting approval until a later slice of Issue #960. `allowRunWrites` gives the test database the rights those slices will
  * grant, so that the triggers and constraints are proved against the role that will meet
  * them, and `forbidRunWrites` takes them away again. The rights on runs and events are
- * granted by `sql/1400`, the INSERT of a line by `sql/1460` and its removal by `sql/1530`.
+ * granted by `sql/1400`, the INSERT of a line by `sql/1460` and its UPDATE by `sql/1530`.
  */
 import { expect } from "bun:test";
 

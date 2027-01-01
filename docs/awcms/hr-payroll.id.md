@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:a0cb2948dfbcacf15ee3b5fc9527acba1ef97cf75cb048ecea03673632892f59 -->
+<!-- i18n-source-hash: sha256:97c28837689efe5de908cfc4df1abf80ef398d1a36f1216e14e5b5e8b8b34796 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1403,22 +1403,22 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 
 ### Fase 3 (`hr_payroll`)
 
-| Tabel                                 | Memuat                                                            | Hak `awcms_app`                                                                                                                             | Klasifikasi  |
-| ------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `awcms_hr_compensation`               | versi gaji berlaku-efektif                                        | SELECT, INSERT, UPDATE (hanya status)                                                                                                       | **sensitif** |
-| `awcms_hr_payout_accounts`            | ciphertext, hash berkunci, dan mask rekening, kode bank, pemegang | SELECT, INSERT, UPDATE (status, atau rotasi kunci); tidak pernah DELETE                                                                     | **sensitif** |
-| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant                                       | SELECT, INSERT, UPDATE                                                                                                                      | internal     |
-| `awcms_hr_payroll_periods`            | periode dan kunci                                                 | SELECT, INSERT, UPDATE (kunci atau batal)                                                                                                   | rahasia      |
-| `awcms_hr_payroll_runs`               | header run, id snapshot, total, cap aktor                         | SELECT, INSERT, UPDATE (dibatasi trigger)                                                                                                   | **sensitif** |
-| `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                                     | SELECT, INSERT (`sql/1460`); irisan #960 berikutnya menambah UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
-| `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                             | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                                               | internal     |
-| `awcms_hr_payslips`                   | slip gaji turunan immutable                                       | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                                   | **sensitif** |
-| `awcms_hr_payroll_run_events`         | log event run append-only                                         | SELECT, INSERT (oleh trigger run)                                                                                                           | rahasia      |
-| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana         | SELECT; irisan #960 berikutnya menambah INSERT                                                                                              | **sensitif** |
-| `awcms_hr_pay_rule_sets`              | identitas set aturan dan elemennya                                | SELECT, INSERT                                                                                                                              | internal     |
-| `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                        | SELECT, INSERT, UPDATE (hanya draft)                                                                                                        | internal     |
-| `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                                | SELECT, INSERT                                                                                                                              | internal     |
-| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final                | SELECT, INSERT (hanya dari trigger, bagian 7.3)                                                                                             | internal     |
+| Tabel                                 | Memuat                                                            | Hak `awcms_app`                                                                                                                                       | Klasifikasi  |
+| ------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `awcms_hr_compensation`               | versi gaji berlaku-efektif                                        | SELECT, INSERT, UPDATE (hanya status)                                                                                                                 | **sensitif** |
+| `awcms_hr_payout_accounts`            | ciphertext, hash berkunci, dan mask rekening, kode bank, pemegang | SELECT, INSERT, UPDATE (status, atau rotasi kunci); tidak pernah DELETE                                                                               | **sensitif** |
+| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant                                       | SELECT, INSERT, UPDATE                                                                                                                                | internal     |
+| `awcms_hr_payroll_periods`            | periode dan kunci                                                 | SELECT, INSERT, UPDATE (kunci atau batal)                                                                                                             | rahasia      |
+| `awcms_hr_payroll_runs`               | header run, id snapshot, total, cap aktor                         | SELECT, INSERT, UPDATE (dibatasi trigger)                                                                                                             | **sensitif** |
+| `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                                     | SELECT, INSERT (`sql/1460`); UPDATE (`sql/1530`; trigger hanya mengizinkan menandai baris dihapus, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
+| `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                             | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                                                         | internal     |
+| `awcms_hr_payslips`                   | slip gaji turunan immutable                                       | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                                             | **sensitif** |
+| `awcms_hr_payroll_run_events`         | log event run append-only                                         | SELECT, INSERT (oleh trigger run)                                                                                                                     | rahasia      |
+| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana         | SELECT; irisan #960 berikutnya menambah INSERT                                                                                                        | **sensitif** |
+| `awcms_hr_pay_rule_sets`              | identitas set aturan dan elemennya                                | SELECT, INSERT                                                                                                                                        | internal     |
+| `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                        | SELECT, INSERT, UPDATE (hanya draft)                                                                                                                  | internal     |
+| `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                                | SELECT, INSERT                                                                                                                                        | internal     |
+| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final                | SELECT, INSERT (hanya dari trigger, bagian 7.3)                                                                                                       | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,
