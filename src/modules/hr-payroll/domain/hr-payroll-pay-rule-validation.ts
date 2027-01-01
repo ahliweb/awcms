@@ -8,6 +8,7 @@ import {
   isPayRuleRounding,
   parsePayRuleTerms,
   PAY_RULE_ELEMENT_KINDS,
+  PAY_RULE_RESERVED_ELEMENT_CODE,
   PAY_RULE_ROUNDING_MODES,
   PAY_RULE_SELECTION_BASES,
   type PayRuleElementKind,
@@ -187,8 +188,10 @@ export function validatePayRuleSet(raw: unknown): Validated<PayRuleSetInput> {
     elementCode: text(
       body,
       "elementCode",
-      (value) => REASON_CODE_PATTERN.test(value),
-      "must be a code of at most 40 characters: lower-case letters, digits, '_', '.' or '-', starting with a letter.",
+      (value) =>
+        REASON_CODE_PATTERN.test(value) &&
+        value !== PAY_RULE_RESERVED_ELEMENT_CODE,
+      `must be a code of at most 40 characters: lower-case letters, digits, '_', '.' or '-', starting with a letter. '${PAY_RULE_RESERVED_ELEMENT_CODE}' is reserved.`,
       errors
     )
   });

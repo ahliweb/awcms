@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:54e480ba24693be18234ecac1d66996a1c12929cd6f7e1df3331add1f8bd8a4a -->
+<!-- i18n-source-hash: sha256:58af65e11350276fe9334bcde8eee67f786d41547d0e0c409258445c6056c8bb -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -965,30 +965,37 @@ sekali lagi saat penerbitan.
 **Sudah dibangun (#960, irisan keempat, `sql/1490`): set aturan menyatakan elemennya
 (keputusan pemilik, 1 Januari 2027).** Set baru menyebut `elementKind` (`earning`,
 `withholding`, atau `employer_contribution`) dan `elementCode` di samping kode dan
-`selection_basis`. Database mewajibkan keduanya, tidak pernah mengubahnya, dan menolak baris
+`selection_basis`. Database mewajibkan keduanya, mencadangkan kode `base_pay`, tidak pernah mengubahnya, dan menolak baris
 run yang menyebut versi set itu dengan jenis atau kode lain. Set yang dibuat sebelum
 `sql/1490` tidak punya keduanya dan tidak dapat diberi. `deduction` belum diterima. **Tidak
 ada run reguler atau off-cycle yang dihitung:** tidak ada yang menerapkan set dengan
 sendirinya.
 
+**Sudah diputuskan (pemilik, 1 Januari 2027), belum dibangun:**
+
+- **Dasar.** `percent`, `progressive_bracket`, dan `lookup` dihitung dari dasar bruto yang
+  tetap atau dasar kena pajak yang tetap; tiap elemen membawa penanda apakah ia masuk.
+- **Gaji pokok** ditulis perhitungan dari `base_amount` sebagai `earning` / `base_pay`.
+  Kodenya dicadangkan: set tidak dapat menyatakannya (sudah dibangun, `sql/1490`).
+- **Prorata** kepegawaian yang baru, berakhir, atau berubah di dalam periode memakai hari
+  kalender.
+- **Gaji `daily` dan `hourly`** menjadi temuan yang menahan karyawan itu.
+
 **Terbuka, harus diputuskan sebelum run reguler dapat dihitung** (opsi pertama adalah
 rekomendasi):
 
-1. **Dasar `percent`, `progressive_bracket`, dan `lookup`.** (a) tiap set menyatakan satu dari
-   daftar dasar tertutup, mula-mula hanya `base_pay`; (b) set menyatakan kode elemen yang
-   jumlahnya menjadi dasar; (c) gaji bruto dan dasar kena pajak yang tetap, dengan penanda
-   pada tiap set pendapatan.
-2. **Gaji pokok itu sendiri.** (a) untuk `monthly`, run menulis `base_amount` sebagai
-   `earning` / `base_pay` dan tidak ada set yang boleh memakai kode itu; (b) tenant
-   menyatakannya sebagai set berjenis perhitungan baru.
-3. **Gaji `daily` dan `hourly`.** (a) kepegawaian seperti itu tidak dihitung dan menjadi
-   temuan sampai port kehadiran ada; (b) port dibangun lebih dulu; (c) unit diisi manual.
-4. **Kepegawaian yang baru, berakhir, atau berubah di dalam periode (prorata).** (a) temuan
-   yang menghentikan run; (b) hari kalender; (c) hari kerja dari kalender yang ditulis tenant;
-   (d) tanpa prorata, memakai versi yang berlaku pada hari terakhir.
-5. **Urutan elemen.** (a) pendapatan, lalu pemotongan pajak dan iuran pemberi kerja, masing-
-   masing hanya dari dasar, sehingga tidak ada set yang membaca set lain; (b) nomor urut pada
-   tiap set.
+1. **Penanda kedua dasar.** (a) tiap set `earning` menyatakan kedua penanda, dan `base_pay`
+   selalu masuk keduanya; (b) tenant juga mengatur penanda `base_pay`.
+2. **Dasar mana yang dipakai aturan.** (a) tiap set berjenis `percent`,
+   `progressive_bracket`, atau `lookup` menyatakan bruto atau kena pajak; (b) jenis elemen
+   yang menentukan (pemotongan dari kena pajak, iuran pemberi kerja dari bruto).
+3. **Urutan elemen.** (a) pendapatan lebih dulu, lalu pemotongan dan iuran pemberi kerja
+   hanya dari dasar, sehingga tidak ada set yang membaca set lain di antaranya; (b) nomor
+   urut pada tiap set.
+4. **Cakupan prorata.** (a) hanya gaji pokok, dibulatkan half up ke satuan mata uang yang
+   dinyatakan tenant; (b) juga set berjumlah tetap. Pembulatan jumlah prorata belum ditetapkan.
+5. **Karyawan yang ditahan.** (a) run dihitung tanpa dia, mencantumkan temuan, dan dapat
+   disetujui; (b) run tidak dapat disetujui selama ada temuan terbuka.
 6. **Untuk siapa sebuah set berlaku.** (a) setiap kepegawaian yang dibayar di periode itu;
    (b) tenant menetapkan set pada kepegawaian, berlaku-efektif. Aturan `lookup` juga perlu
    kategori per kepegawaian, yang belum dicatat.

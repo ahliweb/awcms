@@ -3895,7 +3895,7 @@ components:
         elementCode:
           type: string
           pattern: "^[a-z][a-z0-9_.-]{0,39}$"
-          description: "The element code of that line. It never changes. A code, not free text."
+          description: "The element code of that line. It never changes. A code, not free text. `base_pay` is reserved and refused."
     HrPayrollPayRuleRounding:
       type: object
       additionalProperties: false

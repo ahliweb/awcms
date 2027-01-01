@@ -583,7 +583,7 @@ async function seedRule(
       INSERT INTO awcms_hr_pay_rule_sets
         (tenant_id, code, selection_basis, element_kind, element_code)
       VALUES (${tenantId}, ${`seeded-${(counter += 1)}`}, 'work_period',
-              'earning', 'base_pay')
+              'earning', 'sample-seeded')
       RETURNING id`) as { id: string }[];
     const versions = (await tx`
       INSERT INTO awcms_hr_pay_rule_versions
@@ -4346,7 +4346,14 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       // One per act: a replay writes none.
       expect(events.map((event) => [event.severity, event.attributes])).toEqual(
         [
-          ["info", { code: "sample-levy" }],
+          [
+            "info",
+            {
+              code: "sample-levy",
+              elementKind: "earning",
+              elementCode: "sample-allowance"
+            }
+          ],
           ["info", { code: "sample-levy", version: 1, revision: 1 }],
           ["info", { code: "sample-levy", version: 1, revision: 2 }],
           [
@@ -4542,6 +4549,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await createRuleSet(hr.token, { selectionBasis: "pay_date" }),
         await createRuleSet(hr.token, { elementKind: "deduction" }),
         await createRuleSet(hr.token, { elementCode: "Sample allowance" }),
+        await createRuleSet(hr.token, { elementCode: "base_pay" }),
         await createRuleSet(hr.token, { createdBy: hr.userId }),
         await draftRule(hr.token, rule.setId, { parameters: { rate: 0.5 } }),
         await draftRule(hr.token, rule.setId, { parameters: {} }),
@@ -4570,6 +4578,37 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       ).toEqual([409, "PAY_RULE_TERMS_INVALID"]);
     });
 
+    test("a set from before sets declared an element answers null", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const check = "awcms_hr_pay_rule_sets_element_check";
+      const [{ definition }] = (await admin()`
+        SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+        WHERE conname = ${check}
+      `) as [{ definition: string }];
+
+      await admin().unsafe(
+        `ALTER TABLE awcms_hr_pay_rule_sets DROP CONSTRAINT ${check}`
+      );
+      try {
+        await admin().begin(async (tx) => {
+          await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${hr.userId}, true)`;
+          await tx`
+            INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
+            VALUES (${tenantId}, 'sample-legacy', 'due_date')`;
+        });
+      } finally {
+        // The definition ends in NOT VALID, so the row above may stay.
+        await admin().unsafe(
+          `ALTER TABLE awcms_hr_pay_rule_sets ADD CONSTRAINT ${check} ${definition}`
+        );
+      }
+
+      expect((await ruleSets(hr.token)).body.data!.ruleSets).toMatchObject([
+        { code: "sample-legacy", elementKind: null, elementCode: null }
+      ]);
+    });
+
     test("the limits of sets and versions have an answer", async () => {
       if (!handlerReady) return;
       const hr = await seedPerson(ALL);
@@ -4581,7 +4620,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           INSERT INTO awcms_hr_pay_rule_sets
             (tenant_id, code, selection_basis, element_kind, element_code)
           SELECT ${tenantId}::uuid, 'filler-' || n, 'due_date', 'earning',
-                 'base_pay'
+                 'sample-filler'
           FROM generate_series(1, 199) AS n`;
         await tx`
           INSERT INTO awcms_hr_pay_rule_versions

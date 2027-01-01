@@ -25433,12 +25433,12 @@ To a multiple of `unit`.
 
 ### Schema: HrPayrollPayRuleSetInput
 
-| Field            | Type                                                    | Required | Nullable | Description                                                             |
-| ---------------- | ------------------------------------------------------- | -------- | -------- | ----------------------------------------------------------------------- |
-| `code`           | string                                                  | yes      | no       | A code, not free text.                                                  |
-| `selectionBasis` | enum(`due_date`, `work_period`, `contribution_month`)   | yes      | no       | The date of a run that picks the version in force.                      |
-| `elementKind`    | enum(`earning`, `withholding`, `employer_contribution`) | yes      | no       | The element kind of the run line the set produces. It never changes.    |
-| `elementCode`    | string                                                  | yes      | no       | The element code of that line. It never changes. A code, not free text. |
+| Field            | Type                                                    | Required | Nullable | Description                                                                                                 |
+| ---------------- | ------------------------------------------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `code`           | string                                                  | yes      | no       | A code, not free text.                                                                                      |
+| `selectionBasis` | enum(`due_date`, `work_period`, `contribution_month`)   | yes      | no       | The date of a run that picks the version in force.                                                          |
+| `elementKind`    | enum(`earning`, `withholding`, `employer_contribution`) | yes      | no       | The element kind of the run line the set produces. It never changes.                                        |
+| `elementCode`    | string                                                  | yes      | no       | The element code of that line. It never changes. A code, not free text. `base_pay` is reserved and refused. |
 
 **Example**
 

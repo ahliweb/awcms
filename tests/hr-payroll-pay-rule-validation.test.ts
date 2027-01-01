@@ -85,7 +85,15 @@ describe("a pay rule set", () => {
         "elementKind"
       ]);
     }
-    for (const elementCode of ["", "Levy", "x".repeat(41), "a b", null, 5]) {
+    for (const elementCode of [
+      "base_pay",
+      "",
+      "Levy",
+      "x".repeat(41),
+      "a b",
+      null,
+      5
+    ]) {
       expect(refused(validatePayRuleSet({ ...value, elementCode }))).toEqual([
         "elementCode"
       ]);

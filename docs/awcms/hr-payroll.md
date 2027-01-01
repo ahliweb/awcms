@@ -918,27 +918,35 @@ draft and again on the publication.
 **Built (#960, fourth slice, `sql/1490`): a rule set declares its element (owner decision,
 1 January 2027).** A new set names `elementKind` (`earning`, `withholding` or
 `employer_contribution`) and `elementCode` besides its code and `selection_basis`. The
-database requires both, never changes them, and refuses a run line that names a version of
+database requires both, reserves the code `base_pay`, never changes them, and refuses a run line that names a version of
 the set with another kind or code. A set created before `sql/1490` has neither and cannot
 get one. `deduction` is not accepted yet. **No regular or off-cycle run is calculated:**
 nothing applies a set by itself.
 
+**Decided (owner, 1 January 2027), not built yet:**
+
+- **Bases.** `percent`, `progressive_bracket` and `lookup` are computed from a fixed gross
+  base or a fixed taxable base; each element carries flags that say whether it counts in them.
+- **Base pay** is written by the calculation from `base_amount` as `earning` / `base_pay`.
+  The code is reserved: a set cannot declare it (built, `sql/1490`).
+- **Proration** of a new, ending or changed employment inside a period is by calendar days.
+- **`daily` and `hourly` pay** is a finding that holds that employee.
+
 **Open, to be decided before a regular run can be calculated** (the first option is the
 recommendation):
 
-1. **Base of `percent`, `progressive_bracket` and `lookup`.** (a) each set declares one of a
-   closed list of bases, at first only `base_pay`; (b) it declares the element codes whose
-   sum is the base; (c) a fixed gross and taxable base with a flag on each earning set.
-2. **Base pay itself.** (a) for `monthly`, the run writes `base_amount` as `earning` /
-   `base_pay` and no set may use that code; (b) the tenant declares it as a set of a new
-   calculation kind.
-3. **`daily` and `hourly` pay.** (a) leave such an employment out of the calculation with a
-   finding until the attendance port exists; (b) build the port first; (c) enter units by hand.
-4. **A new, ending or changed employment inside a period (proration).** (a) a finding that
-   stops the run; (b) calendar days; (c) working days of a calendar the tenant writes;
-   (d) no proration, the version in force on the last day.
-5. **Order of the elements.** (a) earnings, then withholding and employer contributions, each
-   from the base only, so no set reads another set; (b) a number on each set.
+1. **Flags of the two bases.** (a) each `earning` set declares both flags, and `base_pay`
+   always counts in both; (b) the tenant sets the flags of `base_pay` too.
+2. **Which base a rule uses.** (a) each set of kind `percent`, `progressive_bracket` or
+   `lookup` declares gross or taxable; (b) the element kind decides (withholding from
+   taxable, employer contribution from gross).
+3. **Order of the elements.** (a) earnings first, then withholding and employer
+   contributions from the bases only, so no set reads another of them; (b) a number on each
+   set.
+4. **What proration covers.** (a) base pay only, rounded half up to the currency unit the
+   tenant states; (b) fixed-amount sets as well. The rounding of a prorated amount is not set.
+5. **A held employee.** (a) the run is calculated without them, lists the finding and can be
+   approved; (b) the run cannot be approved while a finding is open.
 6. **Who a set applies to.** (a) every employment paid in the period; (b) the tenant assigns
    sets to employments, effective-dated. A `lookup` rule also needs a category per
    employment, which is not recorded.

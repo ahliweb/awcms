@@ -8,6 +8,8 @@
 --     `withholding` or `employer_contribution`. `deduction` is not accepted yet: a
 --     deduction line names a published deduction type, and how a set names one is
 --     not decided. `recovery` belongs to reversals.
+--   * The code `base_pay` is reserved: base pay is to be written from the
+--     approved compensation, not from a set (owner decision of 1 January 2027).
 --   * The declaration never changes: a set is never updated (`sql/1240`).
 --   * A line that names a rule version carries the kind and the code of its set.
 --
@@ -26,7 +28,8 @@ ALTER TABLE awcms_hr_pay_rule_sets
   ADD CONSTRAINT awcms_hr_pay_rule_sets_element_check
   CHECK (element_kind IS NOT NULL AND element_code IS NOT NULL
          AND element_kind IN ('earning', 'withholding', 'employer_contribution')
-         AND element_code ~ '^[a-z][a-z0-9_.-]{0,39}$')
+         AND element_code ~ '^[a-z][a-z0-9_.-]{0,39}$'
+         AND element_code <> 'base_pay')
   NOT VALID;
 
 -- `sql/1350` unchanged apart from the last check.
@@ -95,6 +98,8 @@ BEGIN
 END;
 $awcms_hr_payroll$;
 
+COMMENT ON TABLE awcms_hr_pay_rule_sets IS
+  'Issue #958 / #960 / ADR-0132: internal. The pay rule sets of a tenant: a code, the date that picks a version, and the element of a run line that the set produces. No person who is paid and no amount of pay.';
 COMMENT ON COLUMN awcms_hr_pay_rule_sets.element_kind IS
   'Issue #960: the element kind of a run line that this set produces. Empty for a set created before sql/1490.';
 COMMENT ON COLUMN awcms_hr_pay_rule_sets.element_code IS
