@@ -200,6 +200,7 @@ The migrations only add. The previous release ignores the new tables and columns
 - **One node has a problem with its key:** set it back to `shared` and restore the old value on the node, while the transition is open.
 - **The whole release goes back after nodes have moved:** the previous release knows only the shared secret, so a moved node is refused until its old value is restored. Keep the shared secret on the server and at hand for each node until the end date.
 - **After the end date:** move the date, as long as the shared secret still exists. Once it is removed there is no way back except a new shared secret on every node.
+- **`security:readiness` after `sql/1560`:** the previous release does not know the narrowed rights of `awcms_sync_node_keys`, so its check of the runtime role grants fails and names the table. That is expected on a rollback; the running application does not read the table. Do not widen the grants to make the old check pass.
 
 ## Consequences
 
@@ -257,3 +258,18 @@ Each slice is one pull request with its own security review. Migration numbers s
 | 7     | A later release, after its own approval: the old schemes are refused by default, v1 is removed                                                                                 | None                                        | S    |
 
 Slices 1 to 3 come in this order. Slice 5 must ship before any operator is asked to set a date, and slice 6 before the first rotation of the ring. The tests of slice 2 pin what the new check requires: the key belongs to the node, method and path are the signed ones, the nonce is new, the key is neither revoked nor past its overlap, and a node that has moved uses its own key. They also pin that a node on the shared secret notices nothing.
+
+## Slice 1 as built (Issue #2569)
+
+The decision above is unchanged. What the first slice fixed or moved:
+
+- **Migration** `1560_awcms_sync_node_keys_schema.sql`; 1120 had been used. The numbers named for the later slices are taken too, so each takes the next free one.
+- **`INSERT` waits for slice 3** (section 2 lists it). Nothing issues a key yet, so `awcms_app` does not get it. Slice 3 grants it in its migration as a column-level `INSERT` on the columns a new key needs, not on the table, together with the code that writes and the `boundedByDesign` declaration of section 9 in the module descriptor (a descriptor may declare only a table its code writes).
+- **Key id on the wire and in the signed lines:** the 32 lower-case hex digits that the key text carries, without hyphens. A node reads them from its own key.
+- **Reader function:** `awcms_sync_node_keys_live(tenant, node_code)`, owned by the NOLOGIN role `awcms_sync_node_key_reader`.
+- **`config:validate`** checks a present ring. Accepting a ring without the shared secret (section 9) moves to slice 2, the first slice in which a route accepts a node key; before that, such a deployment could not sync.
+- **`security:readiness`** pins the rights, the function, the trigger and the owner role, and the exact columns `awcms_app` may update. The two checks that need live keys (ring missing or shared, a key that does not decrypt) move to slice 3, which is the first to issue a key.
+- **Stored form:** the database accepts only the envelope of `field-encryption.ts` (`v2:…`, at most 1024 characters) for a key that is not revoked, so a key that was never encrypted cannot be stored. A later envelope version needs a migration of the check.
+- **Bound to the node too:** the associated data is purpose `sync_storage.node_key`, the tenant, and `<node id>:<key id>` as the row id (`syncNodeKeyFieldContext`), not the key id alone as section 2 says. A ciphertext or a row moved to another node does not decrypt.
+- **Actors and end:** `created_by` and `revoked_by` are tenant users of the same tenant (composite foreign keys), and a revocation needs a reason. A revoked row is final in every column, `first_used_at` is written once and `overlap_days` does not change after creation.
+- **Accepted by the v3 functions:** a node code of printable ASCII only (a node with another character in its code has to be renamed before it can sign version 3), a key text of exactly `awcmsn_<key id>_<43 base64url characters>` with the key id of the signed lines, and a signature of 64 lower-case hex digits.

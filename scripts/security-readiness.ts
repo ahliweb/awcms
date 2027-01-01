@@ -97,6 +97,15 @@ import {
   findNarrowRoleFindings,
   probeChannelSecretAccess
 } from "./lib/channel-secret-access-readiness";
+import {
+  findSyncNodeKeyRightFindings,
+  SYNC_NODE_KEY_APP_UPDATE_COLUMNS,
+  SYNC_NODE_KEY_FUNCTION,
+  SYNC_NODE_KEY_GUARD_TRIGGER,
+  SYNC_NODE_KEY_READER_COLUMN_GRANTS,
+  SYNC_NODE_KEY_READER_ROLE,
+  SYNC_NODE_KEY_TABLE
+} from "./lib/sync-node-key-access-readiness";
 import { isChannelAccountsEnabled } from "../src/modules/channel-accounts/domain/channel-accounts-constants";
 import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
@@ -1124,6 +1133,17 @@ export const GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<string, string[]> = {
 const RLS_FREE_TABLES = new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES));
 
 /**
+ * Narrowed tenant tables whose UPDATE is column-level by design, with the exact
+ * columns `awcms_app` may update.
+ */
+const NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<
+  string,
+  readonly string[]
+> = {
+  [SYNC_NODE_KEY_TABLE]: SYNC_NODE_KEY_APP_UPDATE_COLUMNS
+};
+
+/**
  * Tenant-scoped tables whose runtime privileges are deliberately NARROWER than
  * the default, with the exact set `awcms_app` may still hold.
  *
@@ -1177,6 +1197,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // but `ciphertext`; the exact columns are pinned by
   // `findChannelSecretAppReadFindings`.
   awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
+  // ADR-0200 / `sql/1560`. NOT retired -- the signing key of a sync node. No
+  // table-level verb at all: SELECT and UPDATE are COLUMN-level (never a
+  // ciphertext read), there is no DELETE, and INSERT waits for the slice that
+  // issues keys. The exact columns are pinned by
+  // `findSyncNodeKeyRightFindings`.
+  awcms_sync_node_keys: [],
   // `sql/1154`: the approval of a netting. The same.
   awcms_hr_payroll_recovery_approvals: ["SELECT"],
   // Issue #958 / `sql/1381`. NOT retired -- what was decided about each finalized run
@@ -1909,6 +1935,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CHANNEL_GRANT_END_COLUMN_GRANTS,
     CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
     CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
+    SYNC_NODE_KEY_READER_COLUMN_GRANTS,
     INVENTORY_RECONCILER_COLUMN_GRANTS,
     CRM_LEAD_FUNNEL_BUILDER_COLUMN_GRANTS
   ];
@@ -2081,7 +2108,10 @@ export async function checkRuntimeRoleGrants(
     // `has_column_privilege` is true for a table-wide grant as well, so this is
     // the effective set, not only the column-level ACL.
     const updatableColumns = new Map<string, string[]>();
-    const columnGrantTables = Object.keys(columnUpdateGrants);
+    const columnGrantTables = [
+      ...Object.keys(columnUpdateGrants),
+      ...Object.keys(NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS)
+    ];
 
     if (columnGrantTables.length > 0) {
       const columnRows = (await sql`
@@ -2218,8 +2248,31 @@ export async function checkRuntimeRoleGrants(
         if (row.col_refs && !row.refs) excess.push("column-level REFERENCES");
         if (row.col_ins && !privileges.INSERT)
           excess.push("column-level INSERT");
-        if (row.col_upd && !privileges.UPDATE)
-          excess.push("column-level UPDATE");
+        const narrowedColumns =
+          NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS[row.relname];
+
+        if (narrowedColumns === undefined) {
+          if (row.col_upd && !privileges.UPDATE)
+            excess.push("column-level UPDATE");
+        } else {
+          // A table-wide UPDATE is already excess against the declaration above.
+          const actual = updatableColumns.get(row.relname) ?? [];
+          const extra = actual.filter(
+            (column) => !narrowedColumns.includes(column)
+          );
+          const absent = narrowedColumns.filter(
+            (column) => !actual.includes(column)
+          );
+
+          if (extra.length > 0) {
+            excess.push(`UPDATE on column(s) ${extra.join(", ")}`);
+          }
+          if (absent.length > 0) {
+            underGranted.push(
+              `${row.relname} (missing column-level UPDATE on ${absent.join(", ")})`
+            );
+          }
+        }
 
         if (excess.length > 0) {
           overGranted.push(
@@ -14007,6 +14060,9 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   // guessing oracle for a short number). Only awcms_app holds a privilege there.
   "awcms_hr_payout_accounts.account_ciphertext",
   "awcms_hr_payout_accounts.account_hash",
+  // sync_storage (sql/1560, ADR-0200): the encrypted signing key of a sync
+  // node. No worker or setup role holds a privilege on the table.
+  "awcms_sync_node_keys.ciphertext",
   // Channel accounts control plane (sql/318, ADR-0148): per-account webhook
   // callback token hashes and in-flight OAuth state hashes. The envelope-
   // encrypted provider secret (`awcms_channel_secrets.ciphertext`) is a
@@ -14518,7 +14574,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/436 (defence in depth): owns the customer Telegram dispatcher's health
   // report; column privileges on the account status columns and the health
   // row, nothing else.
-  "awcms_telegram_engagement_health_report"
+  "awcms_telegram_engagement_health_report",
+  // sql/1560 (ADR-0200): owns the function through which the web role reads the
+  // live keys of one sync node; column SELECT on the key table and on three
+  // columns of `awcms_sync_nodes`, nothing else.
+  "awcms_sync_node_key_reader"
 ];
 
 export async function checkDefinerOwnerRolesNoLogin(
@@ -19229,6 +19289,62 @@ export async function checkChannelSecretCiphertextAccess(): Promise<SecurityChec
   }
 }
 
+/** Every pin of sql/1560 (ADR-0200): the rights, the function, the guard and the owner role. */
+export async function findSyncNodeKeyAccessFindings(
+  db: Bun.SQL
+): Promise<string[]> {
+  const pins = [
+    await pinDefinerFunction(db, SYNC_NODE_KEY_FUNCTION),
+    await pinTriggerFunction(db, SYNC_NODE_KEY_GUARD_TRIGGER),
+    await pinTriggerSet(db, {
+      table: SYNC_NODE_KEY_TABLE,
+      triggers: [SYNC_NODE_KEY_GUARD_TRIGGER.trigger]
+    })
+  ];
+
+  return [
+    ...pins.filter((finding) => finding !== null),
+    ...(await findNarrowRoleFindings(db, {
+      role: SYNC_NODE_KEY_READER_ROLE,
+      grants: SYNC_NODE_KEY_READER_COLUMN_GRANTS,
+      ownedFunctions: [SYNC_NODE_KEY_FUNCTION.signature],
+      mayLogIn: false
+    })),
+    ...(await findSyncNodeKeyRightFindings(db))
+  ];
+}
+
+/** ADR-0200 section 2: the web role reads no node key ciphertext from the table. */
+export async function checkSyncNodeKeyAccess(): Promise<SecurityCheckResult> {
+  const name =
+    "Sync node keys: rights, reader function, guard and owner role pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await findSyncNodeKeyAccessFindings(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `awcms_app selects no ciphertext from ${SYNC_NODE_KEY_TABLE} and updates only the columns that record use and end; awcms_worker holds nothing there; ${SYNC_NODE_KEY_FUNCTION.signature}, the guard trigger and ${SYNC_NODE_KEY_READER_ROLE} match their pins.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the access to sync node keys: ${errorMessage(error)}`
+    };
+  }
+}
+
 /**
  * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
  * workflow retention purge, as a check of its OWN. Nothing is deleted by this
@@ -20889,6 +21005,7 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkProfileErasureNoticeState(),
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
+    await checkSyncNodeKeyAccess(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
     await checkWorkflowRetentionExpand(),
