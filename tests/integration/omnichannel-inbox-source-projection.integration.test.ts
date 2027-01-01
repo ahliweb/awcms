@@ -940,7 +940,7 @@ suite("inbox conversation sources, projection (#2322)", () => {
       "a reply of an unregistered source"
     );
 
-    expect(error.message).toContain("WORKER_REPLY_SOURCE_NOT_REGISTERED");
+    expect(error.message).toContain("WORKER_SOURCE_EVENT_NOT_REGISTERED");
     expect(await eventCount()).toBe(before);
     expect((await conversation(ref))!.first_responded_at).toBeNull();
   });
@@ -969,7 +969,7 @@ suite("inbox conversation sources, projection (#2322)", () => {
     ] as const) {
       const error = await assertRejected(replyAsWorker(ref, options), what);
 
-      expect(error.message).toContain("WORKER_REPLY_SOURCE_NOT_REGISTERED");
+      expect(error.message).toContain("WORKER_SOURCE_EVENT_NOT_REGISTERED");
     }
 
     const error = await assertRejected(
@@ -1020,5 +1020,167 @@ suite("inbox conversation sources, projection (#2322)", () => {
 
       expect(error.message).toContain("permission denied");
     }
+  });
+
+  // sql/1540: what else the worker role may not write. A plain transaction, not
+  // `withTenantOrThrow`, so deliberate refusals do not open the circuit breaker.
+  function asWorker<T>(run: (tx: Bun.TransactionSQL) => Promise<T>) {
+    return getWorkerRoleSql().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+      return run(tx);
+    });
+  }
+
+  function consentAsWorker(kind: "consent" | "erasure") {
+    const contactRef = crypto.randomUUID();
+    const fact: InboxSourceFact =
+      kind === "consent"
+        ? {
+            kind,
+            sourceKey: SOURCE,
+            contactRef,
+            action: "opt_in",
+            occurredAt: new Date()
+          }
+        : { kind, sourceKey: SOURCE, contactRef, erasedAt: new Date() };
+
+    return asWorker((tx) =>
+      appendDomainEvent(tx, TENANT, buildInboxSourceEvent(APP, fact))
+    );
+  }
+
+  test("the worker role appends consent and erasure only as registered per event type", async () => {
+    // A registration without an event type covers replies only.
+    await registerWorkerReplies();
+
+    for (const kind of ["consent", "erasure"] as const) {
+      const error = await assertRejected(consentAsWorker(kind), kind);
+
+      expect(error.message).toContain("WORKER_SOURCE_EVENT_NOT_REGISTERED");
+    }
+
+    await getAdminSql()`
+      INSERT INTO awcms_inbox_worker_reply_sources
+        (source_key, module_key, event_type)
+      VALUES (${SOURCE}, ${APP}, 'awcms.inbox_source.consent.changed')
+    `;
+    await consentAsWorker("consent");
+
+    const error = await assertRejected(consentAsWorker("erasure"), "erasure");
+
+    expect(error.message).toContain("WORKER_SOURCE_EVENT_NOT_REGISTERED");
+    expect(await eventCount()).toBe(1);
+  });
+
+  test("the worker role appends no built-in consent or unstored withdrawal", async () => {
+    const aggregateId = crypto.randomUUID();
+
+    for (const [eventType, aggregateType, producerModule, reason] of [
+      [
+        "awcms.telegram_engagement.consent.changed",
+        "telegram_engagement_contact",
+        "telegram_engagement",
+        "WORKER_EVENT_TYPE_REFUSED"
+      ],
+      [
+        "awcms.website_engagement.submission.withdrawn",
+        "website_engagement.submission",
+        "website_engagement",
+        "WORKER_WITHDRAWAL_NOT_STORED"
+      ]
+    ] as const) {
+      const error = await assertRejected(
+        asWorker((tx) =>
+          appendDomainEvent(tx, TENANT, {
+            eventType,
+            eventVersion: "1.0",
+            aggregateType,
+            aggregateId,
+            producerModule,
+            payload: { submissionId: aggregateId }
+          })
+        ),
+        eventType
+      );
+
+      expect(error.message).toContain(reason);
+    }
+
+    expect(await eventCount()).toBe(0);
+  });
+
+  test("the worker role sets neither the order nor the clock of a new event", async () => {
+    const id = crypto.randomUUID();
+
+    for (const [what, run] of [
+      [
+        "recorded_at",
+        (tx: Bun.TransactionSQL) => tx`
+          INSERT INTO awcms_domain_events
+            (tenant_id, event_type, event_version, aggregate_type,
+             aggregate_id, order_key, producer_module, recorded_at)
+          VALUES (${TENANT}, 'awcms.test.thing.happened', '1.0', 'thing',
+                  ${id}, 'k', 'test', now() - interval '1 year')
+        `
+      ],
+      [
+        "event_sequence",
+        (tx: Bun.TransactionSQL) => tx`
+          INSERT INTO awcms_domain_events
+            (tenant_id, event_type, event_version, aggregate_type,
+             aggregate_id, order_key, producer_module, event_sequence)
+          OVERRIDING SYSTEM VALUE
+          VALUES (${TENANT}, 'awcms.test.thing.happened', '1.0', 'thing',
+                  ${id}, 'k', 'test', 9223372036854775807)
+        `
+      ]
+    ] as const) {
+      const error = await assertRejected(asWorker(run), what);
+
+      expect(error.message, what).toContain("permission denied");
+    }
+
+    expect(await eventCount()).toBe(0);
+  });
+
+  test("the worker role cannot delete or age a recent conversation", async () => {
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, crypto.randomUUID(), ago(10));
+    await dispatch();
+
+    const remove = () =>
+      asWorker(
+        (tx) =>
+          tx`
+          DELETE FROM awcms_inbox_conversations
+          WHERE source_ref = ${ref}
+          RETURNING id
+        ` as unknown as Promise<unknown[]>
+      );
+
+    expect(await remove()).toHaveLength(0);
+
+    const error = await assertRejected(
+      asWorker(
+        (tx) => tx`
+          UPDATE awcms_inbox_conversations
+          SET last_inbound_at = now() - interval '40 days'
+          WHERE source_ref = ${ref}
+        `
+      ),
+      "ageing a conversation"
+    );
+
+    expect(error.message).toContain("WORKER_INBOUND_TIME_ONLY_MOVES_FORWARD");
+
+    await getAdminSql()`
+      UPDATE awcms_inbox_conversations
+      SET first_inbound_at = now() - interval '31 days',
+          last_inbound_at = now() - interval '31 days'
+      WHERE source_ref = ${ref}
+    `;
+
+    expect(await remove()).toHaveLength(1);
   });
 });

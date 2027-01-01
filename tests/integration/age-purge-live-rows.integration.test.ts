@@ -1108,9 +1108,9 @@ suite("the age purge spares rows that still count (#2434)", () => {
     }
   );
 
-  test("the five floors are the reviewed ones, and a loosened one is noticed", async () => {
+  test("the six floors are the reviewed ones, and a loosened one is noticed", async () => {
     const admin = getAdminSql();
-    expect(AGE_PURGE_FLOOR_POLICIES.length).toBe(5);
+    expect(AGE_PURGE_FLOOR_POLICIES.length).toBe(6);
 
     for (const pin of AGE_PURGE_FLOOR_POLICIES) {
       expect(await pinPolicyExpression(admin, pin)).toBeNull();

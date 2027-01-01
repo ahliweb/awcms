@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:65644ebca2b3b017695c4ec55a0cf7d267f325ca7aaf920b63477f17ed7517db -->
+<!-- i18n-source-hash: sha256:04b087fff65617763dc6d789ddaa87612c91cb88769e87cfa89504712cd45ede -->
 
 # `omnichannel_inbox`
 
@@ -202,17 +202,22 @@ pernah dibuat tenant).
   dari yang asli butuh event-nya sendiri, yang tidak dapat dilihat grant maupun
   trigger baris tanpa menjalankan ulang proyektor di SQL. Diterima sebagai
   sisa risiko; kredensial worker adalah rahasia operator.
-- Event balasan dari sumber milik modul lain hanya dapat ditambahkan
-  `awcms_worker` untuk pasangan (kunci sumber, modul) yang terdaftar di
-  `awcms_inbox_worker_reply_sources` (`sql/1520`, Issue #2561). Tabel itu hanya
-  ditulis migration dan masih kosong, sehingga guard `sql/1360` tidak mendapat
-  event balasan dari role itu. Untuk pasangan yang terdaftar, guard tetap hanya
-  memeriksa bahwa event balasan tersimpan, bukan siapa yang menyimpannya:
-  daftarkan hanya sumber yang job worker-nya memang mencatat balasan. Guard ini
-  hanya mencakup event balasan, dan untuk event balasan percakapan `telegram`
-  dan `website` tidak terdampak. Jangan mendeklarasikan sumber netral sebelum
-  tipe event lain yang dapat ditambahkan role worker juga dibatasi. Tanpa login
-  worker terpisah, guard ini tidak berlaku.
+- Apa yang boleh ditulis role `awcms_worker` dibatasi (`sql/1520`, `sql/1540`):
+  - Event balasan, persetujuan, atau penghapusan dari sumber milik modul lain
+    hanya untuk baris (kunci sumber, modul penerbit, tipe event) di
+    `awcms_inbox_worker_reply_sources`. Tabel itu hanya ditulis migration dan
+    masih kosong. Pendaftaran mencakup event yang tersimpan, bukan siapa yang
+    menyimpannya: daftarkan hanya yang memang dicatat job worker sumber itu.
+  - Tidak ada event persetujuan Telegram. Event penarikan website hanya untuk
+    kiriman yang tersimpan sebagai ditarik.
+  - Event baru mendapat `id`, `event_sequence`, dan `recorded_at` dari
+    database.
+  - Role itu hanya menghapus percakapan yang pesan masuk terakhirnya lebih tua
+    dari 30 hari, dan tidak dapat memundurkan waktu itu. Masa retensi
+    terkonfigurasi yang lebih panjang dan legal hold ditegakkan job purge, bukan
+    database.
+  - Batas ini memerlukan login worker terpisah. Deployment yang berjalan dengan
+    login pemilik tabel tidak dibatasi.
 
 ## Layar (Issue #1164, UP-14)
 
