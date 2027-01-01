@@ -554,7 +554,8 @@ A person may ask that their data is only stored and no longer used. The rules ar
 - **After a restore** a restriction requested or applied after the backup is gone until
   `erasures:replay` repeats it from the list beside the backups
   ([ADR-0210](../adr/0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)). The
-  repeat covers all processing; narrow it again where the person let something go on.
+  repeat covers all processing; where the person let something go on, lift it and record a
+  new restriction.
 
 ## Legal hold
 

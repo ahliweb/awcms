@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:2c612730fe465cb6624a80c8cc04d5f50c4bda1128d137b0d18cb6c99d211e9d -->
+<!-- i18n-source-hash: sha256:db2cbf04c3116ed2c913d8a345edb1a9b55d23abd19e879bb14111f77c7120ec -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -567,8 +567,8 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
 - **Setelah pemulihan**, pembatasan yang diminta atau diterapkan sesudah cadangan hilang
   sampai `erasures:replay` mengulangnya dari daftar di samping cadangan
   ([ADR-0210](../adr/0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md)).
-  Pengulangan mencakup semua pemrosesan; persempit lagi bila orangnya mengizinkan sesuatu
-  berlanjut.
+  Pengulangan mencakup semua pemrosesan; bila orangnya mengizinkan sesuatu berlanjut, cabut
+  lalu catat pembatasan baru.
 
 ## Legal hold
 

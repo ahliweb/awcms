@@ -33,6 +33,7 @@ export type RevocationKind = (typeof REVOCATION_KINDS)[number];
 export const STOP_KINDS = [
   "newsletter_unsubscribed",
   "newsletter_suppressed",
+  "newsletter_removed",
   "whatsapp_consent_withdrawn",
   "processing_restriction_requested",
   "processing_restriction_applied"

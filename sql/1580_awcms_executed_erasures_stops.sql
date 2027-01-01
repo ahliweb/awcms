@@ -1,10 +1,11 @@
 -- Issue #2437 (ADR-0210). An opt-out or a processing restriction recorded after a
 -- backup is gone when the backup is restored: messages go out and processing
--- resumes. The ledger of sql/1180 gains five kinds for them, and
+-- resumes. The ledger of sql/1180 gains six kinds for them, and
 -- `erasures:replay` repeats them.
 --
---   newsletter_unsubscribed           target: the subscriber row. Also written
---                                     when an active subscriber is removed
+--   newsletter_unsubscribed           target: the subscriber row
+--   newsletter_removed                target: the subscriber row, deleted or
+--                                     emptied. The replay removes it again
 --   newsletter_suppressed             target: the subscriber row
 --   whatsapp_consent_withdrawn        target: the consent row
 --   processing_restriction_requested  target: the profile
@@ -15,7 +16,7 @@
 -- entry holds no address, number, note or reason. It is written in the same
 -- transaction as the stop: when it cannot be written, the stop fails.
 --
--- One CHECK widened, two unique indexes rebuilt, one function and six triggers.
+-- One CHECK widened, two unique indexes rebuilt, one function and seven triggers.
 -- The backfill is sql/1581, apart, so that this file holds the locks of the
 -- three tables only for the triggers.
 
@@ -30,7 +31,7 @@ ALTER TABLE awcms_executed_erasures
              'machine_credential_revoked', 'delegated_grant_revoked',
              'password_changed', 'mfa_changed',
              'newsletter_unsubscribed', 'newsletter_suppressed',
-             'whatsapp_consent_withdrawn',
+             'newsletter_removed', 'whatsapp_consent_withdrawn',
              'processing_restriction_requested',
              'processing_restriction_applied')
   );
@@ -43,7 +44,7 @@ CREATE UNIQUE INDEX awcms_executed_erasures_target_key
   WHERE target_id IS NOT NULL
     AND kind NOT IN ('password_changed', 'mfa_changed',
                      'newsletter_unsubscribed', 'newsletter_suppressed',
-                     'whatsapp_consent_withdrawn',
+                     'newsletter_removed', 'whatsapp_consent_withdrawn',
                      'processing_restriction_requested',
                      'processing_restriction_applied');
 
@@ -51,7 +52,7 @@ CREATE UNIQUE INDEX awcms_executed_erasures_repeatable_key
   ON awcms_executed_erasures (tenant_id, kind, target_id, executed_at)
   WHERE kind IN ('password_changed', 'mfa_changed',
                  'newsletter_unsubscribed', 'newsletter_suppressed',
-                 'whatsapp_consent_withdrawn',
+                 'newsletter_removed', 'whatsapp_consent_withdrawn',
                  'processing_restriction_requested',
                  'processing_restriction_applied');
 
@@ -101,13 +102,19 @@ CREATE TRIGGER awcms_newsletter_subscribers_record_suppression
   WHEN (NEW.status = 'suppressed' AND OLD.status IS DISTINCT FROM NEW.status)
   EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_suppressed', 'id');
 
--- A removed subscriber comes back active with a restore. The purge by age
--- deletes no active row.
+-- A removed subscriber comes back with a restore. A `pending`, `active` or
+-- `unsubscribed` row is deleted, a `suppressed` one is emptied. The purge by age
+-- deletes rows too: repeating that deletes only what the purge would.
 CREATE TRIGGER awcms_newsletter_subscribers_record_removal
   AFTER DELETE ON awcms_newsletter_subscribers
   FOR EACH ROW
-  WHEN (OLD.status = 'active')
-  EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_unsubscribed', 'id');
+  EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_removed', 'id');
+
+CREATE TRIGGER awcms_newsletter_subscribers_record_emptying
+  AFTER UPDATE OF email_normalized ON awcms_newsletter_subscribers
+  FOR EACH ROW
+  WHEN (NEW.email_normalized IS NULL AND OLD.email_normalized IS NOT NULL)
+  EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_removed', 'id');
 
 CREATE TRIGGER awcms_whatsapp_consents_record_withdrawal
   AFTER UPDATE OF status ON awcms_whatsapp_consents

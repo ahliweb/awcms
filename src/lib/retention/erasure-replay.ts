@@ -18,7 +18,10 @@ import { listModules } from "../../modules";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
 import { replayCredentialChange } from "../../modules/identity-access/application/credential-change-replay";
 import { replayProcessingRestriction } from "../../modules/data-lifecycle/application/processing-restriction-replay";
-import { replayNewsletterStop } from "../../modules/newsletter/application/subscriber-stop-replay";
+import {
+  replayNewsletterRemoval,
+  replayNewsletterStop
+} from "../../modules/newsletter/application/subscriber-stop-replay";
 import { replayWhatsappConsentWithdrawal } from "../../modules/whatsapp-delivery/application/whatsapp-consent-replay";
 import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
@@ -420,12 +423,28 @@ async function replayStop(
 ): Promise<ReplayOutcome> {
   const { tenantId } = entry;
   const id = entry.id!;
-  let outcome: "stopped" | "already" | "missing" | "manual";
+  let outcome: "stopped" | "already" | "missing" | "held" | "manual";
 
   switch (kind) {
     case "newsletter_unsubscribed":
     case "newsletter_suppressed":
-      outcome = await replayNewsletterStop(tx, tenantId, kind, id);
+      outcome = await replayNewsletterStop(
+        tx,
+        tenantId,
+        kind,
+        id,
+        entry.executedAt
+      );
+      break;
+    case "newsletter_removed":
+      outcome = await replayNewsletterRemoval(
+        tx,
+        tenantId,
+        actor,
+        id,
+        legalHoldGuardPortAdapter,
+        correlationId
+      );
       break;
     case "whatsapp_consent_withdrawn":
       outcome = await replayWhatsappConsentWithdrawal(tx, tenantId, actor, id, {
@@ -561,7 +580,14 @@ function failure(entry: ErasureEntry, error: unknown): string {
     return `line ${entry.line}: failed, the request in the restored database does not match the entry`;
   }
 
-  const code = (error as { errno?: unknown }).errno;
+  const { refusal, errno: code } = error as {
+    refusal?: unknown;
+    errno?: unknown;
+  };
+
+  if (typeof refusal === "string") {
+    return `line ${entry.line}: failed, refused as ${refusal}`;
+  }
 
   return `line ${entry.line}: failed${typeof code === "string" ? ` (SQLSTATE ${code})` : ""}`;
 }
@@ -690,7 +716,11 @@ export async function replayErasures(
         `line ${entry.line}: the person is not in the restored database under this id, check by hand (restore drill, section 5, step 7)`
       );
     }
-    if (outcome === "manual" && isStopKind(entry.kind)) {
+    if (outcome === "manual" && entry.kind === "newsletter_removed") {
+      report.notes.push(
+        `line ${entry.line}: not removed, the address is suppressed here and EMAIL_RECIPIENT_HASH_KEYS is missing or unusable, set it and run again`
+      );
+    } else if (outcome === "manual" && isStopKind(entry.kind)) {
       report.notes.push(
         `line ${entry.line}: the person has a restriction here that lets some processing go on, or their profile was merged, check by hand (restore drill, section 5, step 7)`
       );

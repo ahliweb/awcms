@@ -355,9 +355,12 @@ pg_class WHERE relrowsecurity` for FORCE.
      - The requirement comes from the replay. Without step 7 nothing asks for a new factor
        and the restored one still works, so finish step 7 before the database serves anybody;
 
-   - newsletter unsubscribes and suppressions, withdrawn WhatsApp marketing consents, and
+   - newsletter unsubscribes, suppressions and removals, withdrawn WhatsApp marketing consents, and
      processing restrictions requested or applied after the backup are on the list too
-     (ADR-0210) and are counted as `stopped`. A repeated restriction covers all processing.
+     (ADR-0210) and are counted as `stopped`, a removal as `erased`. To remove a suppressed
+     address again, add `EMAIL_RECIPIENT_HASH_KEYS` of the application to the environment
+     file. A repeated restriction covers all processing; where less is wanted, lift it and
+     record a new one.
      Nothing is resubscribed or lifted: where a person took a stop back after the backup,
      do that again by hand. A restriction counted as `manual` is an older, narrower one in
      the restored database, or a profile that was merged: compare it with the person's
@@ -412,7 +415,7 @@ pg_class WHERE relrowsecurity` for FORCE.
      --set=ON_ERROR_STOP=1 --file=deploy/backup/end-restored-access.sql
    ```
 
-   Step 7 repeats the newsletter stops, the withdrawn WhatsApp marketing consents and the
+   Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents and the
    processing restrictions. The restore still brings back e-mail and WhatsApp
    suppressions, Telegram opt-outs, comment reply unsubscribes, CRM follow-up stops,
    deactivations, removed group memberships and role permissions, other
@@ -429,7 +432,7 @@ pg_class WHERE relrowsecurity` for FORCE.
                          'email', 'telegram_engagement', 'telegram_delivery',
                          'tenant_admin')
     ORDER BY created_at;
-   -- The next two, and the restrictions, only for a list written before sql/1580.
+   -- The next two, and the restrictions: for a backup or a list from before sql/1580.
    SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
    SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
    SELECT tenant_id, id FROM awcms_newsletter_subscribers

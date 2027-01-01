@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:3eb95860132ea18d32bcd0a23b46eda04059e25373012d8bf62b1619ed461d51 -->
+<!-- i18n-source-hash: sha256:7ebf99f8d38fbfb56b88949adf53065351380ed0182dde45d76af23d9e3fa976 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -366,10 +366,12 @@ WHERE relrowsecurity` untuk FORCE.
        dan faktor hasil pemulihan masih berlaku, jadi selesaikan langkah 7 sebelum basis data
        melayani siapa pun;
 
-   - berhenti berlangganan dan supresi newsletter, persetujuan pemasaran WhatsApp yang
+   - berhenti berlangganan, supresi, dan penyingkiran pelanggan newsletter, persetujuan pemasaran WhatsApp yang
      ditarik, serta pembatasan pemrosesan yang diminta atau diterapkan sesudah backup juga
-     ada di daftar (ADR-0210) dan dihitung `stopped`. Pembatasan yang diulang mencakup semua
-     pemrosesan. Tidak ada yang dilanggankan lagi atau dicabut pembatasannya: bila orang
+     ada di daftar (ADR-0210) dan dihitung `stopped`, penyingkiran sebagai `erased`. Untuk
+     menyingkirkan lagi alamat yang disupresi, tambahkan `EMAIL_RECIPIENT_HASH_KEYS`
+     aplikasi ke berkas lingkungan. Pembatasan yang diulang mencakup semua pemrosesan; bila
+     yang diinginkan lebih sempit, cabut lalu catat yang baru. Tidak ada yang dilanggankan lagi atau dicabut pembatasannya: bila orang
      mencabut penghentian sesudah backup, lakukan lagi dengan tangan. Pembatasan yang
      dihitung `manual` adalah pembatasan lama yang lebih sempit di basis data hasil
      pemulihan, atau profil yang sudah digabung: bandingkan dengan permintaan orangnya lalu
@@ -427,7 +429,7 @@ WHERE relrowsecurity` untuk FORCE.
      --set=ON_ERROR_STOP=1 --file=deploy/backup/end-restored-access.sql
    ```
 
-   Langkah 7 mengulang penghentian newsletter, persetujuan pemasaran WhatsApp yang ditarik,
+   Langkah 7 mengulang penghentian dan penyingkiran newsletter, persetujuan pemasaran WhatsApp yang ditarik,
    dan pembatasan pemrosesan. Pemulihan masih mengembalikan supresi surel dan WhatsApp,
    opt-out Telegram, berhenti berlangganan balasan komentar, penghentian tindak lanjut CRM,
    penonaktifan, keanggotaan grup dan permission peran yang dihapus, akses lain yang
@@ -445,7 +447,7 @@ WHERE relrowsecurity` untuk FORCE.
                          'email', 'telegram_engagement', 'telegram_delivery',
                          'tenant_admin')
     ORDER BY created_at;
-   -- Dua berikut ini, dan pembatasan, hanya untuk daftar dari sebelum sql/1580.
+   -- Dua berikut ini, dan pembatasan: untuk backup atau daftar dari sebelum sql/1580.
    SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
    SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
    SELECT tenant_id, id FROM awcms_newsletter_subscribers

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6ee211240eb5a4a268db738310dbdff988ecebe8a2e7efa4214b707cd9cbc06c -->
+<!-- i18n-source-hash: sha256:096f911b56b1fb262f735b8ede794cd93549e8eaefa673362acbae5ecadacebf -->
 
 # Architecture Decision Records (ADR)
 
@@ -365,6 +365,6 @@ _Kolom:_ ADR — Judul — Status
 | [0207](0207-a-restore-ends-sessions-links-and-short-lived-codes.id.md) | **`Usulan` — pemulihan mengakhiri sesi, tautan, dan kode berumur pendek.** Issue #2437: `restore-postgres.sh --target` menjalankan `end-restored-access.sql`; tanpa migrasi. |
 | [0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md) | **`Usulan` — pemulihan mengulang pencabutan akses yang bersifat final.** Issue #2437: hibah peran, cakupan bisnis, kredensial mesin, dan hak akses titipan yang dicabut setelah cadangan dicantumkan dan diulang (`sql/1330`); batas cakupan terakhir diserahkan ke manusia. |
 | [0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.id.md) | **`Usulan` — pemulihan membuat kata sandi atau faktor kedua yang berubah diatur ulang.** Issue #2437: perubahan sesudah cadangan dicantumkan (`sql/1370`); replay mengambil kata sandi dan faktor lama, dan `identity:reset-link` melayani akun tanpa kotak surat. |
-| [0210](0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md) | **`Usulan` — pemulihan mengulang opt-out dan pembatasan pemrosesan.** Issue #2437: penghentian newsletter, penarikan persetujuan WhatsApp, dan pembatasan pemrosesan dicantumkan dan diulang (`sql/1580`); daftar supresi dan Telegram masih ditinjau manual. |
+| [0210](0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md) | **`Diterima` — pemulihan mengulang opt-out dan pembatasan pemrosesan.** Issue #2437: penghentian newsletter, penarikan persetujuan WhatsApp, dan pembatasan pemrosesan dicantumkan dan diulang (`sql/1580`); daftar supresi dan Telegram masih ditinjau manual. |
 
 ADR spesifik skop fondasi ERP & integrasi bisnis ditambahkan mulai nomor berikutnya seiring keputusan diambil.

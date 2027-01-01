@@ -341,7 +341,7 @@ export const dataLifecycleModule = defineModule({
       exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "What was erased, finally revoked or changed (a password or second factor) and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data, revoked access or an old password come back."
+        "What was erased, finally revoked, changed (a password or second factor) or stopped (an opt-out, a removal or a processing restriction) and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number. Only the request entries are reachable through this column: the other entries name a row, a principal or a profile by id. It is what an operator repeats after restoring a backup, so erasing it would let erased data, revoked access, an old password, mail to somebody who said stop or restricted processing come back."
     },
     {
       key: "data_lifecycle.processing_restrictions",
@@ -419,14 +419,15 @@ export const dataLifecycleModule = defineModule({
       cursorColumn: "executed_at",
       retentionClass: "audit_security",
       // Far longer than a backup is kept (14 days by default): an entry has to
-      // outlive every backup that still holds the erased record.
+      // outlive every backup from before it, which still holds what was erased
+      // or not yet stopped.
       retentionMinDays: 400,
       retentionMaxDays: 1095,
       defaultRetentionDays: 400,
       partition: {
         eligible: false,
         rationale:
-          "One short row per executed erasure, final revocation, or change of a password or second factor."
+          "One short row per executed erasure, final revocation, change of a password or second factor, opt-out, removal or processing restriction."
       },
       archive: {
         archivable: false,
@@ -436,7 +437,7 @@ export const dataLifecycleModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "An entry holds ids, keyed hashes, a kind and a time. Past the retention no backup that holds the record should be left."
+          "An entry holds ids, keyed hashes, a kind and a time. Past the retention no backup from before it should be left."
       },
       legalHold: { applicable: true, precedence: "overrides_retention" },
       requiredIndexes: [
@@ -453,7 +454,7 @@ export const dataLifecycleModule = defineModule({
       purgeableRows: {
         rows: "all",
         reason:
-          "The cursor is the time of the erasure, revocation or change, so an old entry is over. It is needed only while a backup from before that time exists."
+          "The cursor is the time of the erasure, revocation, change or stop, so an old entry is over. It is needed only while a backup from before that time exists."
       }
     },
     // Issue #2405: the proof that people were told.

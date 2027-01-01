@@ -19783,7 +19783,13 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_newsletter_subscribers",
     trigger: "awcms_newsletter_subscribers_record_removal",
     definition:
-      "CREATE TRIGGER awcms_newsletter_subscribers_record_removal AFTER DELETE ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN ((old.status = 'active'::text)) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_unsubscribed', 'id')"
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_removal AFTER DELETE ON public.awcms_newsletter_subscribers FOR EACH ROW EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_removed', 'id')"
+  },
+  {
+    table: "awcms_newsletter_subscribers",
+    trigger: "awcms_newsletter_subscribers_record_emptying",
+    definition:
+      "CREATE TRIGGER awcms_newsletter_subscribers_record_emptying AFTER UPDATE OF email_normalized ON public.awcms_newsletter_subscribers FOR EACH ROW WHEN (((new.email_normalized IS NULL) AND (old.email_normalized IS NOT NULL))) EXECUTE FUNCTION awcms_record_stopped_processing('newsletter_removed', 'id')"
   },
   {
     table: "awcms_whatsapp_consents",

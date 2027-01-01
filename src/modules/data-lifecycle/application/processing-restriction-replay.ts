@@ -2,14 +2,21 @@
  * Repeats a processing restriction against a restored database (ADR-0210, Issue
  * #2437), inside the caller's transaction, through the same steps as the first
  * time. The list names the person only: no note, no reason and no processing that
- * goes on. So a repeated restriction covers everything, and a person narrows it
- * again where that is wanted. Nothing is ever lifted.
+ * goes on. So a repeated restriction covers everything; where less is wanted, a
+ * person lifts it and records a new one. Nothing is ever lifted here.
  */
 import {
   decideRestriction,
   recordRestriction,
   type RestrictionActor
 } from "./processing-restriction-service";
+
+/** A step the service refused. The replay prints the code. */
+class ReplayRefusal extends Error {
+  constructor(readonly refusal: string) {
+    super(`restriction ${refusal}`);
+  }
+}
 
 const NOTE = "Repeated by the replay after a restore from backup.";
 
@@ -40,9 +47,10 @@ export async function replayProcessingRestriction(
   `) as { id: string; status: string; everything: boolean }[];
   const applies = kind === "processing_restriction_applied";
 
+  // The restored one may be older and narrower than the one that was lost, and
+  // so may a newer request with its own 72 hours.
   if (open?.status === "applied") {
-    // The restored one may be older and narrower than the one that was lost.
-    return applies && !open.everything ? "manual" : "already";
+    return open.everything ? "already" : "manual";
   }
   if (open && !applies) return "already";
 
@@ -55,7 +63,7 @@ export async function replayProcessingRestriction(
       note: NOTE
     });
 
-    if (!recorded.ok) throw new Error(`restriction ${recorded.refused}`);
+    if (!recorded.ok) throw new ReplayRefusal(recorded.refused);
     id = recorded.restriction.id;
   }
 
@@ -66,7 +74,7 @@ export async function replayProcessingRestriction(
       continues: {}
     });
 
-    if (!applied.ok) throw new Error(`restriction ${applied.refused}`);
+    if (!applied.ok) throw new ReplayRefusal(applied.refused);
   }
 
   return "stopped";
