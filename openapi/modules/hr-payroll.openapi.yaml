@@ -1217,7 +1217,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION, DEDUCTION_TYPE_WITHDRAWN or RUN_DEDUCTIONS_NOT_ALLOWED; also RUN_FINDINGS_OPEN, RUN_RULES_CHANGED, RUN_PROCESSING_RESTRICTED, PROCESSING_RESTRICTION_UNKNOWN.
+          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION, DEDUCTION_TYPE_WITHDRAWN or RUN_DEDUCTIONS_NOT_ALLOWED; also RUN_CALCULATION_RECORD_MISSING, RUN_FINDINGS_OPEN, RUN_INPUTS_CHANGED, RUN_RULES_CHANGED, RUN_PROCESSING_RESTRICTED, PROCESSING_RESTRICTION_UNKNOWN.
           content:
             application/json:
               schema:
@@ -1464,7 +1464,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION or RUN_PAYOUT_ACCOUNT_CHANGED; also RUN_RULES_CHANGED, RUN_PROCESSING_RESTRICTED, PROCESSING_RESTRICTION_UNKNOWN.
+          description: IDEMPOTENCY_CONFLICT, RUN_INVALID_STATE, RUN_REVISION_STALE, RUN_CHANGED_AFTER_CALCULATION or RUN_PAYOUT_ACCOUNT_CHANGED; also RUN_CALCULATION_RECORD_MISSING, RUN_INPUTS_CHANGED, RUN_RULES_CHANGED, RUN_PROCESSING_RESTRICTED, PROCESSING_RESTRICTION_UNKNOWN.
           content:
             application/json:
               schema:
@@ -1477,7 +1477,7 @@ paths:
       tags:
         - HR Payroll
       summary: Record that a payroll run was paid
-      description: "Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and moves no money. Names the `calculationRevision` that was read. In both modes refused for whoever approved the run and for a person it pays; when the run is `strict` also for whoever prepared or finalized it. Also refused for whoever canceled a reversal of the run (403 `REVERSAL_CANCELER_FORBIDDEN`). Refused with 409 while a reversal of the run is open, and for a reversal, which is not paid. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Refused with 409 `RUN_PAYOUT_ACCOUNT_CHANGED` when a payout account of an employee the run pays (net above zero) was put in force, or one that was in force was retired, after the run was approved; a proposal that was not approved does not count. The answer names no account and no employee, and the refusal is audited. The run stays finalized. Only if no money was sent: reverse it, then calculate and approve a new run. If money was already sent, do not reverse: the reversal of an unpaid run holds no claim, so a new run would pay everyone again. Record the payment together with the transfer; how to record a payment already made to the previous account is not decided. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.runs.pay` (high-risk). Records a fact: it calls no bank and moves no money. Names the `calculationRevision` that was read. In both modes refused for whoever approved the run and for a person it pays; when the run is `strict` also for whoever prepared or finalized it. Also refused for whoever canceled a reversal of the run (403 `REVERSAL_CANCELER_FORBIDDEN`). Refused with 409 while a reversal of the run is open, and for a reversal, which is not paid. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Refused with 409 `RUN_PAYOUT_ACCOUNT_CHANGED` when a payout account of an employee the run pays (net above zero) was put in force, or one that was in force was retired, after the run was approved; a proposal that was not approved does not count. The answer names no account and no employee, and the refusal is audited. The run stays finalized. Only if no money was sent: reverse it, then calculate and approve a new run. If money was already sent, do not reverse: the reversal of an unpaid run holds no claim, so a new run would pay everyone again. Record the payment together with the transfer; how to record a payment already made to the previous account is not decided. Also refused with 409 `RUN_PROCESSING_RESTRICTED` when the processing of a person in the run is restricted: if the money was already sent, do not reverse the run to get past this, as a reversal can lead to paying twice; the confirmation step for that case is not built. Requires an Idempotency-Key. Audited. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path

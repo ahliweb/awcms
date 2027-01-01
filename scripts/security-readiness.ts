@@ -1064,7 +1064,13 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // claim) and DELETE (the seam's bounded sweep, which a trigger confines to
   // rows past their expiry) are kept; UPDATE is forbidden, so a burn is
   // immutable once written and a writer cannot extend or shorten its window.
-  awcms_public_form_challenge_burns: ["UPDATE"]
+  awcms_public_form_challenge_burns: ["UPDATE"],
+  // Inbox sources the worker may record a reply event for (Issue #2561,
+  // sql/1520). Global and written only by migrations: a row widens what the
+  // worker role may put into the event log, and `awcms_app` holds no privilege
+  // on the table. `awcms_worker` keeps SELECT for the guard trigger and is
+  // keyed in `WORKER_ROLE_GRANTS`.
+  awcms_inbox_worker_reply_sources: ["INSERT", "UPDATE", "DELETE"]
 };
 
 /**
@@ -2357,6 +2363,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // `sql/410` (ADR-0164): the guard trigger of `awcms_email_messages` reads the
   // category allow-list as the inserting role. SELECT only, never a write verb.
   awcms_email_worker_categories: ["SELECT"],
+  // `sql/1520` (Issue #2561): the guard trigger of `awcms_domain_events` reads
+  // the registered reply sources as the inserting role. SELECT only.
+  awcms_inbox_worker_reply_sources: ["SELECT"],
   // `sql/379` (Issue #1161) for `bun run email:queue:purge`: the quarantine of
   // provider-reported events, under a RESTRICTIVE delete floor on
   // `received_at` (a column only the table's trigger writes).
@@ -5230,7 +5239,8 @@ export const MEDIA_REGISTRY_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 /**
  * A SECURITY INVOKER SQL function pinned EXACTLY: not a definer, STABLE,
  * `search_path = public, pg_temp`, the reviewed return type, EXECUTE held by its
- * owner and `executors` only (never PUBLIC), and its whitespace-normalised body.
+ * owner and `executors` only (PUBLIC only where a pin names it), and its
+ * whitespace-normalised body.
  * An invoker function reads with the caller's own view; a body that dropped a
  * reference table would silently make a still-used object look unreferenced.
  */
@@ -5561,6 +5571,41 @@ export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/**
+ * sql/1520 (Issue #2561): the worker role appends a reply event of an inbox
+ * source only for a registered (source key, module) pair.
+ */
+export const INBOX_WORKER_REPLY_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_domain_events",
+    trigger: "awcms_domain_events_inbox_worker_reply",
+    fn: "awcms_inbox_guard_worker_reply_event",
+    events: "insert",
+    body: "BEGIN IF NEW.event_type <> 'awcms.inbox_source.reply.recorded' OR NOT awcms_inbox_is_worker() THEN RETURN NEW; END IF; IF NOT EXISTS ( SELECT 1 FROM public.awcms_inbox_worker_reply_sources s WHERE s.source_key = NEW.payload->>'sourceKey' AND s.module_key = NEW.producer_module ) THEN RAISE EXCEPTION 'awcms_inbox: WORKER_REPLY_SOURCE_NOT_REGISTERED' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
+ * sql/384: the role test the guard of `sql/1520` (and the other inbox worker
+ * guards) returns early on. A body that answered otherwise would disable the
+ * guard while its trigger still matched the pin. EXECUTE keeps the default.
+ */
+export const INBOX_WORKER_GUARD_HELPER_FUNCTIONS: readonly PinnedInvokerFunction[] =
+  [
+    {
+      signature: "awcms_inbox_is_worker()",
+      returns: "boolean",
+      executors: ["PUBLIC"],
+      body: "SELECT NOT awcms_inbox_is_superuser() AND (pg_has_role(session_user, 'awcms_worker', 'MEMBER') OR pg_has_role(current_user, 'awcms_worker', 'MEMBER'));"
+    },
+    {
+      signature: "awcms_inbox_is_superuser()",
+      returns: "boolean",
+      executors: ["PUBLIC"],
+      body: "SELECT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper );"
+    }
+  ];
+
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     // sql/1180 (Issue #2404): no trigger may drop or rewrite a ledger entry.
@@ -5738,10 +5783,13 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     triggers: ["awcms_sync_conflicts_resolve_guard"]
   },
   {
-    // sql/993 (Issue #1694): the worker's DELETE floor on the outbox, and the
-    // table's ONLY trigger.
+    // sql/993 (Issue #1694): the worker's DELETE floor on the outbox.
+    // sql/1520 (Issue #2561): the worker's guard on inbox reply events.
     table: "awcms_domain_events",
-    triggers: ["awcms_domain_events_delete_floor"]
+    triggers: [
+      "awcms_domain_events_delete_floor",
+      "awcms_domain_events_inbox_worker_reply"
+    ]
   },
 
   // Issue #1937. Every remaining table that carries a trigger this file pins.
@@ -13003,8 +13051,17 @@ export async function checkWorkerSetupRoleGrants(
 
       if (eventsFloor) findings.push(eventsFloor);
 
-      for (const pin of DOMAIN_EVENTS_RETENTION_TRIGGERS) {
+      for (const pin of [
+        ...DOMAIN_EVENTS_RETENTION_TRIGGERS,
+        ...INBOX_WORKER_REPLY_TRIGGERS
+      ]) {
         const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of INBOX_WORKER_GUARD_HELPER_FUNCTIONS) {
+        const finding = await pinInvokerFunction(sql, pin);
 
         if (finding) findings.push(finding);
       }
@@ -17830,6 +17887,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
   ENGAGEMENT_SUBMISSION_TRIGGERS,
+  INBOX_WORKER_REPLY_TRIGGERS,
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,

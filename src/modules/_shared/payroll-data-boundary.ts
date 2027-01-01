@@ -944,13 +944,6 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
           "190a3d234fff145e364b60c0c9296a4615e2dced6b86b37d51172dbd273ab7db"
       },
       {
-        name: "awcms_hr_payroll_runs_findings_guard",
-        function: "awcms_hr_payroll_runs_findings_guard",
-        type: 19,
-        functionSha256:
-          "9cebed9b3a046d714a3d2e3ce4ec739d544fe952294c22c3706030254c1e90c8"
-      },
-      {
         name: "awcms_hr_payroll_runs_guard",
         function: "awcms_hr_payroll_runs_guard",
         type: 31,
@@ -977,6 +970,13 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         type: 19,
         functionSha256:
           "47d6e56a64f4221e53256dff5d6d68eeed9403d5d317404af6bdd66e242ab429"
+      },
+      {
+        name: "awcms_hr_payroll_runs_record_guard",
+        function: "awcms_hr_payroll_runs_record_guard",
+        type: 19,
+        functionSha256:
+          "e914b2ee8016626095779d6b56779a5cb3149e4d0a49c824958c4c5a06eb3130"
       },
       {
         name: "awcms_hr_payroll_runs_reverse",
@@ -1268,6 +1268,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       "period_ends_on:date",
       "pay_date:date",
       "rules:jsonb",
+      "inputs_digest:text",
       `created_at:${TS}`,
       "created_by:uuid"
     ],

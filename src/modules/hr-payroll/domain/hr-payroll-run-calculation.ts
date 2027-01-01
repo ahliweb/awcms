@@ -29,7 +29,7 @@ export const MAX_RUN_CALCULATIONS = 50;
 export const PAYROLL_FINDING_CODES = [
   // The whole run.
   "calculation_settings_missing",
-  "period_length_unsupported",
+  "period_not_one_month",
   "no_one_to_pay",
   "rule_set_undeclared",
   "rule_set_ended",
@@ -44,6 +44,8 @@ export const PAYROLL_FINDING_CODES = [
   "rule_unreadable",
   // One person.
   "processing_restricted",
+  "employment_deleted",
+  "multiple_employments",
   "employment_status_undecided",
   "compensation_missing",
   "compensation_gap",
@@ -119,8 +121,11 @@ export type CalculationCompensation = {
 
 export type CalculationEmployee = {
   employmentId: string;
+  profileId: string;
+  /** Soft-deleted, with days in the period. Never paid, never dropped silently. */
+  deleted: boolean;
   hiredOn: string;
-  /** The first day on which the person is no longer employed. */
+  /** The last working day. It is paid. */
   terminatedOn: string | null;
   restricted: boolean;
   /** A term `on_leave` or `suspended` touches the period. */
@@ -168,6 +173,27 @@ function minor(amount: string): bigint {
 
 const amountText = (value: bigint): string =>
   `${value / MINOR}.${String(value % MINOR).padStart(4, "0")}`;
+
+/**
+ * Whether a period is exactly one calendar month: it ends the day before the same day of
+ * the next month (26 March to 25 April). A start whose day the next month does not have
+ * (31 January) has no such day: what one month is from there is not decided, so no period
+ * with that start is accepted.
+ */
+export function isOneMonth(startsOn: string, endsOn: string): boolean {
+  const [year, month, day] = startsOn.split("-").map(Number) as [
+    number,
+    number,
+    number
+  ];
+  // `month` is one-based, so as a zero-based month it is the next one.
+  const next = new Date(Date.UTC(year, month, day));
+
+  return (
+    next.getUTCDate() === day &&
+    dayNumber(endsOn) === next.getTime() / DAY_MS - 1
+  );
+}
 
 // Rules -----------------------------------------------------------------------
 
@@ -409,7 +435,7 @@ function basePayLines(
   const to =
     employee.terminatedOn === null
       ? last
-      : Math.min(last, dayNumber(employee.terminatedOn) - 1);
+      : Math.min(last, dayNumber(employee.terminatedOn));
 
   if (to < from) return { lines: [] };
 
@@ -476,8 +502,11 @@ function basePayLines(
 
   if (segments.length === 1 && segments[0]!.days === periodDays) {
     const { version } = segments[0]!;
+    const amount = minor(version.baseAmount);
 
-    return { lines: [line(version, minor(version.baseAmount), null)] };
+    return amount < LIMIT
+      ? { lines: [line(version, amount, null)] }
+      : { findings: ["amount_out_of_range"] };
   }
 
   // The run is held anyway without settings; the caller reports that.
@@ -505,9 +534,14 @@ function calculatePerson(
   period: CalculationPeriod,
   settings: CalculationSettings | null,
   currencyCode: string,
-  plan: RulePlan
+  plan: RulePlan,
+  sharesProfile: boolean
 ): PersonResult {
   if (employee.restricted) return { findings: ["processing_restricted"] };
+  if (employee.deleted) return { findings: ["employment_deleted"] };
+  // How two employments of one person are paid together is not decided: rules and
+  // limits would apply to each of them.
+  if (sharesProfile) return { findings: ["multiple_employments"] };
   if (employee.statusUndecided) {
     return { findings: ["employment_status_undecided"] };
   }
@@ -606,15 +640,23 @@ export function calculateRegularPayroll(input: {
   const findings: PayrollFinding[] = [...plan.findings];
   const holdRun = (code: PayrollFindingCode) =>
     findings.push({ code, employmentId: null, ruleSetId: null });
-  const periodDays = dayNumber(period.endsOn) - dayNumber(period.startsOn) + 1;
 
   if (!settings) holdRun("calculation_settings_missing");
   // Monthly pay for a period that is not a month is not decided.
-  if (periodDays < 28 || periodDays > 31) holdRun("period_length_unsupported");
+  if (!isOneMonth(period.startsOn, period.endsOn)) {
+    holdRun("period_not_one_month");
+  }
   if (employees.length === 0) holdRun("no_one_to_pay");
 
   const runHeld = findings.length > 0;
   const lines: CalculatedLine[] = [];
+  const employmentsOf = new Map<string, number>();
+
+  for (const { profileId, deleted } of employees) {
+    if (!deleted) {
+      employmentsOf.set(profileId, (employmentsOf.get(profileId) ?? 0) + 1);
+    }
+  }
 
   for (const employee of employees) {
     const result = calculatePerson(
@@ -622,7 +664,8 @@ export function calculateRegularPayroll(input: {
       period,
       settings,
       currencyCode,
-      plan
+      plan,
+      (employmentsOf.get(employee.profileId) ?? 0) > 1
     );
 
     if ("findings" in result) {

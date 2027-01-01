@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   calculateRegularPayroll,
+  isOneMonth,
   planRules,
   type CalculationCompensation,
   type CalculationEmployee,
@@ -40,6 +41,8 @@ const employee = (
   extra: Partial<CalculationEmployee> = {}
 ): CalculationEmployee => ({
   employmentId: "e1",
+  profileId: "p1",
+  deleted: false,
   hiredOn: "2030-01-01",
   terminatedOn: null,
   restricted: false,
@@ -156,12 +159,39 @@ describe("base pay", () => {
     });
   });
 
-  test("the termination day is not a day of work", () => {
+  test("the termination date is the last working day and is paid", () => {
     const result = run({
       employees: [employee({ terminatedOn: "2031-04-11" })]
     });
 
-    expect(amounts(result)).toEqual([["base_pay", "1000000.0000"]]);
+    expect(amounts(result)).toEqual([["base_pay", "1100000.0000"]]);
+    expect(result.lines[0]).toMatchObject({ units: 11 });
+  });
+
+  test.each([
+    ["on the first day of the period", { terminatedOn: "2031-04-01" }],
+    [
+      "on the day of hiring",
+      { hiredOn: "2031-04-09", terminatedOn: "2031-04-09" }
+    ]
+  ] as const)("an employment that ends %s is one day of pay", (_, extra) => {
+    const result = run({ employees: [employee(extra)] });
+
+    expect(amounts(result)).toEqual([["base_pay", "100000.0000"]]);
+    expect(result.lines[0]).toMatchObject({ units: 1 });
+  });
+
+  test("an amount the lines cannot hold is a finding, also for a full period", () => {
+    const result = run({
+      employees: [
+        employee({
+          compensations: [compensation({ baseAmount: "1000000000000" })]
+        })
+      ]
+    });
+
+    expect(codes(result)).toEqual(["amount_out_of_range"]);
+    expect(result.lines).toEqual([]);
   });
 
   test("a change of pay gives one line per amount, and they add up to the rounded total", () => {
@@ -236,7 +266,7 @@ describe("base pay", () => {
     const result = run({
       employees: [
         employee(extra as Partial<CalculationEmployee>),
-        employee({ employmentId: "e2" })
+        employee({ employmentId: "e2", profileId: "p2" })
       ]
     });
 
@@ -247,14 +277,70 @@ describe("base pay", () => {
   });
 });
 
+describe("one person, several employments", () => {
+  test("two employments of one profile hold both, also one after the other", () => {
+    for (const second of [{}, { hiredOn: "2031-04-16" }]) {
+      const result = run({
+        employees: [
+          employee({ terminatedOn: "2031-04-15" }),
+          employee({ employmentId: "e2", ...second })
+        ]
+      });
+
+      expect(result.findings).toEqual([
+        { code: "multiple_employments", employmentId: "e1", ruleSetId: null },
+        { code: "multiple_employments", employmentId: "e2", ruleSetId: null }
+      ]);
+      expect(result.lines).toEqual([]);
+    }
+  });
+
+  test("a deleted employment is named and not paid, and the other one is", () => {
+    const result = run({
+      employees: [employee({ deleted: true }), employee({ employmentId: "e2" })]
+    });
+
+    expect(result.findings).toEqual([
+      { code: "employment_deleted", employmentId: "e1", ruleSetId: null }
+    ]);
+    expect(result.lines.map((line) => line.employmentId)).toEqual(["e2"]);
+  });
+});
+
+describe("a monthly period is exactly one month", () => {
+  test.each([
+    ["2031-04-01", "2031-04-30"],
+    ["2031-03-26", "2031-04-25"],
+    ["2031-12-26", "2032-01-25"],
+    ["2031-02-01", "2031-02-28"],
+    ["2032-02-01", "2032-02-29"],
+    ["2031-01-28", "2031-02-27"],
+    ["2032-01-29", "2032-02-28"],
+    ["2031-12-31", "2032-01-30"]
+  ])("%s to %s", (startsOn, endsOn) => {
+    expect(isOneMonth(startsOn, endsOn)).toBe(true);
+  });
+
+  test.each([
+    ["2031-04-01", "2031-04-28"],
+    ["2031-04-01", "2031-05-01"],
+    ["2032-02-01", "2032-02-28"],
+    // The next month has no such day, so no end is accepted.
+    ["2031-01-29", "2031-02-28"],
+    ["2031-01-31", "2031-02-27"],
+    ["2031-01-31", "2031-02-28"],
+    ["2031-01-31", "2031-03-02"],
+    ["2031-03-31", "2031-04-30"]
+  ])("not %s to %s", (startsOn, endsOn) => {
+    expect(isOneMonth(startsOn, endsOn)).toBe(false);
+  });
+});
+
 describe("the whole run is held", () => {
   test.each([
     ["calculation_settings_missing", { settings: null }],
     ["no_one_to_pay", { employees: [] }],
-    [
-      "period_length_unsupported",
-      { period: { ...PERIOD, endsOn: "2031-04-14" } }
-    ]
+    ["period_not_one_month", { period: { ...PERIOD, endsOn: "2031-04-14" } }]
   ] as const)("%s: no line", (code, overrides) => {
     const result = run(overrides as never);
 

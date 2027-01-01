@@ -3,13 +3,19 @@
  * (Issue #960; `docs/awcms/hr-payroll.md` section 7.3; `sql/1530`). No amount of pay and no
  * name leaves this file.
  */
+import { createHash } from "node:crypto";
+
 import type { ProcessingRestrictionPort } from "../../_shared/ports/processing-restriction-port";
 import { log } from "../../../lib/logging/logger";
 import { utcMicrosecondTextSql } from "../../_shared/keyset-pagination";
 import {
+  MAX_RUN_EMPLOYEES,
   planRules,
+  type CalculationCompensation,
+  type CalculationEmployee,
   type CalculationPeriod,
-  type CalculationRuleSet
+  type CalculationRuleSet,
+  type CalculationSettings
 } from "../domain/hr-payroll-run-calculation";
 import type {
   PayRuleCalculationKind,
@@ -19,6 +25,7 @@ import type {
   PayRuleElementKind,
   PayRuleBase
 } from "../domain/hr-payroll-pay-rules";
+import { getPayCalculationSettings } from "./hr-payroll-pay-calculation-store";
 
 type SetRow = {
   id: string;
@@ -118,6 +125,195 @@ export async function loadCalculationRuleSets(
   }));
 }
 
+export type PersonRow = {
+  id: string;
+  profile_id: string;
+  hired_on: string;
+  /** The last working day. */
+  terminated_on: string | null;
+  deleted: boolean;
+  status_undecided: boolean;
+};
+
+/**
+ * Everybody employed on a day of the period, also a soft-deleted employment, which holds
+ * with a finding. `terminated_on` is the last working day.
+ *
+ * The terms are read in a statement of their own, after the employments are locked: a
+ * subquery of the locking statement could answer from the snapshot taken before it waited.
+ */
+export async function readPeople(
+  tx: Bun.SQL,
+  tenantId: string,
+  startsOn: string,
+  endsOn: string,
+  lock: boolean
+): Promise<PersonRow[]> {
+  const rows = (await tx`
+    SELECT e.id, e.profile_id, e.hired_on::text AS hired_on,
+           e.terminated_on::text AS terminated_on,
+           e.deleted_at IS NOT NULL AS deleted
+    FROM awcms_hr_employments e
+    WHERE e.tenant_id = ${tenantId}
+      AND e.hired_on <= ${endsOn}::date
+      AND (e.terminated_on IS NULL OR e.terminated_on >= ${startsOn}::date)
+    ORDER BY e.id
+    LIMIT ${MAX_RUN_EMPLOYEES + 1}
+    ${lock ? tx`FOR SHARE` : tx``}
+  `) as Omit<PersonRow, "status_undecided">[];
+  const undecided = new Set<string>();
+
+  if (rows.length > 0) {
+    // The `terminated` term starts on the last working day and closes the term before it
+    // on that day. A leave that ran up to it counts on that day too: which status the
+    // last day had is not recorded.
+    const terms = (await tx`
+      SELECT DISTINCT t.employment_id
+      FROM awcms_hr_employment_terms t
+      JOIN awcms_hr_employments e
+        ON e.tenant_id = t.tenant_id AND e.id = t.employment_id
+      WHERE t.tenant_id = ${tenantId}
+        AND t.employment_id = ANY(${tx.array(
+          rows.map((row) => row.id),
+          "uuid"
+        )}::uuid[])
+        AND t.status IN ('on_leave', 'suspended')
+        AND t.effective_from <= ${endsOn}::date
+        AND (t.effective_to IS NULL OR t.effective_to > ${startsOn}::date
+             OR (t.effective_to = ${startsOn}::date
+                 AND e.terminated_on = t.effective_to))
+    `) as { employment_id: string }[];
+
+    for (const term of terms) undecided.add(term.employment_id);
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    status_undecided: undecided.has(row.id)
+  }));
+}
+
+/**
+ * Locks the employments of the period of a run, so that none is ended or removed between
+ * the comparison of the inputs and the end of the transaction. Before the tenant lock, as
+ * a calculation locks them.
+ */
+export async function lockRunPeople(
+  tx: Bun.SQL,
+  tenantId: string,
+  runId: string
+): Promise<void> {
+  await tx`
+    SELECT e.id
+    FROM awcms_hr_payroll_runs r
+    JOIN awcms_hr_payroll_periods p
+      ON p.tenant_id = r.tenant_id AND p.id = r.period_id
+    JOIN awcms_hr_employments e
+      ON e.tenant_id = r.tenant_id AND e.hired_on <= p.ends_on
+     AND (e.terminated_on IS NULL OR e.terminated_on >= p.starts_on)
+    WHERE r.tenant_id = ${tenantId} AND r.id = ${runId}
+    ORDER BY e.id
+    FOR SHARE OF e
+  `;
+}
+
+async function readCompensations(
+  tx: Bun.SQL,
+  tenantId: string,
+  employmentIds: readonly string[],
+  endsOn: string
+): Promise<Map<string, CalculationCompensation[]>> {
+  const byPerson = new Map<string, CalculationCompensation[]>();
+
+  if (employmentIds.length === 0) return byPerson;
+
+  const rows = (await tx`
+    SELECT id, employment_id, version, effective_from::text AS effective_from,
+           pay_basis, base_amount::text AS base_amount, currency_code
+    FROM awcms_hr_compensation
+    WHERE tenant_id = ${tenantId} AND status = 'approved'
+      AND effective_from <= ${endsOn}::date
+      AND employment_id = ANY(${tx.array([...employmentIds], "uuid")}::uuid[])
+    ORDER BY id
+  `) as {
+    id: string;
+    employment_id: string;
+    version: number;
+    effective_from: string;
+    pay_basis: CalculationCompensation["payBasis"];
+    base_amount: string;
+    currency_code: string;
+  }[];
+
+  for (const row of rows) {
+    const list = byPerson.get(row.employment_id) ?? [];
+
+    list.push({
+      id: row.id,
+      version: row.version,
+      effectiveFrom: row.effective_from,
+      payBasis: row.pay_basis,
+      baseAmount: row.base_amount,
+      currencyCode: row.currency_code
+    });
+    byPerson.set(row.employment_id, list);
+  }
+
+  return byPerson;
+}
+
+export type CalculationInputs = {
+  settings: CalculationSettings | null;
+  employees: Omit<CalculationEmployee, "restricted">[];
+  /**
+   * SHA-256 of the people, dates, terms, compensation versions and settings read. The
+   * facts of a period and the currency of a run cannot change, and the rules and
+   * restrictions are compared on their own.
+   */
+  digest: string;
+};
+
+/** What a calculation reads about `people`, and what a later step compares. */
+export async function readCalculationInputs(
+  tx: Bun.SQL,
+  tenantId: string,
+  people: readonly PersonRow[],
+  endsOn: string
+): Promise<CalculationInputs> {
+  const stored = await getPayCalculationSettings(tx, tenantId);
+  const settings =
+    stored.prorationRoundingUnit === null
+      ? null
+      : {
+          basePayCountsInGross: stored.basePayCountsInGross!,
+          basePayCountsInTaxable: stored.basePayCountsInTaxable!,
+          prorationRoundingUnit: stored.prorationRoundingUnit
+        };
+  const compensations = await readCompensations(
+    tx,
+    tenantId,
+    people.map((person) => person.id),
+    endsOn
+  );
+  const employees = people.map((person) => ({
+    employmentId: person.id,
+    profileId: person.profile_id,
+    deleted: person.deleted,
+    hiredOn: person.hired_on,
+    terminatedOn: person.terminated_on,
+    statusUndecided: person.status_undecided,
+    compensations: compensations.get(person.id) ?? []
+  }));
+
+  return {
+    settings,
+    employees,
+    digest: createHash("sha256")
+      .update(JSON.stringify([settings, employees]))
+      .digest("hex")
+  };
+}
+
 type StoredRule = {
   ruleSetId: string;
   ruleVersionId: string;
@@ -134,6 +330,8 @@ export type RunCalculationCheck = {
    * version was published, a set was added or retired, or a deduction type changed.
    */
   rulesChanged: boolean;
+  /** A person, date, term, compensation version or setting changed since. */
+  inputsChanged: boolean;
 };
 
 /**
@@ -147,26 +345,31 @@ export async function checkRunCalculation(
   runId: string
 ): Promise<RunCalculationCheck | null> {
   const rows = (await tx`
-    SELECT c.rules, c.period_starts_on::text AS starts_on,
+    SELECT c.rules, c.inputs_digest, c.period_starts_on::text AS starts_on,
            c.period_ends_on::text AS ends_on, c.pay_date::text AS pay_date,
            EXISTS (
              SELECT 1 FROM awcms_hr_payroll_run_findings f
              WHERE f.tenant_id = c.tenant_id AND f.calculation_id = c.id
-           ) AS open_findings
+           ) AS open_findings,
+           c.calculation_revision = r.calculation_revision AS current
     FROM awcms_hr_payroll_run_calculations c
+    JOIN awcms_hr_payroll_runs r
+      ON r.tenant_id = c.tenant_id AND r.id = c.run_id
     WHERE c.tenant_id = ${tenantId} AND c.run_id = ${runId}
     ORDER BY c.attempt DESC
     LIMIT 1
   `) as {
     rules: StoredRule[];
+    inputs_digest: string;
     starts_on: string;
     ends_on: string;
     pay_date: string;
     open_findings: boolean;
+    current: boolean;
   }[];
   const record = rows[0];
 
-  if (!record) return null;
+  if (!record?.current) return null;
 
   const period: CalculationPeriod = {
     startsOn: record.starts_on,
@@ -180,7 +383,15 @@ export async function checkRunCalculation(
     .sort()
     .join(",");
 
+  const inputs = await readCalculationInputs(
+    tx,
+    tenantId,
+    await readPeople(tx, tenantId, period.startsOn, period.endsOn, false),
+    period.endsOn
+  );
+
   return {
+    inputsChanged: inputs.digest !== record.inputs_digest,
     openFindings: record.open_findings,
     rulesChanged: plan.findings.length > 0 || before !== now
   };

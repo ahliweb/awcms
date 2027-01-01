@@ -148,6 +148,21 @@ const REFUSALS: Record<RunRefusalReason, [403 | 404 | 409, string, string]> = {
     "RUN_PROCESSING_RESTRICTED",
     "The processing of a person in this run is restricted now. Calculate a draft or calculated run again; cancel an approved one."
   ],
+  processing_restricted_payment: [
+    409,
+    "RUN_PROCESSING_RESTRICTED",
+    "The processing of a person in this run is restricted now, so the payment is not recorded. If the money was already sent, do not reverse the run to get past this: a reversal can lead to paying twice. Leave it finalized and take the restriction to whoever decides it."
+  ],
+  calculation_record_missing: [
+    409,
+    "RUN_CALCULATION_RECORD_MISSING",
+    "This run has no record of its current calculation. Calculate a calculated run again; cancel an approved one."
+  ],
+  inputs_changed: [
+    409,
+    "RUN_INPUTS_CHANGED",
+    "People, dates, terms, compensation or pay settings changed after the calculation. Calculate a calculated run again; cancel an approved one."
+  ],
   open_findings: [
     409,
     "RUN_FINDINGS_OPEN",

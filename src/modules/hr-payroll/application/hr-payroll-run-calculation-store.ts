@@ -16,8 +16,6 @@ import {
   MAX_RUN_EMPLOYEES,
   MAX_RUN_LINES,
   type AppliedRule,
-  type CalculationCompensation,
-  type CalculationEmployee,
   type CalculationResult,
   type PayrollFindingCode
 } from "../domain/hr-payroll-run-calculation";
@@ -26,10 +24,12 @@ import {
   setPayrollActor,
   type PayrollActor
 } from "./hr-payroll-actor";
-import { getPayCalculationSettings } from "./hr-payroll-pay-calculation-store";
 import {
   askPayrollRestrictions,
-  loadCalculationRuleSets
+  loadCalculationRuleSets,
+  readCalculationInputs,
+  readPeople,
+  type PersonRow
 } from "./hr-payroll-run-calculation-inputs";
 import {
   auditRunStep,
@@ -55,91 +55,6 @@ type PeriodRow = {
   paid_reversed: boolean;
   calculations: number;
 };
-
-type PersonRow = {
-  id: string;
-  profile_id: string;
-  hired_on: string;
-  terminated_on: string | null;
-  status_undecided: boolean;
-};
-
-/**
- * Everybody employed on a day of the period, by the employment and its terms.
- * `terminated_on` is the first day of the terminated term, so it is not a day of work.
- */
-async function readPeople(
-  tx: Bun.SQL,
-  tenantId: string,
-  startsOn: string,
-  endsOn: string,
-  lock: boolean
-): Promise<PersonRow[]> {
-  return (await tx`
-    SELECT e.id, e.profile_id, e.hired_on::text AS hired_on,
-           e.terminated_on::text AS terminated_on,
-           EXISTS (
-             SELECT 1 FROM awcms_hr_employment_terms t
-             WHERE t.tenant_id = e.tenant_id AND t.employment_id = e.id
-               AND t.status IN ('on_leave', 'suspended')
-               AND t.effective_from <= ${endsOn}::date
-               AND (t.effective_to IS NULL OR t.effective_to > ${startsOn}::date)
-           ) AS status_undecided
-    FROM awcms_hr_employments e
-    WHERE e.tenant_id = ${tenantId} AND e.deleted_at IS NULL
-      AND e.hired_on <= ${endsOn}::date
-      AND (e.terminated_on IS NULL
-           OR (e.terminated_on > ${startsOn}::date
-               AND e.terminated_on > e.hired_on))
-    ORDER BY e.id
-    LIMIT ${MAX_RUN_EMPLOYEES + 1}
-    ${lock ? tx`FOR SHARE` : tx``}
-  `) as PersonRow[];
-}
-
-async function readCompensations(
-  tx: Bun.SQL,
-  tenantId: string,
-  employmentIds: readonly string[],
-  endsOn: string
-): Promise<Map<string, CalculationCompensation[]>> {
-  const byPerson = new Map<string, CalculationCompensation[]>();
-
-  if (employmentIds.length === 0) return byPerson;
-
-  const rows = (await tx`
-    SELECT id, employment_id, version, effective_from::text AS effective_from,
-           pay_basis, base_amount::text AS base_amount, currency_code
-    FROM awcms_hr_compensation
-    WHERE tenant_id = ${tenantId} AND status = 'approved'
-      AND effective_from <= ${endsOn}::date
-      AND employment_id = ANY(${tx.array([...employmentIds], "uuid")}::uuid[])
-  `) as {
-    id: string;
-    employment_id: string;
-    version: number;
-    effective_from: string;
-    pay_basis: CalculationCompensation["payBasis"];
-    base_amount: string;
-    currency_code: string;
-  }[];
-
-  for (const row of rows) {
-    const list = byPerson.get(row.employment_id) ?? [];
-
-    list.push({
-      id: row.id,
-      version: row.version,
-      effectiveFrom: row.effective_from,
-      payBasis: row.pay_basis,
-      baseAmount: row.base_amount,
-      currencyCode: row.currency_code
-    });
-    byPerson.set(row.employment_id, list);
-  }
-
-  return byPerson;
-}
 
 /** Whether the actor is a person this calculation would pay, also under another login. */
 async function paysActor(
@@ -290,29 +205,12 @@ export async function calculateRegularRun(
     return no("calculation_limit");
   }
 
-  const stored = await getPayCalculationSettings(tx, tenantId);
-  const settings =
-    stored.prorationRoundingUnit === null
-      ? null
-      : {
-          basePayCountsInGross: stored.basePayCountsInGross!,
-          basePayCountsInTaxable: stored.basePayCountsInTaxable!,
-          prorationRoundingUnit: stored.prorationRoundingUnit
-        };
-  const compensations = await readCompensations(
+  const { settings, employees, digest } = await readCalculationInputs(
     tx,
     tenantId,
-    people.map((person) => person.id),
+    people,
     period!.ends_on
   );
-  const employees: CalculationEmployee[] = people.map((person) => ({
-    employmentId: person.id,
-    hiredOn: person.hired_on,
-    terminatedOn: person.terminated_on,
-    restricted: first.has(person.profile_id) || late.has(person.profile_id),
-    statusUndecided: person.status_undecided,
-    compensations: compensations.get(person.id) ?? []
-  }));
   const result = calculateRegularPayroll({
     period: {
       startsOn: period!.starts_on,
@@ -322,7 +220,10 @@ export async function calculateRegularRun(
     currencyCode: current.currencyCode,
     settings,
     sets: await loadCalculationRuleSets(tx, tenantId),
-    employees
+    employees: employees.map((employee) => ({
+      ...employee,
+      restricted: first.has(employee.profileId) || late.has(employee.profileId)
+    }))
   });
 
   if (result.lines.length > MAX_RUN_LINES) return no("run_too_large");
@@ -358,13 +259,14 @@ export async function calculateRegularRun(
     INSERT INTO awcms_hr_payroll_run_calculations
       (tenant_id, run_id, calculation_revision, base_pay_counts_in_gross,
        base_pay_counts_in_taxable, proration_rounding_unit, period_starts_on,
-       period_ends_on, pay_date, rules)
+       period_ends_on, pay_date, rules, inputs_digest)
     VALUES (${tenantId}, ${id}, ${run.calculationRevision},
             ${settings?.basePayCountsInGross ?? null},
             ${settings?.basePayCountsInTaxable ?? null},
             ${settings?.prorationRoundingUnit ?? null}::numeric,
             ${period!.starts_on}::date, ${period!.ends_on}::date,
-            ${period!.pay_date}::date, ${result.rules}::jsonb)
+            ${period!.pay_date}::date, ${result.rules}::jsonb,
+            ${digest})
     RETURNING id
   `) as { id: string }[];
 

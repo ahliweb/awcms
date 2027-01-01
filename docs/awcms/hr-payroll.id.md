@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:97c28837689efe5de908cfc4df1abf80ef398d1a36f1216e14e5b5e8b8b34796 -->
+<!-- i18n-source-hash: sha256:119fc473c4b8d6f1bd111aa22b5a920a06c2599526e717575aa5b21913f0b4e2 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -673,7 +673,8 @@ persetujuan.
 
 `awcms_hr_payroll_periods`: `period_key` (`2026-10`), `starts_on`, `ends_on`,
 `pay_date`, `status` (`open`, `locked`, `voided`), cap kunci dan cap batal. **Satu tenant punya satu kalender**:
-satu periode per kunci bulan, paling lama 62 hari, tidak pernah tumpang tindih. **Tenant
+satu periode per kunci bulan, paling lama 62 hari, tidak pernah tumpang tindih; perhitungan run
+reguler juga mensyaratkan tepat satu bulan (§7.3). **Tenant
 yang punya staf mingguan sekaligus bulanan belum didukung.** Periode tidak dapat disunting
 atau dihapus. Periode yang salah ketik **dibatalkan** selama masih terbuka, dengan kode
 alasan (`POST /periods/{id}/void`, izin `periods.create`): bulan dan hari-harinya bebas
@@ -725,9 +726,9 @@ Route siklus hidupnya ada di bawah. Sebuah baris dapat menyebut versi aturan yan
   Produk tidak membawa jenis apa pun.
 - Setiap langkah run menulis satu baris di `awcms_hr_payroll_run_events` dari trigger, tanpa
   jumlah. Database menolak event yang tidak mengulang isi run-nya, dari mana pun asalnya.
-- **Aplikasi menulis run dan event** (`sql/1400`), **menyisipkan baris** (`sql/1460`, belum
-  ada UPDATE), dan hanya membaca persetujuan netting. Haknya atas run berlaku untuk seluruh
-  barisnya; trigger menolak setiap langkah yang tidak ada di §8 dan setiap angka atau stempel
+- **Aplikasi menulis run dan event** (`sql/1400`), **menyisipkan baris** (`sql/1460`),
+  menandainya dihapus pada hitung ulang (`sql/1530`), dan hanya membaca persetujuan netting.
+  Haknya atas run berlaku untuk seluruh barisnya; trigger menolak setiap langkah yang tidak ada di §8 dan setiap angka atau stempel
   yang dikirim.
 - **Belum ada pemusnahan yang dapat melewati trigger ini.** Penghapusan setelah sepuluh
   tahun butuh jalannya sendiri (#1447).
@@ -736,9 +737,9 @@ Route siklus hidupnya ada di bawah. Sebuah baris dapat menyebut versi aturan yan
 API.** Membuat draft kosong, membatalkan, menyetujui, memfinalkan, mencatat pembayaran,
 meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
 
-- **Hanya pembalikan yang dihitung** (irisan kedua, di bawah). Tidak ada route yang menghitung
-  run reguler atau off-cycle, jadi run seperti itu yang dibuat lewat route hanya dapat
-  dibatalkan, dan tidak ada run yang dapat dibalik selain yang ditulis oleh tes.
+- **Pembalikan dihitung** oleh irisan kedua (di bawah), **run reguler** oleh irisan keenam
+  (§7.3). Tidak ada route yang menghitung run off-cycle, jadi run seperti itu hanya dapat
+  dibatalkan.
 - Menyetujui, memfinalkan, dan membayar menyebut `calculationRevision` yang dibaca. Nilai
   lain dijawab `409`. Database memintanya untuk persetujuan dan finalisasi; untuk pembayaran
   hanya route yang memintanya.
@@ -760,9 +761,9 @@ meminta pembalikan, mengunci periode, dan menampilkan daftar event sebuah run.
   Daftar event menunjukkan siapa yang mengambil tiap langkah dan membutuhkan `runs.read`;
   setiap pembacaannya dicatat.
 - Pembayaran adalah fakta yang dicatat. Route-nya tidak memanggil bank.
-- **Irisan #960 berikutnya:** perhitungan run reguler atau off-cycle beserta barisnya, slip gaji, netting klaim dan
-  persetujuannya, run pengganti, rekonsiliasi, port kehadiran dan komisi, keterlambatan bayar, dan pertanyaan apakah
-  data seseorang sedang dibatasi (ADR-0203).
+- **Irisan #960 berikutnya:** perhitungan run off-cycle, slip gaji, netting klaim dan
+  persetujuannya, run pengganti, rekonsiliasi, port kehadiran dan komisi, dan keterlambatan
+  bayar.
 
 **Sudah dibangun (#960, irisan kedua, `sql/1460`): perhitungan pembalikan**
 (`POST /runs/{id}/calculate`, izin `runs.calculate`).
@@ -793,8 +794,8 @@ menjawab `409 RUN_PAYOUT_ACCOUNT_CHANGED`.
 - Pembalikan tidak memindahkan uang dan tidak pernah ditolak karena ini.
 - **Jalan keluarnya run baru, hanya bila belum ada uang yang dikirim.** Tidak ada langkah
   dari `approved` atau `finalized` kembali ke `calculated`. Run yang disetujui dibatalkan;
-  run yang difinalkan dibalik. Run baru dihitung dan disetujui. Perhitungan run reguler atau
-  off-cycle belum punya route (di bawah).
+  run yang difinalkan dibalik. Run baru dihitung dan disetujui. Periode dengan run terbayar yang
+  sudah dibalik tidak menerima perhitungan reguler baru sampai run pengganti dibangun (§7.3).
 - **Uang sudah dikirim tetapi belum dicatat.** `pay` mencatat transfer yang dilakukan di luar
   sistem, jadi catat bersamaan dengan transfernya. Bila uang sudah keluar lebih dulu, jangan
   membatalkan atau membalik: sistem melihat run belum dibayar, pembalikannya tanpa klaim, dan
@@ -1003,8 +1004,13 @@ atau terhitung, berulang bila diminta. Sakelar adendum DPIA (#1449) tetap menola
 pemanggil sampai deployment mencatat persetujuannya.
 
 - **Siapa yang dibayar.** Setiap kepegawaian yang tidak dihapus, direkrut paling lambat akhir
-  periode, dan tanggal pemberhentiannya sesudah awal periode. Tanggal pemberhentian adalah
-  hari pertama masa `terminated` dan tidak dibayar.
+  periode, dan tanggal pemberhentiannya tidak sebelum awal periode. **Tanggal pemberhentian
+  (`terminated_on`) adalah hari kerja terakhir dan dibayar** (keputusan pemilik). Nilainya
+  `effectiveFrom` dari masa `terminated`.
+- **Satu periode tepat satu bulan** (keputusan pemilik): berakhir sehari sebelum tanggal yang
+  sama di bulan berikutnya, misalnya 26 Maret sampai 25 April. Awal yang tanggalnya tidak ada
+  di bulan berikutnya (31 Januari) tidak punya tanggal itu, jadi tidak ada periode dengan awal
+  tersebut yang diterima; arti satu bulan dari sana belum diputuskan.
 - **Gaji pokok** ditulis sebagai `earning` / `base_pay` dari versi gaji disetujui yang berlaku
   pada tiap hari. Mulai, berakhir, atau berubah di dalam periode diprorata dengan hari
   kalender; hanya jumlah demikian yang dibulatkan half up ke satuan yang ditetapkan, dan
@@ -1019,23 +1025,36 @@ pemanggil sampai deployment mencatat persetujuannya.
   satu-satunya jatuh tempo yang dicatat. `contribution_month`: bulan awal, akhir, dan tanggal
   bayar harus memberi jawaban yang sama.
 - **Temuan.** Yang belum pasti menjadi temuan, bukan tebakan. Temuan tentang aturan atau
-  setelan menahan seluruh run: `calculation_settings_missing`, `period_length_unsupported`
-  (bukan 28 sampai 31 hari), `no_one_to_pay`, `rule_set_undeclared`, `rule_set_ended`,
+  setelan menahan seluruh run: `calculation_settings_missing`, `period_not_one_month`,
+  `no_one_to_pay`, `rule_set_undeclared`, `rule_set_ended`,
   `rule_changes_inside_period`, `rule_set_retires_inside_period`,
   `contribution_month_ambiguous`, `rule_needs_base_on_earning`, `rule_base_missing`,
   `lookup_category_unknown`, `deduction_type_unusable`, `element_shared_by_sets`,
   `rule_unreadable`. Temuan tentang orang menahan orang itu: `processing_restricted`,
+  `employment_deleted` (kepegawaian yang dihapus lunak dan punya hari di periode),
+  `multiple_employments` (satu profil punya lebih dari satu kepegawaian di periode, baik
+  tumpang tindih maupun berurutan),
   `employment_status_undecided` (masa `on_leave` atau `suspended` menyentuh periode),
   `compensation_missing`, `compensation_gap`, `currency_mismatch`, `pay_basis_unsupported`
   (`daily`, `hourly`), `amount_out_of_range`, `deductions_exceed_earnings`,
   `deduction_limit_exceeded` (potongan melebihi separuh pendapatan dikurangi pemotongan
   pajak).
-- **Persetujuan dan finalisasi.** Run yang perhitungan terbarunya punya temuan tidak disetujui
-  (409 `RUN_FINDINGS_OPEN`, dan sebuah trigger). Persetujuan dan finalisasi ditolak bila
-  aturan yang kini berlaku berbeda dari yang dipakai: penerbitan, set baru, pemensiunan
-  terkonfirmasi, atau jenis potongan yang berubah (409 `RUN_RULES_CHANGED`). Run yang sudah
-  disetujui lalu dibatalkan dan dibuat ulang. Persetujuan, finalisasi, dan pembayaran
-  menanyakan apakah pemrosesan seseorang di run itu dibatasi (ADR-0203).
+- **Persetujuan dan finalisasi.** Run reguler memerlukan catatan perhitungan untuk revisi
+  perhitungannya saat ini (409 `RUN_CALCULATION_RECORD_MISSING`, dan sebuah trigger). Run
+  yang perhitungan terbarunya punya temuan tidak disetujui (409 `RUN_FINDINGS_OPEN`, dan
+  sebuah trigger). Persetujuan dan finalisasi ditolak bila orang, tanggal, masa kerja, versi
+  gaji, atau setelan yang dibaca berbeda dari saat perhitungan, menurut digest di catatan
+  (409 `RUN_INPUTS_CHANGED`; keputusan pemilik), dan bila aturan yang kini berlaku berbeda
+  dari yang dipakai: penerbitan, set baru, pemensiunan terkonfirmasi, atau jenis potongan
+  yang berubah (409 `RUN_RULES_CHANGED`). Run terhitung dihitung ulang; run yang sudah
+  disetujui dibatalkan dan dibuat ulang. Kedua perbandingan itu milik aplikasi, bukan
+  database. Persetujuan, finalisasi, dan pembayaran menanyakan apakah pemrosesan seseorang di
+  run itu dibatasi (ADR-0203).
+- **Pembatasan yang dipasang setelah uang dikirim.** Pembayarannya lalu tidak dicatat
+  (409 `RUN_PROCESSING_RESTRICTED`). **Jangan membalik run yang sudah final untuk melewati
+  ini**: pembalikan bisa berujung bayar dua kali. Keputusan pemilik: langkah "konfirmasi
+  bayar" yang diaudit (faktor kedua, orang kedua, baris audit critical) akan mencakup kasus
+  ini. Langkah itu belum dibangun, dan harus ada sebelum payroll dinyalakan.
 - **Catatan.** Tiap perhitungan menyimpan setelan, periode, tanggal bayar, dan versi aturan
   beserta tanggal pemilihannya (`awcms_hr_payroll_run_calculations`), serta temuannya
   (`awcms_hr_payroll_run_findings`), append-only. `GET /runs/{id}/calculation` mengembalikan
@@ -1053,12 +1072,19 @@ pemanggil sampai deployment mencatat persetujuannya.
    Ditahan sebagai `element_shared_by_sets`.
 3. **Aturan selain `fixed` pada set `earning`.** Ditahan sebagai `rule_needs_base_on_earning`.
 4. **Setelan perhitungan diubah oleh satu orang.** Menerbitkan aturan butuh dua orang.
-5. **Perubahan gaji, kepegawaian, atau setelan sesudah perhitungan** tidak menahan
-   persetujuan; hanya aturan dan pembatasan yang diperiksa lagi.
+5. **Periode yang mulai pada tanggal yang tidak ada di bulan berikutnya** (di atas). Ditahan.
 6. **`on_leave` dan `suspended`,** serta apakah kepegawaian tanpa versi gaji seharusnya
    menahan run. Keduanya menahan.
-7. **Periode yang bukan satu bulan, tanggal jatuh tempo, dan bulan iuran** tidak dicatat;
-   lihat tanggal pemilihan di atas.
+7. **Dua kepegawaian satu orang dalam satu periode.** Ditahan sebagai `multiple_employments`.
+8. **Kepegawaian yang dihapus lunak dan punya hari di suatu periode** menahan setiap run yang
+   mencakup hari itu.
+9. **Tanggal jatuh tempo dan bulan iuran** tidak dicatat; lihat tanggal pemilihan di atas.
+
+**Belum diselaraskan di bagian lain keluarga (`terminated_on` sebagai hari kerja terakhir).**
+Penjaga event kehadiran (`sql/198`) menolak event yang bukan koreksi begitu pemberhentian
+dicatat, juga pada hari kerja terakhir. Pembaca masa kerja melihat status `terminated` sejak
+hari itu. Pembaca yang menganggap `terminated_on IS NULL` berarti "bekerja" memperlakukan
+kepegawaian sudah berakhir sejak dicatat. Tidak satu pun diubah di sini.
 
 **Belum dibangun:** baris mana yang wajib menyebut versi pada run yang dibuat dengan cara
 lain; langkah "konfirmasi bayar" yang diaudit sebelum pembayaran diaktifkan; batas laju per

@@ -31,6 +31,7 @@ import {
 import {
   askPayrollRestrictions,
   checkRunCalculation,
+  lockRunPeople,
   profilesOfRun
 } from "./hr-payroll-run-calculation-inputs";
 import type { PayrollRunKind, PayrollRunStatus } from "./hr-payroll-run-store";
@@ -119,7 +120,10 @@ export type RunRefusalReason =
   | "run_too_large"
   | "restriction_unknown"
   | "processing_restricted"
+  | "calculation_record_missing"
   | "open_findings"
+  | "inputs_changed"
+  | "processing_restricted_payment"
   | "rules_changed";
 
 export type RunRefusal =
@@ -477,17 +481,28 @@ async function calculationProblem(
   tenantId: string,
   step: RunStep,
   id: string,
+  kind: RunState["kind"],
   restricted: ReadonlySet<string> | null
 ): Promise<RunRefusalReason | null> {
   // A payment is a recorded fact: the rules are not judged again.
   const check =
     step === "paid" ? null : await checkRunCalculation(tx, tenantId, id);
 
+  // A regular run that was not calculated here has lines nothing vouches for.
+  if (step !== "paid" && kind === "regular" && !check) {
+    return "calculation_record_missing";
+  }
   if (step === "approved" && check?.openFindings) return "open_findings";
+  if (check?.inputsChanged) return "inputs_changed";
   if (check?.rulesChanged) return "rules_changed";
   if (!restricted) return "restriction_unknown";
 
-  return restricted.size > 0 ? "processing_restricted" : null;
+  if (restricted.size === 0) return null;
+
+  // Money may have left already, so the answer to a payment says more.
+  return step === "paid"
+    ? "processing_restricted_payment"
+    : "processing_restricted";
 }
 
 /** The first rule that stands in the way: the person first, then what they read. */
@@ -576,7 +591,12 @@ export async function takeRunStep(
   if (current.kind !== "reversal") {
     await tx`SELECT awcms_hr_payroll_lock_run_payees(${tenantId}::uuid, ${id}::uuid)`;
   }
-  await lockPayrollTenant(tx, tenantId, "shared");
+  // The inputs of a regular run are compared before it is approved or finalized: nothing
+  // that a payroll write changes may move under the comparison.
+  const compares = current.kind === "regular" && step !== "paid";
+
+  if (compares) await lockRunPeople(tx, tenantId, id);
+  await lockPayrollTenant(tx, tenantId, compares ? "exclusive" : "shared");
 
   const problem =
     findProblem(
@@ -587,7 +607,14 @@ export async function takeRunStep(
     ) ??
     (current.kind === "reversal"
       ? null
-      : await calculationProblem(tx, tenantId, step, id, restricted));
+      : await calculationProblem(
+          tx,
+          tenantId,
+          step,
+          id,
+          current.kind,
+          restricted
+        ));
 
   if (problem === "payout_account_changed") {
     await recordAuditEvent(tx, {

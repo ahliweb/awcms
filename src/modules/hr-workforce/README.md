@@ -74,7 +74,7 @@ write screens, the settings screens and the roster editor are still API-only.
   terminated.
 - **Terms are append-only and effective-dated.** A change closes the open row and
   inserts the next; terms never overlap; `terminated` is terminal and stamps the
-  header; the manager chain is acyclic and at most ten edges deep, counting the reports
+  header (`terminatedOn`, the `effectiveFrom` of that term, is the **last working day**); the manager chain is acyclic and at most ten edges deep, counting the reports
   BELOW an employee as well as the managers above (one SQL function shared by the
   trigger and the handler pre-check). Manager-edge writes take one
   per-tenant advisory lock, so two concurrent edges that would close a cycle

@@ -63,6 +63,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { recordCalculation } from "./hr-payroll-run-fixtures";
 import { checkPayoutAccountKeyIds } from "../../scripts/security-readiness";
 import { randomRing } from "./identifier-rings";
 import { seedLiveSupportGrant } from "./support-grant-fixture";
@@ -517,6 +518,7 @@ async function seedRun(
               ${amount}::numeric, 'fixed')
       RETURNING id`) as { id: string }[];
     await tx`UPDATE awcms_hr_payroll_runs SET status = 'calculated' WHERE id = ${runId}`;
+    await recordCalculation(tx, runId);
 
     return { runId, lineId: lines[0]!.id, actor };
   });
@@ -3872,6 +3874,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await tx`
           UPDATE awcms_hr_payroll_runs SET status = 'calculated'
           WHERE id = ${id}`;
+        await recordCalculation(tx, id);
 
         return id;
       });

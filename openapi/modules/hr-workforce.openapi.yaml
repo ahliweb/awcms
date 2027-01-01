@@ -2554,6 +2554,7 @@ components:
           type: string
           format: date
           nullable: true
+          description: The last working day, which is the effectiveFrom of the terminated term.
         accountLinked:
           type: boolean
         createdAt:

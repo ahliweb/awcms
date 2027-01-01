@@ -19,6 +19,10 @@ import {
 } from "./harness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  readCalculationInputs,
+  readPeople
+} from "../../src/modules/hr-payroll/application/hr-payroll-run-calculation-inputs";
 
 export const ACTOR_SETTING = "awcms.hr_payroll.actor_user_id";
 
@@ -263,7 +267,48 @@ export async function removeLinesIn(
   expect(rows.length).toBeGreaterThan(0);
 }
 
-/** One UPDATE of a run, `change` in SQL. Fails the test when no row was touched. */
+/**
+ * The record a calculation leaves (`sql/1530`), which a regular run needs to be approved.
+ * For a run whose lines a test wrote itself; nothing for another kind of run.
+ */
+export async function recordCalculation(
+  tx: Bun.TransactionSQL,
+  runId: string
+): Promise<void> {
+  const [run] = (await tx`
+    SELECT r.tenant_id, p.starts_on::text AS starts_on, p.ends_on::text AS ends_on
+    FROM awcms_hr_payroll_runs r
+    JOIN awcms_hr_payroll_periods p
+      ON p.tenant_id = r.tenant_id AND p.id = r.period_id
+    WHERE r.id = ${runId} AND r.kind = 'regular'
+  `) as { tenant_id: string; starts_on: string; ends_on: string }[];
+
+  if (!run) return;
+
+  const { digest } = await readCalculationInputs(
+    tx,
+    run.tenant_id,
+    await readPeople(tx, run.tenant_id, run.starts_on, run.ends_on, false),
+    run.ends_on
+  );
+
+  await tx`
+    INSERT INTO awcms_hr_payroll_run_calculations
+      (tenant_id, run_id, calculation_revision, period_starts_on, period_ends_on,
+       pay_date, rules, inputs_digest)
+    SELECT r.tenant_id, r.id, r.calculation_revision, p.starts_on, p.ends_on,
+           p.pay_date, '[]'::jsonb, ${digest}
+    FROM awcms_hr_payroll_runs r
+    JOIN awcms_hr_payroll_periods p
+      ON p.tenant_id = r.tenant_id AND p.id = r.period_id
+    WHERE r.id = ${runId}
+  `;
+}
+
+/**
+ * One UPDATE of a run, `change` in SQL. Fails the test when no row was touched. With
+ * `CALCULATE` it also records the calculation, as the handler does.
+ */
 export function move(
   tenantId: string,
   actor: string | null,
@@ -275,6 +320,7 @@ export function move(
       `UPDATE awcms_hr_payroll_runs SET ${change} WHERE id = '${runId}' RETURNING id`
     )) as unknown[];
     expect(rows).toHaveLength(1);
+    if (change === CALCULATE) await recordCalculation(tx, runId);
   });
 }
 

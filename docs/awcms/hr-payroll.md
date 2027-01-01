@@ -632,7 +632,8 @@ employment changed its account after the approval.
 
 `awcms_hr_payroll_periods`: `period_key` (`2026-10`), `starts_on`, `ends_on`,
 `pay_date`, `status` (`open`, `locked`, `voided`), lock and void stamps. **A tenant has one calendar**: one
-period per month key, at most 62 days long, never overlapping. **A tenant with both
+period per month key, at most 62 days long, never overlapping; the calculation of a regular run
+also needs it to be exactly one month (§7.3). **A tenant with both
 weekly and monthly staff is not supported yet.** A period cannot be edited or deleted. A
 mistyped one is **voided** while it is still open, with a reason code
 (`POST /periods/{id}/void`, permission `periods.create`): its month and its days are free
@@ -685,8 +686,9 @@ reversal (`sql/1154`) is in §7.4.
 - Every step of a run writes one row in `awcms_hr_payroll_run_events` from a trigger,
   without an amount. The database refuses an event that does not repeat the run it belongs
   to, wherever it comes from.
-- **The application writes runs and events** (`sql/1400`), **inserts lines** (`sql/1460`,
-  no UPDATE yet) and only reads netting approvals. The right on a run is for the whole row;
+- **The application writes runs and events** (`sql/1400`), **inserts lines** (`sql/1460`),
+  marks them removed on a recalculation (`sql/1530`) and only reads netting approvals. The
+  right on a run is for the whole row;
   the trigger refuses every step that is not in §8 and every figure or stamp that was sent.
 - **No purge can pass these triggers yet.** The ten-year removal needs its own way through
   them (#1447).
@@ -695,9 +697,8 @@ reversal (`sql/1154`) is in §7.4.
 empty draft, cancel, approve, finalize, record the payment, request a reversal, lock a
 period, list the events of a run.
 
-- **Only a reversal is calculated** (second slice, below). No route calculates a regular or
-  off-cycle run, so such a run that a route created can only be cancelled, and there is no
-  run to reverse outside what the tests write.
+- **A reversal is calculated** by the second slice (below), **a regular run** by the sixth
+  (§7.3). No route calculates an off-cycle run, so such a run can only be cancelled.
 - Approve, finalize and pay name the `calculationRevision` that was read. Another one is
   `409`. The database asks this for the approval and the finalization; for the payment only
   the route does.
@@ -716,10 +717,9 @@ period, list the events of a run.
 - A mutation answers with a masked receipt: no total, no count, no person. The events show
   who took each step and need `runs.read`; each read is recorded.
 - A payment is a recorded fact. The route calls no bank.
-- **Later slices of #960:** the calculation of a regular or off-cycle run and its lines, payslips, the netting of claims and its
-  approval, the replacement run, reconciliation, the attendance and commission ports, the
-  late payment, and the question
-  whether a person's data is restricted (ADR-0203).
+- **Later slices of #960:** the calculation of an off-cycle run, payslips, the netting of
+  claims and its approval, the replacement run, reconciliation, the attendance and commission
+  ports, and the late payment.
 
 **Built (#960, second slice, `sql/1460`): the calculation of a reversal**
 (`POST /runs/{id}/calculate`, permission `runs.calculate`).
@@ -750,8 +750,8 @@ period, list the events of a run.
 - A reversal moves no money and is never refused.
 - **The way out is a new run, only if no money was sent.** No step leads from `approved` or
   `finalized` back to `calculated`. An approved run is cancelled; a finalized one is reversed.
-  The new run is calculated and approved. Calculating a regular or off-cycle run has no route
-  yet (below).
+  The new run is calculated and approved. A period with a reversed paid run takes no new
+  regular calculation until the replacement run is built (§7.3).
 - **Money already sent but not recorded.** `pay` records a transfer made outside the system,
   so record it together with the transfer. If the money went out first, do not cancel or
   reverse: the system sees an unpaid run, the reversal holds no claim, and the new run pays
@@ -953,8 +953,13 @@ regular run, again if asked. The switch of the DPIA addendum (#1449) still refus
 caller until the deployment records the approval.
 
 - **Who is paid.** Every employment that is not deleted, was hired by the end of the period
-  and whose termination date is after its start. The termination date is the first day of the
-  `terminated` term and is not paid.
+  and whose termination date is not before its start. **The termination date
+  (`terminated_on`) is the last working day and is paid** (owner decision). It is the
+  `effectiveFrom` of the `terminated` term.
+- **A period is exactly one month** (owner decision): it ends the day before the same day of
+  the next month, such as 26 March to 25 April. A start whose day the next month does not
+  have (31 January) has no such day, so no period with that start is accepted; what one
+  month is from there is not decided.
 - **Base pay** is written as `earning` / `base_pay` from the approved compensation version in
   force on each day. A start, an end or a change inside the period is prorated by calendar
   days; only such an amount is rounded, half up, to the stated unit, and the lines of one
@@ -967,22 +972,35 @@ caller until the deployment records the approval.
   due date recorded. `contribution_month`: the months of the start, the end and the pay date
   have to give the same answer.
 - **Findings.** What is not settled is a finding, never a guess. A finding about a rule or a
-  setting holds the whole run: `calculation_settings_missing`, `period_length_unsupported`
-  (not 28 to 31 days), `no_one_to_pay`, `rule_set_undeclared`, `rule_set_ended`,
+  setting holds the whole run: `calculation_settings_missing`, `period_not_one_month`,
+  `no_one_to_pay`, `rule_set_undeclared`, `rule_set_ended`,
   `rule_changes_inside_period`, `rule_set_retires_inside_period`,
   `contribution_month_ambiguous`, `rule_needs_base_on_earning`, `rule_base_missing`,
   `lookup_category_unknown`, `deduction_type_unusable`, `element_shared_by_sets`,
   `rule_unreadable`. A finding about a person holds that person: `processing_restricted`,
+  `employment_deleted` (a soft-deleted employment with days in the period),
+  `multiple_employments` (one profile has more than one employment in the period, whether
+  they overlap or follow each other),
   `employment_status_undecided` (an `on_leave` or `suspended` term touches the period),
   `compensation_missing`, `compensation_gap`, `currency_mismatch`, `pay_basis_unsupported`
   (`daily`, `hourly`), `amount_out_of_range`, `deductions_exceed_earnings`,
   `deduction_limit_exceeded` (deductions above half of earnings less withholding).
-- **Approval and finalization.** A run whose newest calculation has a finding is not approved
-  (409 `RUN_FINDINGS_OPEN`, and a trigger). Approval and finalization are refused when the
-  rules that would apply now differ from those used: a publication, a new set, a confirmed
-  retirement or a changed deduction type (409 `RUN_RULES_CHANGED`). An approved run is then
-  cancelled and made again. Approval, finalization and payment ask whether the processing of
-  a person in the run is restricted (ADR-0203).
+- **Approval and finalization.** A regular run needs the record of its current calculation
+  revision (409 `RUN_CALCULATION_RECORD_MISSING`, and a trigger). A run whose newest
+  calculation has a finding is not approved (409 `RUN_FINDINGS_OPEN`, and a trigger).
+  Approval and finalization are refused when the people, dates, terms, compensation versions
+  or settings read differ from those of the calculation, by a digest in the record
+  (409 `RUN_INPUTS_CHANGED`; owner decision), and when the rules that would apply now differ
+  from those used: a publication, a new set, a confirmed retirement or a changed deduction
+  type (409 `RUN_RULES_CHANGED`). A calculated run is calculated again; an approved one is
+  cancelled and made again. The two comparisons are the application's, not the database's.
+  Approval, finalization and payment ask whether the processing of a person in the run is
+  restricted (ADR-0203).
+- **A restriction set after the money was sent.** The payment is then not recorded
+  (409 `RUN_PROCESSING_RESTRICTED`). **Do not reverse the finalized run to get past this**: a
+  reversal can lead to paying twice. Owner decision: the audited "pay confirmed" step (a
+  second factor, a second person, a critical audit row) is to cover this case. It is not
+  built, and has to be before payroll is switched on.
 - **The record.** Each calculation stores the settings, the period, the pay date and the
   rule versions with their selection dates (`awcms_hr_payroll_run_calculations`), and its
   findings (`awcms_hr_payroll_run_findings`), append-only. `GET /runs/{id}/calculation`
@@ -1000,12 +1018,19 @@ caller until the deployment records the approval.
    `element_shared_by_sets`.
 3. **A rule other than `fixed` on an `earning` set.** Held as `rule_needs_base_on_earning`.
 4. **The calculation settings are changed by one person.** Publishing a rule takes two.
-5. **A change of pay, employment or settings after a calculation** does not hold the
-   approval; only rules and restrictions are looked at again.
+5. **A period that starts on a day the next month does not have** (above). Held.
 6. **`on_leave` and `suspended`,** and whether an employment without a compensation version
    should hold the run. Both hold.
-7. **A period that is not a month, the due date and the contribution month** are not
-   recorded; see the selection date above.
+7. **Two employments of one person in one period.** Held as `multiple_employments`.
+8. **A soft-deleted employment with days in a period** holds every run that covers them.
+9. **The due date and the contribution month** are not recorded; see the selection date
+   above.
+
+**Not settled elsewhere in the family (`terminated_on` as the last working day).** The
+attendance event guard (`sql/198`) refuses an event that is not a correction once the
+termination is recorded, also on the last working day. Readers of the terms see the
+`terminated` status from that day. Readers that take `terminated_on IS NULL` as "employed"
+treat the employment as ended from the moment it is recorded. None of these is changed here.
 
 **Not built:** which lines must name a version for runs made otherwise; the audited "pay
 confirmed" step before payment is switched on; a rate limit per person on calculations; the

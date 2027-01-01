@@ -9,10 +9,15 @@
 --     deleted, at most 50 per run.
 --   * What could not be calculated is a finding of that record: a code, and the employment
 --     or the rule set it is about. No amount, no name and no free text.
+--   * A regular run is approved or finalized only when its newest record is of its current
+--     calculation revision.
 --   * The findings of the newest record are open. A run with an open finding is not
 --     approved. Calculating again is the only way to close one.
 --
 -- ## Not enforced here
+--
+-- That the inputs of a calculation are unchanged at approval and finalization: the
+-- application compares their digest.
 --
 -- That the lines are what the rules yield. The application computes them; SQL as
 -- `awcms_app` could write other lines, or an empty record, as it can name any actor.
@@ -35,6 +40,9 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_run_calculations (
   pay_date date NOT NULL,
   -- Per rule that was applied: set, version, element, bases and selection date.
   rules jsonb NOT NULL,
+  -- SHA-256 of the people, dates, terms, compensation versions and settings read. A later
+  -- step of the run is refused by the application when they give another digest.
+  inputs_digest text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid NOT NULL,
   CONSTRAINT awcms_hr_payroll_run_calculations_tenant_id_key UNIQUE (tenant_id, id),
@@ -45,6 +53,8 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_run_calculations (
                         proration_rounding_unit) IN (0, 3)),
   CONSTRAINT awcms_hr_payroll_run_calculations_rules_check
     CHECK (jsonb_typeof(rules) = 'array'),
+  CONSTRAINT awcms_hr_payroll_run_calculations_digest_check
+    CHECK (inputs_digest ~ '^[0-9a-f]{64}$'),
   CONSTRAINT awcms_hr_payroll_run_calculations_numbers_check
     CHECK (attempt > 0 AND calculation_revision >= 0),
   CONSTRAINT awcms_hr_payroll_run_calculations_run_fkey
@@ -181,22 +191,37 @@ BEGIN
 END;
 $awcms_hr_payroll$;
 
--- A run with an open finding is not approved.
-CREATE OR REPLACE FUNCTION awcms_hr_payroll_runs_findings_guard()
+-- A regular run is approved or finalized only with the record of its current calculation,
+-- and no run is approved with an open finding. The name sorts after the other guards of the
+-- runs, so that their refusals are answered first.
+CREATE OR REPLACE FUNCTION awcms_hr_payroll_runs_record_guard()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $awcms_hr_payroll$
+DECLARE
+  v_record awcms_hr_payroll_run_calculations%ROWTYPE;
 BEGIN
-  IF NEW.status = 'approved' AND OLD.status <> 'approved' AND EXISTS (
-    SELECT 1
-      FROM awcms_hr_payroll_run_calculations c
-      JOIN awcms_hr_payroll_run_findings f
-        ON f.tenant_id = c.tenant_id AND f.calculation_id = c.id
-     WHERE c.tenant_id = NEW.tenant_id AND c.run_id = OLD.id
-       AND c.attempt = (
-         SELECT max(n.attempt) FROM awcms_hr_payroll_run_calculations n
-          WHERE n.tenant_id = NEW.tenant_id AND n.run_id = OLD.id)
+  IF NEW.status NOT IN ('approved', 'finalized') OR NEW.status = OLD.status THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO v_record
+    FROM awcms_hr_payroll_run_calculations
+   WHERE tenant_id = NEW.tenant_id AND run_id = OLD.id
+   ORDER BY attempt DESC
+   LIMIT 1;
+
+  IF OLD.kind = 'regular'
+     AND v_record.calculation_revision IS DISTINCT FROM OLD.calculation_revision THEN
+    RAISE EXCEPTION
+      'awcms_hr_payroll_runs row %: the run has no record of its current calculation (Issue #960)', OLD.id
+      USING ERRCODE = '55000';
+  END IF;
+
+  IF NEW.status = 'approved' AND EXISTS (
+    SELECT 1 FROM awcms_hr_payroll_run_findings f
+     WHERE f.tenant_id = NEW.tenant_id AND f.calculation_id = v_record.id
   ) THEN
     RAISE EXCEPTION
       'awcms_hr_payroll_runs row %: the run has open findings (Issue #960)', OLD.id
@@ -219,9 +244,9 @@ CREATE TRIGGER awcms_hr_payroll_run_findings_guard
 CREATE TRIGGER awcms_hr_payroll_run_findings_no_truncate
   BEFORE TRUNCATE ON awcms_hr_payroll_run_findings
   FOR EACH STATEMENT EXECUTE FUNCTION awcms_hr_payroll_no_truncate_guard();
-CREATE TRIGGER awcms_hr_payroll_runs_findings_guard
+CREATE TRIGGER awcms_hr_payroll_runs_record_guard
   BEFORE UPDATE ON awcms_hr_payroll_runs
-  FOR EACH ROW EXECUTE FUNCTION awcms_hr_payroll_runs_findings_guard();
+  FOR EACH ROW EXECUTE FUNCTION awcms_hr_payroll_runs_record_guard();
 
 -- 4. Row-level security and privileges -----------------------------------------
 ALTER TABLE awcms_hr_payroll_run_calculations ENABLE ROW LEVEL SECURITY;

@@ -23,6 +23,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import {
+  addLine,
   approve,
   asActor,
   assertRejected,
@@ -83,7 +84,8 @@ suite("hr_payroll: the calculation of a regular run (Issue #960)", () => {
     preparer = await seedLogin(TENANT_A);
     approver = await seedLogin(TENANT_A);
     payer = await seedLogin(TENANT_A);
-    period = await createPeriod(TENANT_A, preparer.userId, "2099-04");
+    // The fixture ends a period on the 28th, which is one month in a common February.
+    period = await createPeriod(TENANT_A, preparer.userId, "2099-02");
     employee = await seedEmployment(TENANT_A);
   });
 
@@ -341,6 +343,136 @@ suite("hr_payroll: the calculation of a regular run (Issue #960)", () => {
       outcome: "refused",
       reason: "calculation_not_available"
     });
+  });
+
+  /** A term from `from` on; the open one is closed on that day, as the handler does. */
+  async function appendTerm(
+    sql: Bun.SQL,
+    employmentId: string,
+    status: "active" | "on_leave" | "terminated",
+    from: string
+  ): Promise<void> {
+    await sql`
+      UPDATE awcms_hr_employment_terms SET effective_to = ${from}::date
+      WHERE employment_id = ${employmentId} AND effective_to IS NULL
+    `;
+    await sql`
+      INSERT INTO awcms_hr_employment_terms
+        (tenant_id, employment_id, effective_from, status, employment_type, job_title)
+      VALUES (${TENANT_A}, ${employmentId}, ${from}::date, ${status}, 'permanent',
+              'Invented title')
+    `;
+  }
+
+  /** A calculated run that pays `employee`, with no finding. */
+  async function calculatedRun(): Promise<string> {
+    await settings();
+    await pay(employee);
+    const id = await createRun(TENANT_A, preparer.userId, period);
+    expect(await calculate(id)).toMatchObject({
+      outcome: "ok",
+      hasFindings: false
+    });
+
+    return id;
+  }
+
+  test("inputs that changed hold the approval until a recalculation", async () => {
+    const run = await calculatedRun();
+    await appendTerm(getAdminSql(), employee, "terminated", "2099-02-14");
+
+    expect(await step(run, "approved", 1)).toEqual({
+      outcome: "refused",
+      reason: "inputs_changed"
+    });
+    await calculate(run);
+    expect(await liveLines(run)).toMatchObject([{ basis: "calendar_days" }]);
+    expect(await step(run, "approved", 2)).toMatchObject({ outcome: "ok" });
+
+    await asActor(
+      TENANT_A,
+      preparer.userId,
+      async (tx) =>
+        await tx`
+          UPDATE awcms_hr_pay_calculation_settings SET proration_rounding_unit = 100
+        `
+    );
+    expect(await step(run, "finalized", 2)).toEqual({
+      outcome: "refused",
+      reason: "inputs_changed"
+    });
+  });
+
+  test("a second employment and a removed one are findings", async () => {
+    await settings();
+    await pay(employee);
+    const [header] = (await getAdminSql()`
+      SELECT profile_id FROM awcms_hr_employments WHERE id = ${employee}
+    `) as { profile_id: string }[];
+    await appendTerm(getAdminSql(), employee, "terminated", "2099-02-14");
+    await seedEmployment(TENANT_A, {
+      profileId: header!.profile_id,
+      hiredOn: "2099-02-15"
+    });
+    const removed = await seedEmployment(TENANT_A);
+    await getAdminSql()`
+      UPDATE awcms_hr_employments SET deleted_at = now() WHERE id = ${removed}
+    `;
+    const run = await createRun(TENANT_A, preparer.userId, period);
+    await calculate(run);
+
+    expect((await findingCodes(run)).sort()).toEqual([
+      "employment_deleted",
+      "multiple_employments",
+      "multiple_employments"
+    ]);
+    expect(await liveLines(run)).toEqual([]);
+  });
+
+  test("a leave committed while the calculation waits for the employment is read", async () => {
+    await settings();
+    await pay(employee);
+    const run = await createRun(TENANT_A, preparer.userId, period);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const taken = new Promise<void>((resolve) => (locked = resolve));
+    const writer = getAdminSql().begin(async (tx) => {
+      await tx`SELECT 1 FROM awcms_hr_employments WHERE id = ${employee} FOR UPDATE`;
+      locked();
+      await held;
+      await appendTerm(tx, employee, "on_leave", "2099-02-10");
+    });
+
+    await taken;
+    const calculation = calculate(run);
+    await Bun.sleep(500);
+    release();
+    await writer;
+    await calculation;
+
+    expect(await findingCodes(run)).toEqual(["employment_status_undecided"]);
+  });
+
+  test("a regular run without the record of its calculation is not approved", async () => {
+    await pay(employee);
+    const run = await createRun(TENANT_A, preparer.userId, period);
+    await addLine(TENANT_A, preparer.userId, run, employee);
+    await asActor(
+      TENANT_A,
+      preparer.userId,
+      async (tx) =>
+        await tx`UPDATE awcms_hr_payroll_runs SET status = 'calculated' WHERE id = ${run}`
+    );
+
+    expect(await step(run, "approved", 1)).toEqual({
+      outcome: "refused",
+      reason: "calculation_record_missing"
+    });
+    await assertRejected(
+      move(TENANT_A, approver.userId, run, approve(1)),
+      /no record of its current calculation/
+    );
   });
 
   test("the record is append-only and another tenant sees none of it", async () => {
