@@ -32,6 +32,16 @@
  */
 
 /**
+ * The aggregate type of the submission events `website_engagement` records
+ * (`received`, `withdrawn`). A reader of those events filters by it, so the
+ * producer and every reader take it from here. The database function
+ * `awcms_inbox_conversations_state_provenance` holds the same value
+ * (`sql/1550`).
+ */
+export const WEBSITE_SUBMISSION_AGGREGATE_TYPE =
+  "website_engagement.submission";
+
+/**
  * Why the SYSTEM withdraws a submission. A list of its own: a person cannot pick
  * one of these, and the system cannot use a person's reason. Also a CHECK and a
  * worker policy in `sql/1025`.

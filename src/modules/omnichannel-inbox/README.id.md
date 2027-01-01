@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:04b087fff65617763dc6d789ddaa87612c91cb88769e87cfa89504712cd45ede -->
+<!-- i18n-source-hash: sha256:4b3e325bcb44c51d1e478e7a26bf95b7afc3cdd0053ab1df9ca28db1a6243997 -->
 
 # `omnichannel_inbox`
 
@@ -24,6 +24,15 @@ omnichannel-inbox:sla` inert.
   referensi konten, tanpa alamat pengirim, tanpa id eksternal, tanpa nama,
   tanpa media.** `awcms.telegram_engagement.consent.changed` juga
   diproyeksikan, tetapi **tidak di-subscribe** (lihat di bawah).
+- **Tipe aggregate website.** Event kiriman membawa
+  `website_engagement.submission`
+  (`_shared/ports/website-submission-port.ts`). Sebelum `sql/1550` inbox
+  membaca ejaan lain, sehingga penarikan dari website tidak menutup
+  percakapannya dan pengirimannya masuk dead letter. Migrasi menyelesaikan
+  percakapan yang tersimpan. Operator tidak perlu melakukan apa pun lagi. Untuk
+  membersihkan dead letter lama, putar ulang satu per satu
+  (`POST /api/v1/domain-events/deliveries/{id}/replay`); pemutaran ulang tidak
+  mengubah percakapan.
 - **Berjalan sebagai `awcms_worker`.** Dispatcher (`bun run
 domain-events:dispatch`) menjalankan konsumen di `WORKER_DATABASE_URL`.
   `sql/382` memberi role itu INSERT/UPDATE tingkat kolom tepat pada kolom yang

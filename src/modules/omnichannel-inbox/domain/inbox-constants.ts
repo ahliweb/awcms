@@ -141,8 +141,7 @@ export const CUSTOMER_STATE_EVENT_TYPES = [
 
 /** The producers' aggregate types (a contact, a submission): what a conversation's opaque reference is the id of. */
 export const TELEGRAM_CONTACT_AGGREGATE_TYPE = "telegram_engagement_contact";
-export const WEBSITE_SUBMISSION_AGGREGATE_TYPE =
-  "website_engagement_submission";
+export { WEBSITE_SUBMISSION_AGGREGATE_TYPE } from "../../_shared/ports/website-submission-port";
 
 export const PROJECTOR_CONSUMER_NAME =
   "omnichannel_inbox.conversation_projector";

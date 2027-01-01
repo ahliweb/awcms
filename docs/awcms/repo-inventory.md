@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 526   |
+| Migrations                          | 527   |
 | `awcms_*` tables                    | 327   |
 | Tables with `FORCE` RLS             | 304   |
 | RLS-free tables (global, by design) | 23    |
@@ -592,6 +592,7 @@
 | 524 | `sql/1530_awcms_hr_payroll_run_calculation.sql`                           |
 | 525 | `sql/1531_awcms_hr_payroll_calculate_permission_text.sql`                 |
 | 526 | `sql/1540_awcms_worker_write_limits.sql`                                  |
+| 527 | `sql/1550_awcms_inbox_website_withdrawal_aggregate_type.sql`              |
 
 ### Tables & Row-Level Security
 

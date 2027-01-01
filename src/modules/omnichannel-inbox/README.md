@@ -21,6 +21,14 @@ nothing and `bun run omnichannel-inbox:sla` is inert.
   content reference, no sender address, no external id, no name, no media.**
   `awcms.telegram_engagement.consent.changed` is projected too, but it is
   **not subscribed** (see below).
+- **Website aggregate type.** Submission events carry
+  `website_engagement.submission`
+  (`_shared/ports/website-submission-port.ts`). Before `sql/1550` the inbox read
+  another spelling, so a website withdrawal did not close its conversation and
+  its delivery dead-lettered. The migration settles the stored conversations.
+  An operator need not do anything more. To clear the old dead letters, replay
+  each one (`POST /api/v1/domain-events/deliveries/{id}/replay`); a replay
+  changes no conversation.
 - **Runs as `awcms_worker`.** The dispatcher (`bun run domain-events:dispatch`)
   runs the consumer on `WORKER_DATABASE_URL`. `sql/382` gives that role
   column-level INSERT/UPDATE on exactly the columns the projector writes, an
