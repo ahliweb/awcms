@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:f4e96b8f3169610e9bd6a9dcd1201d04b16c7ff3e6b32d9d3b2c415ad75915d8 -->
+<!-- i18n-source-hash: sha256:d594e2548d2e37f0ee93bf9a4e1e17d19abd2b632217a21920dd0231ab039ab4 -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
@@ -259,3 +259,14 @@ Setiap slice satu pull request dengan tinjauan keamanannya sendiri. Nomor migras
 | 7     | Rilis kemudian, setelah persetujuannya sendiri: skema lama ditolak secara bawaan, v1 dihapus                                                                                                                     | Tidak ada                                   | S      |
 
 Slice 1 sampai 3 berurutan. Slice 5 harus terbit sebelum ada operator yang diminta menetapkan tanggal, dan slice 6 sebelum rotasi ring yang pertama. Uji slice 2 mematok apa yang diminta pemeriksaan baru: kunci milik node itu, metode dan path sesuai yang ditandatangani, nonce-nya baru, kunci belum dicabut dan belum lewat masa tumpang tindihnya, dan node yang sudah pindah memakai kuncinya sendiri. Uji itu juga mematok bahwa node di rahasia bersama tidak merasakan apa pun.
+
+## Slice 1 sebagaimana dibangun (Issue #2569)
+
+Keputusan di atas tidak berubah. Yang ditetapkan atau digeser oleh slice pertama:
+
+- **Migrasi** `1560_awcms_sync_node_keys_schema.sql`; 1120 sudah terpakai. Nomor yang disebut untuk slice berikutnya juga sudah terpakai, jadi masing-masing mengambil nomor kosong berikutnya.
+- **`INSERT` menunggu slice 3** (bagian 2 menyebutnya). Belum ada yang menerbitkan kunci, jadi `awcms_app` belum mendapatkannya. Slice 3 memberikannya lewat migrasinya, bersama kode yang menulis dan deklarasi `boundedByDesign` bagian 9 di deskriptor modul (deskriptor hanya boleh mendeklarasikan tabel yang ditulis kodenya).
+- **Id kunci di kabel dan di baris yang ditandatangani:** 32 digit heksadesimal huruf kecil yang dibawa teks kunci, tanpa tanda hubung. Node membacanya dari kuncinya sendiri.
+- **Fungsi pembaca:** `awcms_sync_node_keys_live(tenant, node_code)`, milik peran NOLOGIN `awcms_sync_node_key_reader`.
+- **`config:validate`** memeriksa ring yang diisi. Menerima ring tanpa rahasia bersama (bagian 9) digeser ke slice 2, slice pertama yang rutenya menerima kunci node; sebelum itu, deployment seperti itu tidak bisa sinkron.
+- **`security:readiness`** mematok hak, fungsi, trigger, dan peran pemilik. Dua pemeriksaan yang butuh kunci hidup (ring hilang atau dipakai bersama, kunci yang tidak terdekripsi) digeser ke slice 3, slice pertama yang menerbitkan kunci.

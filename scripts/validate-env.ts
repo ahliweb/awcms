@@ -82,6 +82,7 @@ import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
 import { resolveTelegramEngagementRing } from "../src/modules/telegram-engagement/domain/telegram-engagement-config";
 import { parseFcmCredentialsBase64 } from "../src/modules/push-delivery/domain/fcm-credentials";
 import { resolvePushAuthSecretRing } from "../src/modules/push-delivery/domain/push-auth-secret";
+import { resolveSyncNodeKeyRing } from "../src/modules/sync-storage/domain/sync-node-key-ring";
 import {
   resolvePushPayloadFormat,
   resolvePushPublicOrigin
@@ -508,6 +509,40 @@ export function commentsEmailHashKeyProblems(env: EnvBag): string[] {
     if (shares) {
       problems.push(
         `COMMENTS_EMAIL_HASH_KEYS and ${other} must not share a key; every dataset uses its own key (ADR-0179 section 2).`
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * The sync node key ring problems (ADR-0200 section 2). Optional: with no ring
+ * nothing changes. A PRESENT ring must parse strictly and share no key with any
+ * other ring or secret of the deployment. No value is ever echoed.
+ */
+export function syncNodeKeyRingProblems(env: EnvBag): string[] {
+  if ((env.AWCMS_SYNC_NODE_ENCRYPTION_KEYS ?? "").trim() === "") return [];
+
+  const ring = resolveSyncNodeKeyRing(env as NodeJS.ProcessEnv);
+
+  if (!ring.ok) {
+    return [
+      `${ring.reason} The sync node key ring is invalid (without a valid ring no node key is issued or accepted; there is no plaintext fallback).`
+    ];
+  }
+
+  const problems: string[] = [];
+  const own = ["AWCMS_SYNC_NODE_ENCRYPTION_KEYS"];
+
+  for (const other of secretForeignKeyVariables(own)) {
+    const shares = foreignKeyMaterialOf(env, other).some((material) =>
+      ring.keys.some((key) => key.key.equals(material))
+    );
+
+    if (shares) {
+      problems.push(
+        `AWCMS_SYNC_NODE_ENCRYPTION_KEYS and ${other} must not share a key; every dataset uses its own key (ADR-0200 section 2).`
       );
     }
   }
@@ -1641,6 +1676,9 @@ export function validateEnv(
   // comments reply-subscription hash ring (ADR-0179 slice 3, Issue #1663):
   // optional, but a PRESENT ring must parse strictly and share no key.
   problems.push(...commentsEmailHashKeyProblems(env));
+
+  // ADR-0200: the ring that encrypts the per-node sync keys.
+  problems.push(...syncNodeKeyRingProblems(env));
   // identifier protection (ADR-0182, Issue #1704): TWO rings per dataset
   // (profile_identity, procurement), each pair set together, parsing, sharing no
   // key within or across pairs or with any other ring. Optional as a whole.

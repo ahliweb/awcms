@@ -179,16 +179,19 @@ export async function findRestrictedCreatePrivileges(
 // ---------------------------------------------------------------------------
 
 /**
- * The three reviewed spellings of "this row's tenant is the transaction's
- * tenant" (`pg_get_expr`, whitespace collapsed). All three are fail-closed: the
- * first raises when the setting is absent, the other two compare against NULL
- * and see no row. Anything else (`true`, `true OR ...`, a dropped correlation, a
+ * The reviewed spellings of "this row's tenant is the transaction's
+ * tenant" (`pg_get_expr`, whitespace collapsed). All are fail-closed: the
+ * bare and the wrapped first form raise when the setting is absent, the other
+ * two compare against NULL and see no row. Anything else (`true`, `true OR ...`, a dropped correlation, a
  * different column) is not tenant isolation.
  */
 export const CANONICAL_TENANT_ISOLATION_EXPRESSIONS: readonly string[] = [
   "(tenant_id = (current_setting('app.current_tenant_id'::text))::uuid)",
   "(tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)",
-  "(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)"
+  "(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)",
+  // The wrapped form of migration rule 15 (sql/1560). Raises when the setting is
+  // absent, like the first.
+  "(tenant_id = ( SELECT (current_setting('app.current_tenant_id'::text))::uuid AS current_setting))"
 ];
 
 /**

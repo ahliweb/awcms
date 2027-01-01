@@ -1945,6 +1945,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "signs the anti-spam timing token on the public comment form; read by the comment routes only"
   },
   {
+    name: "AWCMS_SYNC_NODE_ENCRYPTION_KEYS",
+    reason:
+      "decrypts the per-node sync keys (ADR-0200 section 2); read by the sync API routes and, later, by its own re-encryption job. No other job holds it"
+  },
+  {
     name: "AWCMS_SYNC_HMAC_SECRET",
     reason:
       "verifies HMAC signatures on inbound sync requests; read by the sync API routes only"
