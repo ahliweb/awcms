@@ -896,13 +896,14 @@ suite("payout account database invariants (Issue #959)", () => {
       expect(await ids()).toEqual([used]);
 
       // Recorded as paid before the account came into force: it paid another.
+      const payer = await seedLogin(TENANT);
       await getAdminSql().begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
         await tx`
           UPDATE awcms_hr_payroll_runs
           SET status = 'paid', finalized_at = now() - interval '300 days',
               finalized_by = ${checker.userId}, finalized_revision = approved_revision,
-              paid_at = now() - interval '300 days', paid_by = ${checker.userId}
+              paid_at = now() - interval '300 days', paid_by = ${payer.userId}
           WHERE id = ${run}`;
       });
       expect(await purge()).toBe(1);
