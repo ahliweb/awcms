@@ -66,17 +66,16 @@ engine be driven from a fixture registry in tests.
    longer embeds the typed address: it keys on the account, or the hashed IP of
    an anonymous commenter. IP and user-agent are tenant-salted hashes.
    Subscription addresses are AES-256-GCM encrypted under their own key; with no
-   key configured, an unresolvable sentinel is stored rather than plaintext. The
+   key configured, no subscription is recorded. The
    de-duplication key of a reply subscription is an HMAC-SHA256 under the
    `COMMENTS_EMAIL_HASH_KEYS` ring (`keyId:hex`, purpose
    `comments.subscriber_email`, tenant-bound; the first key writes, every key
    matches); with no usable ring NO subscription is recorded and nothing is ever
    stored under an unkeyed hash. A subscription written before the change
    (`sha256:...`) is still matched and is rewritten under the active key when the
-   same address subscribes again (upgrade on touch); reply subscriptions are
-   never confirmed by this repository's code and `comments:retention` deletes an
-   unconfirmed one after seven days, so legacy rows leave on their own and no
-   bulk re-hash job exists.
+   same address subscribes again (upgrade on touch). `sql/2100` removed every
+   row stored before confirmation existed, and `comments:retention` deletes an
+   unconfirmed subscription after seven days, so no bulk re-hash job exists.
 6. **Tenant isolation.** All seven tables carry `ENABLE` **and** `FORCE` RLS.
    `ENABLE` alone is inert while the app connects as table owner.
    Beyond RLS, the database itself refuses a row that names another tenant's
@@ -85,6 +84,36 @@ engine be driven from a fixture registry in tests.
    `(tenant_id, col) -> parent (tenant_id, id)` (Issue #1640 phase 2,
    `sql/780`-`sql/782`), added `NOT VALID` and then validated. The
    single-column keys stay for one release and are dropped by a follow-up.
+
+## Reply subscriptions: confirm and unsubscribe (Issue #2592)
+
+A visitor asks with `subscribeToReplies`, and only when the tenant's
+`notifyOnReply` setting is on. **No sender of reply notifications exists yet.**
+What exists is the consent:
+
+- **Confirmation mail.** It goes through the mail queue of the `email` module
+  with the tenant's template `comments.reply_confirmation` (variables
+  `confirmUrl`, `unsubscribeUrl`, `siteName`). A default is part of
+  `bun run email:templates:seed-defaults`; while the tenant has no active
+  template, nothing is sent and nothing is stored.
+- **Links.** `/comment-subscription?action=..&tenant=..#token=..` under the
+  origin of the declared `APP_URL`, never a request header. The token is in the
+  fragment, so no server or proxy log holds it. Opening the link changes
+  nothing; the button posts to
+  `/api/v1/comments/subscriptions/{confirm,unsubscribe}`.
+- **Tokens.** 32 random bytes, stored only as SHA-256. The confirm token works
+  once and for 24 hours.
+- **Limits.** 5 confirmation mails per source in an hour and 3 per mailbox
+  (`+tag` ignored) in 24 hours, over all tenants. The public answer is the same
+  whether a mail went out or not, and is held to 500 ms steps.
+- **Rules for a sender.** Mail only a row with `confirmed = true` and
+  `ended_at IS NULL`. An end removes the address, and is recorded in
+  `awcms_executed_erasures` so `erasures:replay` repeats it after a restore
+  (ADR-0210). The ended row stays until the lifecycle purge of the table (365
+  days) and blocks a new confirmation mail for the same thread or comment.
+- **Open for the sender.** Only the hash of the unsubscribe token is stored, so
+  a sender cannot rebuild the link of the confirmation mail. How a notification
+  carries its own unsubscribe link has to be decided with the sender.
 
 ## Layout
 
@@ -98,6 +127,8 @@ engine be driven from a fixture registry in tests.
 | `domain/anti-abuse.ts`                       | Honeypot, timing floor, blocked terms, duplicate fingerprint.                                                                             |
 | `domain/timing-token.ts`                     | HMAC-signed render-time token.                                                                                                            |
 | `domain/subscriber-crypto.ts`                | AES-256-GCM for notification recipients.                                                                                                  |
+| `domain/subscription-link.ts`                | Link, token and address rules of the confirmation mail.                                                                                   |
+| `application/reply-subscription*.ts`         | Request, confirm, end and replay of a reply subscription.                                                                                 |
 | `domain/commentable-resource-registry.ts`    | Aggregate + validate the contributed descriptors.                                                                                         |
 | `application/commentable-resource-engine.ts` | Parameterized publication query; URL resolution.                                                                                          |
 | `application/comment-service.ts`             | Submit, list, edit, report, delete-request.                                                                                               |
@@ -190,8 +221,8 @@ All three secrets are optional and all degrade safely, which is why
 `security:readiness` reports them as warnings rather than critical findings —
 see `.env.example` for the full text.
 
-- `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` — 32 bytes base64. Unset means
-  reply notifications cannot be sent; no plaintext address is ever written.
+- `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` — 32 bytes base64. Unset means no reply
+  subscription is recorded; no plaintext address is ever written.
 - `COMMENTS_EMAIL_HASH_KEYS` — a ring of `keyId:base64` pairs, exactly 32 random
   bytes each (`openssl rand -base64 32`; `k1:<base64>`), separate from every
   other key. Unset means no reply subscription is recorded (fail closed); the
@@ -206,7 +237,7 @@ see `.env.example` for the full text.
 - **Reply-notification dispatcher.** The events are published
   (`awcms.comments.reply.created`, `awcms.comments.comment.approved`); the
   email consumer that resolves the encrypted recipient and sends is not written
-  yet. Comments work fully without it.
+  yet. Comments work fully without it. It has to follow the rules above.
 - **Public comment form component.** The API is complete; this base has no
   `src/components/ui/` library yet (an open Wave-0 roadmap row), and a
   theme supplies its own form.

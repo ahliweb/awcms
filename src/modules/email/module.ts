@@ -54,12 +54,17 @@ export const emailModule = defineModule({
    *
    * `erasure_notice_mail` (`_shared/ports/erasure-notice-mail-port.ts`, #2405): says
    * whether a notice about an automatic erasure can go to an address. Reads only.
+   *
+   * `direct_address_mail` (`_shared/ports/direct-address-mail-port.ts`, #2592): queues
+   * one transactional mail to a typed address. `comments` uses it for the
+   * confirmation of a reply subscription.
    */
   capabilities: {
     provides: [
       "auth_notification",
       "workflow_notification",
-      "erasure_notice_mail"
+      "erasure_notice_mail",
+      "direct_address_mail"
     ],
     // Issue #1160, ADR-0151 section 2: a message may be sent as a tenant-owned
     // Mailketing sender (a `channel_accounts` account). Optional: with routing

@@ -13066,6 +13066,84 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/comments/subscriptions/confirm:
+    post:
+      operationId: confirmCommentReplySubscription
+      tags:
+        - Comments
+      summary: Confirm a reply subscription by its link.
+      description: |-
+        PUBLIC and anonymous (Issue #2592), the second half of the double opt-in. The token comes from the confirmation mail, works once and expires after 24 hours. The tenant is the one named by `tenantCode`, and the token is looked up only inside it.
+        The answer is the same for a token that confirmed, one that matches nothing, a spent or expired one, an ended subscription and an unknown tenant. There is no GET: a mail scanner that fetches the link changes nothing. Rate limited per source.
+      security: []
+      x-awcms-session-free: Carries the token of a confirmation mail.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplySubscriptionLinkRequest"
+      responses:
+        "200":
+          description: Accepted. Says nothing about the token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplySubscriptionLinkResult"
+              example:
+                success: true
+                data:
+                  message: If that link was still valid, the subscription is now confirmed.
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          description: Request body exceeded the endpoint's size ceiling.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/comments/subscriptions/unsubscribe:
+    post:
+      operationId: unsubscribeCommentReplySubscription
+      tags:
+        - Comments
+      summary: End a reply subscription by its link.
+      description: |-
+        PUBLIC and anonymous (Issue #2592). Ends the subscription of the token, removes its address and records the end for the replay after a restore (ADR-0210). No confirmation mail goes to the same address for the same thread or comment again. It works also when the tenant switched comments off.
+        The answer is the same whatever happened. There is no GET. Rate limited per source.
+      security: []
+      x-awcms-session-free: Must work from a mail link, for a reader without an account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplySubscriptionLinkRequest"
+      responses:
+        "200":
+          description: Accepted. Says nothing about the token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplySubscriptionLinkResult"
+              example:
+                success: true
+                data:
+                  message: If that link was valid, no more mail goes out for it.
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          description: Request body exceeded the endpoint's size ceiling.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/crm-follow-up/leads/{leadId}/stop-signals:
     get:
       operationId: listCrmFollowUpStopSignals
@@ -64600,6 +64678,41 @@ components:
         requestedAt:
           type: string
           format: date-time
+    ReplySubscriptionLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - tenantCode
+        - token
+      properties:
+        tenantCode:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The tenant code from the link.
+        token:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+          description: The token from the link fragment.
+    ReplySubscriptionLinkResult:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          required:
+            - message
+          properties:
+            message:
+              type: string
+        meta:
+          type: object
     ResolvedMediaReference:
       type: object
       description: A media object safe to reference publicly (verified/attached, same tenant, not deleted).
@@ -66141,7 +66254,7 @@ components:
           description: The HMAC-signed token issued when the form was rendered. Supplies the elapsed-time measurement for the anti-abuse timing floor without trusting a client-supplied number.
         subscribeToReplies:
           type: boolean
-          description: Opt in to reply notifications. Requires `authorEmail` and the tenant's `notifyOnReply` setting; the address is encrypted at rest and never returned.
+          description: "Ask for reply notifications (double opt-in, Issue #2592). Requires `authorEmail` and the tenant's `notifyOnReply` setting. A confirmation mail with a confirm link and an unsubscribe link goes to the address; without the confirmation nothing else is ever sent. No mail goes out, and the answer is the same, when the address is not deliverable, the subscription is already confirmed, ended or waiting, a mail limit per source (5 in an hour) or per address (3 in 24 hours) is reached, or the deployment lacks a declared `APP_URL`, the comment key rings, the `email` module or an active `comments.reply_confirmation` template. The address is encrypted at rest and never returned. No sender of reply notifications exists yet."
     SubmitCommentResult:
       type: object
       description: "Either the neutral acknowledgement (`status: received`) or, only for an immediately public comment, its id and status."

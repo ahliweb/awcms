@@ -3618,7 +3618,8 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // `confirmed` too: comments:retention filters `confirmed = false`.
   awcms_comments_reply_subscriptions: {
-    SELECT: ["id", "tenant_id", "created_at", "confirmed"]
+    // `ended_at` (sql/2100): the unconfirmed purge skips an ended row.
+    SELECT: ["id", "tenant_id", "created_at", "confirmed", "ended_at"]
   },
   // sql/985 (Issue #1933): exactly the columns the report retention sweep's
   // predicates and floors read (never `detail`, `reason_code`, `comment_id` or
@@ -14140,6 +14141,8 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   "awcms_telegram_engagement_contacts.chat_ciphertext",
   "awcms_telegram_engagement_messages.text_ciphertext",
   "awcms_comments_reply_subscriptions.unsubscribe_token_hash",
+  // sql/2100 (Issue #2592): the hash of the open confirmation link.
+  "awcms_comments_reply_subscriptions.confirmation_token_hash",
   "awcms_telegram_link_codes.code_hash",
   "awcms_telegram_bindings.pin_hash",
   "awcms_tenant_domains.verification_token_hash",
@@ -14242,7 +14245,7 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_comments_comments.user_agent_hash":
     "hash of a user agent string; not a login secret",
   "awcms_comments_reply_subscriptions.subscriber_email_hash":
-    "KEYED hash (HMAC-SHA256 under COMMENTS_EMAIL_HASH_KEYS, stored as keyId:hex, purpose comments.subscriber_email, tenant-bound) of a subscriber address for de-duplication, written by Issue #1663 (ADR-0179 slice 3); a row from before that change still holds the unkeyed sha256: form until it is touched or the retention job deletes it (an unconfirmed subscription leaves after seven days); the readable form is subscriber_email_encrypted (a credential column)",
+    "KEYED hash (HMAC-SHA256 under COMMENTS_EMAIL_HASH_KEYS, stored as keyId:hex, purpose comments.subscriber_email, tenant-bound) of a subscriber address for de-duplication, written by Issue #1663 (ADR-0179 slice 3); sql/2100 removed every row from before confirmation existed, and an unconfirmed subscription leaves after seven days; the readable form is subscriber_email_encrypted (a credential column)",
   "awcms_comments_reports.reporter_email_hash":
     "slot for a reporter address that no writer fills (always NULL; ADR-0179 slice 3, Issue #1663 removed the last parameter that could carry one); the column is still to be dropped by a later contract step (Issue #1663); not a login secret",
   "awcms_comments_reports.reporter_ip_hash":
@@ -15618,11 +15621,11 @@ export function checkSsoCredentialEncryptionKeyConfigured(
  * silent from the outside and cost real functionality, so an operator should
  * see them before going live rather than discover them from a support ticket.
  *
- * - `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` absent → reply-notify subscriptions
- *   store `UNRESOLVABLE_SUBSCRIBER_REF` instead of an encrypted address. No
- *   plaintext address ever reaches disk; reply notifications simply cannot be
- *   sent. A key of the wrong length is treated identically (fail-closed), which
- *   is worth reporting distinctly because it looks configured but is not.
+ * - `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` absent → no reply subscription is
+ *   recorded and no confirmation mail goes out. No plaintext address ever
+ *   reaches disk; reply notifications simply cannot be offered. A key of the
+ *   wrong length is treated identically (fail-closed), which is worth reporting
+ *   distinctly because it looks configured but is not.
  * - `COMMENTS_TIMING_SECRET` absent → the form's timing token is signed with a
  *   per-process random key, so a form rendered before a restart fails the
  *   anti-abuse timing check and the visitor is asked to resubmit.
@@ -15638,7 +15641,7 @@ export function checkCommentsSecretsConfigured(
   const encryptionKey = env.COMMENTS_SUBSCRIBER_ENCRYPTION_KEY?.trim() ?? "";
   if (encryptionKey === "") {
     notes.push(
-      "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY is unset — reply-notify subscriptions store an unresolvable sentinel instead of an encrypted recipient, so reply notifications cannot be sent (no plaintext address is ever written; this fails closed)."
+      "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY is unset — no reply subscription is recorded and no confirmation mail goes out, so reply notifications cannot be offered (no plaintext address is ever written; this fails closed)."
     );
   } else {
     let byteLength = 0;
@@ -20208,6 +20211,12 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     trigger: "awcms_telegram_bindings_record_end",
     definition:
       "CREATE TRIGGER awcms_telegram_bindings_record_end AFTER UPDATE OF status ON public.awcms_telegram_bindings FOR EACH ROW WHEN (((new.status = ANY (ARRAY['revoked'::text, 'suspended'::text])) AND (old.status = ANY (ARRAY['pending_confirmation'::text, 'active'::text])))) EXECUTE FUNCTION awcms_record_stopped_processing('telegram_binding_ended', 'id')"
+  },
+  {
+    table: "awcms_comments_reply_subscriptions",
+    trigger: "awcms_comments_reply_subscriptions_record_end",
+    definition:
+      "CREATE TRIGGER awcms_comments_reply_subscriptions_record_end AFTER UPDATE OF ended_at ON public.awcms_comments_reply_subscriptions FOR EACH ROW WHEN (((new.ended_at IS NOT NULL) AND (old.ended_at IS NULL))) EXECUTE FUNCTION awcms_record_stopped_processing('comment_reply_unsubscribed', 'id')"
   },
   {
     table: "awcms_crm_lead_notes",

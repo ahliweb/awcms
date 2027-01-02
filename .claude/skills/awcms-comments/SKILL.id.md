@@ -1,11 +1,11 @@
 ---
 name: awcms-comments
-description: Modul comments SUDAH di-port ke repo ini (dari awcms-micro Issue #271 / ADR-0032, di sini ADR-0041; migrasi `sql/066` schema + `sql/067` permission, Gelombang-1 `docs/awcms/absorb-awcms-micro-roadmap.md`). Komentar moderation-first per tenant di atas resource TERBIT & publik — `type: domain`, deps `[tenant_admin, identity_access, module_management, profile_identity, domain_event_runtime]` (tiga terakhir ditambahkan #251 — sudah di-import sebelumnya tanpa dideklarasikan), 7 tabel `awcms_comments_*` ENABLE+FORCE RLS, seam kontribusi `commentableResources` (`MODULE_CONTRACT_VERSION` 2.3.0), 10 rute `/api/v1/comments/*` (6 di antaranya PUBLIK tak-terautentikasi), layar admin `/admin/comments`, job `bun run comments:retention`, gate `bun run comments:resources:check`. Gunakan saat menambah tipe resource yang boleh dikomentari, mengubah kebijakan/moderasi/anti-abuse, atau mengerjakan follow-up (dispatcher notifikasi balasan, komponen form publik, penegakan Turnstile). PERINGATAN: ini permukaan TULIS publik tak-terautentikasi — baca §Tulang punggung keamanan sebelum menyentuh apa pun.
+description: Modul comments SUDAH di-port ke repo ini (dari awcms-micro Issue #271 / ADR-0032, di sini ADR-0041; migrasi `sql/066` schema + `sql/067` permission, Gelombang-1 `docs/awcms/absorb-awcms-micro-roadmap.md`). Komentar moderation-first per tenant di atas resource TERBIT & publik — `type: domain`, deps `[tenant_admin, identity_access, module_management, profile_identity, domain_event_runtime]` (tiga terakhir ditambahkan #251 — sudah di-import sebelumnya tanpa dideklarasikan), 7 tabel `awcms_comments_*` ENABLE+FORCE RLS, seam kontribusi `commentableResources` (`MODULE_CONTRACT_VERSION` 2.3.0), 12 rute `/api/v1/comments/*` (8 di antaranya PUBLIK tak-terautentikasi), layar admin `/admin/comments`, job `bun run comments:retention`, gate `bun run comments:resources:check`, tautan konfirmasi/berhenti langganan balasan (#2592). Gunakan saat menambah tipe resource yang boleh dikomentari, mengubah kebijakan/moderasi/anti-abuse, atau mengerjakan follow-up (dispatcher notifikasi balasan, komponen form publik, penegakan Turnstile). PERINGATAN: ini permukaan TULIS publik tak-terautentikasi — baca §Tulang punggung keamanan sebelum menyentuh apa pun.
 ---
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:b2c7f9e0bb6e22b1a683aacc170a3e90eb2f3742b1c4bcae7078b26b513b627d -->
+<!-- i18n-source-hash: sha256:bbaf25f3c0b3cf582b9d8453749c3d51579d1131ba1c5ba19ec1aadf888bba13 -->
 
 # AWCMS — Comments (moderation-first)
 
@@ -15,15 +15,15 @@ Ikuti `src/modules/comments/README.md` dan
 
 ## Hal pertama yang harus dipahami
 
-Ini **permukaan TULIS publik yang tak terautentikasi**. Enam dari sepuluh rute
+Ini **permukaan TULIS publik yang tak terautentikasi**. Delapan dari dua belas rute
 tidak punya sesi sama sekali, dan itu **disengaja** (pembaca artikel yang
 berkomentar memang tak punya akun). Yang menahannya bukan autentikasi, jadi
 sebelum mengubah apa pun di jalur publik, tanyakan: _apa yang menghalangi orang
 asing anonim memakai ini untuk menyimpan markup, meng-enumerasi konten belum
 terbit, atau membanjiri antrean?_
 
-Enam operasi publik itu terdaftar eksplisit di `ALLOWED_PUBLIC_OPERATIONS`
-(`scripts/api-spec-check.ts`) dengan alasannya. **Menambah operasi publik ketujuh
+Delapan operasi publik itu terdaftar eksplisit di `ALLOWED_PUBLIC_OPERATIONS`
+(`scripts/api-spec-check.ts`) dengan alasannya. **Menambah operasi publik kesembilan
 akan memerahkan `api:spec:check`** sampai kamu menuliskan pembenarannya di situ —
 itu gerbang review yang disengaja, bukan gangguan.
 
@@ -106,6 +106,10 @@ bun run comments:retention         # sweep anonymize + purge langganan belum-ter
 
 ## Belum ada (jangan klaim ada)
 
+- **Konfirmasi dan berhenti berlangganan sudah ada (Issue #2592)**, berupa
+  surel konfirmasi dan dua rute bertoken; baca README modul §Langganan balasan
+  sebelum menulis pengirim apa pun. Hanya baris dengan `confirmed = true` dan
+  `ended_at IS NULL` yang boleh dikirimi.
 - **Dispatcher notifikasi balasan.** Event terbit
   (`awcms.comments.reply.created`, `awcms.comments.comment.approved`);
   consumer email yang me-resolve penerima terenkripsi dan mengirim **belum

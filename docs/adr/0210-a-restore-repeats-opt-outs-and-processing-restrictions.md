@@ -75,6 +75,12 @@ Mail and messages go out again, and processing that was restricted resumes.
    stopped. A replayed `support` withdrawal also sets a `started` contact to
    `stopped`; otherwise the contact keeps its restored state, and every send
    reads the consent ledger. A new link or opt-in is never listed.
+9. An ended comment reply subscription (Issue #2592) is recorded by `sql/2100`
+   as `comment_reply_unsubscribed`, as every new stop
+   is. The entry names the subscription row only, no address and no hash of
+   one. The replay ends the row again and removes its address; a row that is not
+   in the restored database has nothing to be sent to (section 6). A
+   confirmation is not listed: a restore can lose it, never bring it back.
 
 ## Alternatives
 
@@ -103,5 +109,5 @@ Mail and messages go out again, and processing that was restricted resumes.
 - An unkeyed e-mail suppression added after a backup is not repeated.
 - Not repeated yet, still reviewed by hand (#2437): revoked Telegram bot
   endpoints, removed push subscriptions, and the CRM follow-up stops.
-- A comment reply subscription has no unsubscribe action yet, so there is none to
-  repeat. The change that adds one has to record it in the ledger.
+- A comment reply subscription confirmed after the backup is unconfirmed again
+  after a restore, and has to be confirmed again.

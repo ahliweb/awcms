@@ -10889,6 +10889,44 @@ Requires `comments.settings.update`. A partial body is merged over the current s
 | 409    | The Idempotency-Key was reused with a different request.                                                       | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/comments/subscriptions/confirm` — Confirm a reply subscription by its link.
+
+- **operationId**: `confirmCommentReplySubscription`
+- **Security**: none (public endpoint)
+
+PUBLIC and anonymous (Issue #2592), the second half of the double opt-in. The token comes from the confirmation mail, works once and expires after 24 hours. The tenant is the one named by `tenantCode`, and the token is looked up only inside it.
+The answer is the same for a token that confirmed, one that matches nothing, a spent or expired one, an ended subscription and an unknown tenant. There is no GET: a mail scanner that fetches the link changes nothing. Rate limited per source.
+
+**Request body** (required): [`ReplySubscriptionLinkRequest`](#schema-replysubscriptionlinkrequest)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                                               |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 200    | Accepted. Says nothing about the token.                                                                        | [`ReplySubscriptionLinkResult`](#schema-replysubscriptionlinkresult) |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope)                               |
+| 413    | Request body exceeded the endpoint's size ceiling.                                                             | [`ApiError`](#standard-error-envelope)                               |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope)                               |
+
+### `POST /api/v1/comments/subscriptions/unsubscribe` — End a reply subscription by its link.
+
+- **operationId**: `unsubscribeCommentReplySubscription`
+- **Security**: none (public endpoint)
+
+PUBLIC and anonymous (Issue #2592). Ends the subscription of the token, removes its address and records the end for the replay after a restore (ADR-0210). No confirmation mail goes to the same address for the same thread or comment again. It works also when the tenant switched comments off.
+The answer is the same whatever happened. There is no GET. Rate limited per source.
+
+**Request body** (required): [`ReplySubscriptionLinkRequest`](#schema-replysubscriptionlinkrequest)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                                               |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 200    | Accepted. Says nothing about the token.                                                                        | [`ReplySubscriptionLinkResult`](#schema-replysubscriptionlinkresult) |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope)                               |
+| 413    | Request body exceeded the endpoint's size ceiling.                                                             | [`ApiError`](#standard-error-envelope)                               |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope)                               |
+
 ## Push Delivery
 
 Transactional outbox for device push notifications (push_delivery module, ADR-0074) — the caller's own device registration/revocation plus the operator's queue diagnostics, message cancel, and end-to-end delivery probe. It is a SECOND outbox on purpose: domain-event-runtime calls its consumers INSIDE the claim transaction by design, and ADR-0006 forbids the external HTTP call a push provider needs from inside a transaction. Two transports, neither of which costs a client byte or a CSP origin: Web Push (RFC 8030/8291/8292, VAPID) to browsers — chosen over the FCM Web SDK, which is 2.1x the per-file asset budget and demands three third-party origins the CSP does not have — and FCM HTTP v1 server-to-Google for native clients. Managing one's own device is self-service (the subject is the caller and no recipient is accepted); everything that touches another person's rows or makes the deployment emit traffic goes through the ABAC chokepoint. Endpoints are credential-grade and are stored hashed/masked, projected raw by exactly one function immediately before a provider call.
@@ -27587,6 +27625,42 @@ Enum values: `web_push`, `fcm`.
 }
 ```
 
+### Schema: ReplySubscriptionLinkRequest
+
+| Field        | Type   | Required | Nullable | Description                       |
+| ------------ | ------ | -------- | -------- | --------------------------------- |
+| `tenantCode` | string | yes      | no       | The tenant code from the link.    |
+| `token`      | string | yes      | no       | The token from the link fragment. |
+
+**Example**
+
+```json
+{
+  "tenantCode": "string",
+  "token": "string"
+}
+```
+
+### Schema: ReplySubscriptionLinkResult
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "message": "string"
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
 ### Schema: SeoConfigUpdateRequest
 
 PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted or empty string field is treated as null, a value of another type is refused with 400 and named, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
@@ -27872,18 +27946,51 @@ Enum values: `post_published`, `scheduled_published`, `manual_editor_action`.
 
 A value of another type is refused with 400 `VALIDATION_ERROR`, and the message names the field. `website` is the exception: a value of any type counts as filled.
 
-| Field                | Type          | Required | Nullable | Description                                                                                                                                                               |
-| -------------------- | ------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `body`               | string        | yes      | no       |                                                                                                                                                                           |
-| `resourceType`       | string        | no       | no       | Required when submitting to `/api/v1/comments`; implied by the parent on a reply.                                                                                         |
-| `resourceId`         | string (uuid) | no       | no       |                                                                                                                                                                           |
-| `locale`             | string        | no       | no       |                                                                                                                                                                           |
-| `parentId`           | string (uuid) | no       | yes      |                                                                                                                                                                           |
-| `authorDisplayName`  | string        | no       | yes      |                                                                                                                                                                           |
-| `authorEmail`        | string        | no       | yes      | Never stored raw. Normalized, then persisted only as a sha256 hash plus a masked form for the moderation queue.                                                           |
-| `website`            | string        | no       | yes      | The honeypot field. Hidden from human visitors; any non-empty value marks the submission as automated.                                                                    |
-| `timingToken`        | string        | no       | yes      | The HMAC-signed token issued when the form was rendered. Supplies the elapsed-time measurement for the anti-abuse timing floor without trusting a client-supplied number. |
-| `subscribeToReplies` | boolean       | no       | no       | Opt in to reply notifications. Requires `authorEmail` and the tenant's `notifyOnReply` setting; the address is encrypted at rest and never returned.                      |
+- **`body`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+- **`resourceType`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+  - Description: Required when submitting to `/api/v1/comments`; implied by the parent on a reply.
+- **`resourceId`**
+  - Type: string (uuid)
+  - Required: no
+  - Nullable: no
+- **`locale`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`parentId`**
+  - Type: string (uuid)
+  - Required: no
+  - Nullable: yes
+- **`authorDisplayName`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+- **`authorEmail`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+  - Description: Never stored raw. Normalized, then persisted only as a sha256 hash plus a masked form for the moderation queue.
+- **`website`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+  - Description: The honeypot field. Hidden from human visitors; any non-empty value marks the submission as automated.
+- **`timingToken`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+  - Description: The HMAC-signed token issued when the form was rendered. Supplies the elapsed-time measurement for the anti-abuse timing floor without trusting a client-supplied number.
+- **`subscribeToReplies`**
+  - Type: boolean
+  - Required: no
+  - Nullable: no
+  - Description: Ask for reply notifications (double opt-in, Issue #2592). Requires `authorEmail` and the tenant's `notifyOnReply` setting. A confirmation mail with a confirm link and an unsubscribe link goes to the address; without the confirmation nothing else is ever sent. No mail goes out, and the answer is the same, when the address is not deliverable, the subscription is already confirmed, ended or waiting, a mail limit per source (5 in an hour) or per address (3 in 24 hours) is reached, or the deployment lacks a declared `APP_URL`, the comment key rings, the `email` module or an active `comments.reply_confirmation` template. The address is encrypted at rest and never returned. No sender of reply notifications exists yet.
 
 **Example**
 

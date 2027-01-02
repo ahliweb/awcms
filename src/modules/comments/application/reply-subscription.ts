@@ -1,20 +1,38 @@
 /**
- * Reply-notification SUBSCRIPTIONS (ADR-0041, Issue #1663, ADR-0179 slice 3):
- * record an opt-in reply-notify subscription with a MINIMIZED recipient: a KEYED
- * lookup hash (HMAC under `COMMENTS_EMAIL_HASH_KEYS`), an AES-GCM-encrypted
- * address (or the unresolvable sentinel when no key is configured), and an
- * unsubscribe token hash. The plaintext address is never returned, logged, or
- * eventified.
+ * Reply-notification SUBSCRIPTIONS (ADR-0041, Issue #1663, ADR-0179 slice 3,
+ * Issue #2592): ask for one, confirm it and end it.
+ *
+ * The recipient is MINIMIZED: a KEYED lookup hash (HMAC under
+ * `COMMENTS_EMAIL_HASH_KEYS`) and an AES-GCM-encrypted address. The two link
+ * tokens are stored only as hashes. The plaintext address and the tokens are
+ * never returned, logged or eventified; they go to the caller's mail queue and
+ * nowhere else.
+ *
+ * ## Double opt-in
+ *
+ * A row starts unconfirmed. Only the link in the confirmation mail confirms it,
+ * and that link expires. No code sends a reply notification yet; a sender may
+ * mail only a row with `confirmed = true AND ended_at IS NULL`.
+ *
+ * ## An ended row stays
+ *
+ * Unsubscribing removes the address and sets `ended_at`. The row stays with its
+ * hash, so the public form cannot start mail to the same address for the same
+ * thread or comment again. The lifecycle purge by age removes it.
  *
  * This file is deliberately SEPARATE from `reply-notifications.ts` (the domain
  * event publisher): the event publisher is imported by `comment-service.ts` and
  * `comment-moderation.ts`, which cron jobs and the module registry reach, and
- * this file reads the secret hash ring. Only the public subscribe route imports
- * it, so the ring stays web-only (`tests/jobs-env-scoped-reach.test.ts`).
+ * this file reads the secret hash ring. Only the public subscribe, confirm and
+ * unsubscribe routes import it, so the ring stays web-only
+ * (`tests/jobs-env-scoped-reach.test.ts`).
  */
 import { createHash, randomBytes } from "node:crypto";
 
+import { keyedHash } from "../../../lib/security/field-encryption";
+import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
+  resolveCommentsEmailHashRing,
   subscriberEmailHashesFor,
   type SubscriberEmailHashes
 } from "../domain/subscriber-email-hash";
@@ -23,9 +41,37 @@ import {
   resolveSubscriberEncryptionKey,
   UNRESOLVABLE_SUBSCRIBER_REF
 } from "../domain/subscriber-crypto";
+import {
+  CONFIRMATION_TTL_SECONDS,
+  confirmationLimitAddress
+} from "../domain/subscription-link";
+
+const AUDIT_MODULE_KEY = "comments";
+const AUDIT_RESOURCE_TYPE = "comment_reply_subscription";
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
 function sha256(value: string): string {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;
+}
+
+/**
+ * The key of the per-address mail limit. It holds no address, and it is the same
+ * for every tenant, so that one mailbox has one budget. `null` without a hash
+ * ring: then no mail goes out.
+ */
+export function confirmationRateLimitKey(
+  normalizedEmail: string,
+  env: NodeJS.ProcessEnv = process.env
+): string | null {
+  const ring = resolveCommentsEmailHashRing(env);
+
+  return ring.ok
+    ? keyedHash(
+        confirmationLimitAddress(normalizedEmail),
+        { purpose: "comments.confirmation_rate_limit", tenantId: NIL_UUID },
+        ring.keys[0]!
+      )
+    : null;
 }
 
 export type CreateReplySubscriptionInput = {
@@ -36,14 +82,21 @@ export type CreateReplySubscriptionInput = {
   normalizedEmail: string;
 };
 
-export type ReplySubscriptionResult = {
-  subscriptionId: string;
-  /** The raw unsubscribe token (returned ONCE to embed in a confirm/unsubscribe link); only its hash is stored. */
+export type ConfirmationMail = {
+  toAddress: string;
+  confirmToken: string;
   unsubscribeToken: string;
-  resolvable: boolean;
 };
 
-const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+/** Puts the confirmation mail in the queue inside `tx`. `false`: nothing queued. */
+export type QueueConfirmationMail = (
+  mail: ConfirmationMail
+) => Promise<boolean>;
+
+export type ReplySubscriptionResult = {
+  subscriptionId: string;
+  mailQueued: boolean;
+};
 
 /**
  * Upgrade on touch (ADR-0179 section 4.2): when the address is already
@@ -85,50 +138,169 @@ async function upgradeSubscriptionHash(
   `;
 }
 
+type ExistingRow = {
+  id: string;
+  confirmed: boolean;
+  ended: boolean;
+  pending: boolean;
+};
+
 /**
- * Upsert an opt-in reply subscription. Returns the raw unsubscribe token exactly
- * once (for the double-opt-in confirmation link); the DB stores only its hash.
+ * Asks for a reply subscription: queues the confirmation mail and stores the
+ * unconfirmed row. No mail when the row is confirmed, ended, or still waits for
+ * a link that has not expired. An expired one gets new tokens.
  *
- * Returns `null` when no usable `COMMENTS_EMAIL_HASH_KEYS` ring is configured
- * (fail closed, ADR-0179 section 4.5): nothing is stored, and in particular no
- * unkeyed hash. The caller answers the visitor exactly as it would after a
- * stored subscription, so the answer reveals nothing about the configuration.
+ * `null` means nothing is stored: no usable hash ring or encryption key (fail
+ * closed, ADR-0179 section 4.5), or no mail could be queued for a new row. The
+ * caller answers the visitor the same way in every case.
  */
 export async function createReplySubscription(
   tx: Bun.SQL,
   tenantId: string,
   input: CreateReplySubscriptionInput,
+  queueMail: QueueConfirmationMail,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<ReplySubscriptionResult | null> {
   const hashes = subscriberEmailHashesFor(tenantId, input.normalizedEmail, env);
+  const encrypted = encryptSubscriberEmail(
+    input.normalizedEmail,
+    resolveSubscriberEncryptionKey(env)
+  );
 
-  if (hashes === null) return null;
+  if (hashes === null || encrypted === null) return null;
 
+  // One request at a time for one address on one target: without it, two of
+  // them both find no row and both send a mail.
+  await tx`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`comments:reply_subscription:${tenantId}:${input.threadId}:${input.commentId ?? NIL_UUID}:${hashes.primary}`}, 0))
+  `;
   await upgradeSubscriptionHash(tx, tenantId, input, hashes);
 
-  const key = resolveSubscriberEncryptionKey(env);
-  const encrypted =
-    encryptSubscriberEmail(input.normalizedEmail, key) ??
-    UNRESOLVABLE_SUBSCRIBER_REF;
+  const [existing] = (await tx`
+    SELECT id, confirmed, ended_at IS NOT NULL AS ended,
+           coalesce(confirmation_expires_at > now(), false) AS pending
+    FROM awcms_comments_reply_subscriptions
+    WHERE tenant_id = ${tenantId}
+      AND thread_id = ${input.threadId}
+      AND coalesce(comment_id, ${NIL_UUID}::uuid) = coalesce(${input.commentId}::uuid, ${NIL_UUID}::uuid)
+      AND subscriber_email_hash = ${hashes.primary}
+    FOR UPDATE
+  `) as ExistingRow[];
+
+  if (existing && (existing.confirmed || existing.ended || existing.pending)) {
+    return { subscriptionId: existing.id, mailQueued: false };
+  }
+
+  const confirmToken = randomBytes(32).toString("base64url");
   const unsubscribeToken = randomBytes(32).toString("base64url");
-  const unsubscribeTokenHash = sha256(unsubscribeToken);
+
+  // The mail first: a row whose link was never sent cannot be confirmed.
+  const mailQueued = await queueMail({
+    toAddress: input.normalizedEmail,
+    confirmToken,
+    unsubscribeToken
+  });
+
+  if (!mailQueued) {
+    return existing ? { subscriptionId: existing.id, mailQueued } : null;
+  }
 
   const rows = (await tx`
     INSERT INTO awcms_comments_reply_subscriptions
       (tenant_id, thread_id, comment_id, subscriber_email_hash,
-       subscriber_email_encrypted, unsubscribe_token_hash)
+       subscriber_email_encrypted, unsubscribe_token_hash,
+       confirmation_token_hash, confirmation_expires_at)
     VALUES (
       ${tenantId}, ${input.threadId}, ${input.commentId}, ${hashes.primary},
-      ${encrypted}, ${unsubscribeTokenHash}
+      ${encrypted}, ${sha256(unsubscribeToken)}, ${sha256(confirmToken)},
+      now() + make_interval(secs => ${CONFIRMATION_TTL_SECONDS})
     )
     ON CONFLICT (tenant_id, thread_id, coalesce(comment_id, '00000000-0000-0000-0000-000000000000'::uuid), subscriber_email_hash)
-    DO UPDATE SET subscriber_email_encrypted = EXCLUDED.subscriber_email_encrypted
+    DO UPDATE SET
+      subscriber_email_encrypted = EXCLUDED.subscriber_email_encrypted,
+      unsubscribe_token_hash = EXCLUDED.unsubscribe_token_hash,
+      confirmation_token_hash = EXCLUDED.confirmation_token_hash,
+      confirmation_expires_at = EXCLUDED.confirmation_expires_at,
+      -- The age the unconfirmed purge counts starts with the new link.
+      created_at = now()
     RETURNING id
   `) as { id: string }[];
 
-  return {
-    subscriptionId: rows[0]!.id,
-    unsubscribeToken,
-    resolvable: encrypted !== UNRESOLVABLE_SUBSCRIBER_REF
-  };
+  return { subscriptionId: rows[0]!.id, mailQueued };
+}
+
+/**
+ * Confirms the subscription of a link token. The token works once and only until
+ * it expires. `false` for anything else; the route answers both the same way.
+ */
+export async function confirmReplySubscription(
+  tx: Bun.SQL,
+  tenantId: string,
+  token: string,
+  correlationId?: string
+): Promise<boolean> {
+  const [row] = (await tx`
+    UPDATE awcms_comments_reply_subscriptions
+    SET confirmed = true, confirmed_at = now(),
+        confirmation_token_hash = NULL, confirmation_expires_at = NULL
+    WHERE tenant_id = ${tenantId}
+      AND confirmation_token_hash = ${sha256(token)}
+      AND confirmation_expires_at > now()
+      AND confirmed = false
+      AND ended_at IS NULL
+    RETURNING id
+  `) as { id: string }[];
+
+  if (!row) return false;
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    // Anonymous: the subscriber acted and has no account.
+    moduleKey: AUDIT_MODULE_KEY,
+    action: "comments.reply_subscription.confirmed",
+    resourceType: AUDIT_RESOURCE_TYPE,
+    resourceId: row.id,
+    severity: "info",
+    message: "Reply subscription confirmed by its link.",
+    correlationId
+  });
+
+  return true;
+}
+
+/**
+ * Ends the subscription of a link token: the address is removed, and the
+ * database records the row for the replay after a restore (ADR-0210, `sql/2100`).
+ */
+export async function endReplySubscription(
+  tx: Bun.SQL,
+  tenantId: string,
+  token: string,
+  correlationId?: string
+): Promise<boolean> {
+  const [row] = (await tx`
+    UPDATE awcms_comments_reply_subscriptions
+    SET ended_at = now(), confirmed = false,
+        subscriber_email_encrypted = ${UNRESOLVABLE_SUBSCRIBER_REF},
+        confirmation_token_hash = NULL, confirmation_expires_at = NULL
+    WHERE tenant_id = ${tenantId}
+      AND unsubscribe_token_hash = ${sha256(token)}
+      AND ended_at IS NULL
+    RETURNING id
+  `) as { id: string }[];
+
+  if (!row) return false;
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    moduleKey: AUDIT_MODULE_KEY,
+    action: "comments.reply_subscription.ended",
+    resourceType: AUDIT_RESOURCE_TYPE,
+    resourceId: row.id,
+    severity: "info",
+    message: "Reply subscription ended by its link.",
+    correlationId
+  });
+
+  return true;
 }

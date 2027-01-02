@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:aacb0c6539c4205f7a0cf4ae0eb99a7b5ec4d3ccb5180f134f7592a82d944243 -->
+<!-- i18n-source-hash: sha256:eda287c627713be3b4a3491526724a4dc0a73f04d5a2306b04b14a574acf7d76 -->
 
 # comments
 
@@ -73,17 +73,16 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
    duplikat tidak lagi memuat alamat yang diketik: kuncinya akun, atau hash IP
    komentator anonim. IP dan user-agent adalah hash ber-salt-tenant. Alamat
    langganan dienkripsi AES-256-GCM di bawah kuncinya sendiri; bila tidak ada
-   kunci terkonfigurasi, sebuah sentinel yang tak bisa diresolusikan disimpan
-   alih-alih teks polos. Kunci de-duplikasi langganan balasan adalah
+   kunci terkonfigurasi, tidak ada langganan yang dicatat. Kunci de-duplikasi langganan balasan adalah
    HMAC-SHA256 di bawah ring `COMMENTS_EMAIL_HASH_KEYS` (`keyId:hex`, purpose
    `comments.subscriber_email`, terikat tenant; kunci pertama menulis, semua kunci
    dicocokkan); tanpa ring yang dapat dipakai TIDAK ADA langganan yang dicatat dan
    tidak pernah ada yang disimpan di bawah hash tanpa kunci. Langganan yang
    ditulis sebelum perubahan (`sha256:...`) tetap dicocokkan dan ditulis ulang di
    bawah kunci aktif saat alamat yang sama berlangganan lagi (upgrade saat
-   disentuh); langganan balasan tidak pernah dikonfirmasi oleh kode repositori
-   ini dan `comments:retention` menghapus yang belum terkonfirmasi setelah tujuh
-   hari, sehingga baris lama hilang sendiri dan tidak ada job hash-ulang massal.
+   disentuh). `sql/2100` menghapus semua baris yang tersimpan sebelum
+   konfirmasi ada, dan `comments:retention` menghapus langganan yang belum
+   terkonfirmasi setelah tujuh hari, sehingga tidak ada job hash-ulang massal.
 6. **Isolasi tenant.** Ketujuh tabel membawa RLS `ENABLE` **dan** `FORCE`.
    `ENABLE` saja bersifat inert selama aplikasi terkoneksi sebagai pemilik tabel.
    Selain RLS, database sendiri menolak baris yang menyebut thread atau komentar
@@ -92,6 +91,38 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
    `(tenant_id, col) -> parent (tenant_id, id)` (Issue #1640 fase 2,
    `sql/780`-`sql/782`), ditambahkan `NOT VALID` lalu divalidasi. Key satu
    kolom dipertahankan satu rilis dan dihapus oleh tindak lanjut.
+
+## Langganan balasan: konfirmasi dan berhenti (Issue #2592)
+
+Pengunjung meminta lewat `subscribeToReplies`, dan hanya bila pengaturan
+`notifyOnReply` tenant aktif. **Pengirim notifikasi balasan belum ada.** Yang
+ada adalah persetujuannya:
+
+- **Surel konfirmasi.** Lewat antrean surel modul `email` dengan templat
+  milik tenant `comments.reply_confirmation` (variabel `confirmUrl`,
+  `unsubscribeUrl`, `siteName`). Templat bawaan ikut dalam
+  `bun run email:templates:seed-defaults`; selama tenant belum punya templat
+  aktif, tidak ada yang dikirim dan tidak ada yang disimpan.
+- **Tautan.** `/comment-subscription?action=..&tenant=..#token=..` di bawah
+  origin `APP_URL` yang dideklarasikan, tidak pernah dari header permintaan.
+  Token ada di fragmen, sehingga tidak ada log server atau proxy yang
+  menyimpannya. Membuka tautan tidak mengubah apa pun; tombolnya mengirim POST
+  ke `/api/v1/comments/subscriptions/{confirm,unsubscribe}`.
+- **Token.** 32 byte acak, disimpan hanya sebagai SHA-256. Token konfirmasi
+  berlaku sekali dan 24 jam.
+- **Batas.** 5 surel konfirmasi per sumber dalam satu jam dan 3 per kotak surat
+  (`+tag` diabaikan) dalam 24 jam, untuk semua tenant. Jawaban publik sama baik
+  surel terkirim maupun tidak, dan ditahan pada kelipatan 500 ms.
+- **Aturan bagi pengirim.** Kirim hanya ke baris dengan `confirmed = true` dan
+  `ended_at IS NULL`. Berhenti berlangganan menghapus alamat, dan dicatat di
+  `awcms_executed_erasures` sehingga `erasures:replay` mengulangnya setelah
+  pemulihan (ADR-0210). Baris yang berakhir tinggal sampai pembersihan siklus
+  hidup tabel (365 hari) dan menahan surel konfirmasi baru untuk utas atau
+  komentar yang sama.
+- **Belum diputuskan untuk pengirim.** Hanya hash token berhenti berlangganan
+  yang disimpan, sehingga pengirim tidak bisa membangun ulang tautan dari surel
+  konfirmasi. Cara sebuah notifikasi membawa tautan berhentinya sendiri harus
+  diputuskan bersama pengirimnya.
 
 ## Tata letak
 
@@ -105,6 +136,8 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
 | `domain/anti-abuse.ts`                       | Honeypot, batas bawah waktu, istilah terblokir, sidik jari duplikat.                                                                                            |
 | `domain/timing-token.ts`                     | Token waktu-render bertanda-tangan HMAC.                                                                                                                        |
 | `domain/subscriber-crypto.ts`                | AES-256-GCM untuk penerima notifikasi.                                                                                                                          |
+| `domain/subscription-link.ts`                | Aturan tautan, token, dan alamat surel konfirmasi.                                                                                                              |
+| `application/reply-subscription*.ts`         | Permintaan, konfirmasi, pengakhiran, dan replay langganan balasan.                                                                                              |
 | `domain/commentable-resource-registry.ts`    | Menggabungkan + memvalidasi deskriptor yang dikontribusikan.                                                                                                    |
 | `application/commentable-resource-engine.ts` | Kueri publikasi terparameter; resolusi URL.                                                                                                                     |
 | `application/comment-service.ts`             | Submit, list, sunting, laporkan, permintaan-hapus.                                                                                                              |
@@ -194,8 +227,8 @@ Ketiga secret bersifat opsional dan semuanya menurun dengan aman, itulah sebabny
 lihat `.env.example` untuk teks lengkapnya.
 
 - `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` — 32 byte base64. Tidak diset berarti
-  notifikasi balasan tak bisa dikirim; tidak pernah ada alamat teks polos yang
-  ditulis.
+  tidak ada langganan balasan yang dicatat; tidak pernah ada alamat teks polos
+  yang ditulis.
 - `COMMENTS_EMAIL_HASH_KEYS` — ring pasangan `keyId:base64`, masing-masing tepat
   32 byte acak (`openssl rand -base64 32`; `k1:<base64>`), terpisah dari kunci
   lain mana pun. Tidak diset berarti tidak ada langganan balasan yang dicatat
@@ -211,7 +244,7 @@ lihat `.env.example` untuk teks lengkapnya.
 - **Dispatcher notifikasi balasan.** Event-nya sudah diterbitkan
   (`awcms.comments.reply.created`, `awcms.comments.comment.approved`); konsumen
   email yang meresolusikan penerima terenkripsi lalu mengirim belum ditulis.
-  Komentar berfungsi penuh tanpanya.
+  Komentar berfungsi penuh tanpanya. Ia wajib mengikuti aturan di atas.
 - **Komponen formulir komentar publik.** API-nya sudah lengkap; basis ini belum
   punya pustaka `src/components/ui/` (satu baris roadmap Gelombang-0 yang masih
   terbuka), dan sebuah tema menyediakan formulirnya sendiri.

@@ -230,7 +230,8 @@ suite("awcms_worker credential column access (#1078)", () => {
       TENANT,
       (tx) => tx`
         SELECT count(*)::int AS count FROM awcms_comments_reply_subscriptions
-        WHERE tenant_id = ${TENANT} AND confirmed = false AND created_at < ${cutoff}
+        WHERE tenant_id = ${TENANT} AND confirmed = false AND ended_at IS NULL
+          AND created_at < ${cutoff}
       `
     );
   });
@@ -249,6 +250,7 @@ suite("awcms_worker credential column access (#1078)", () => {
       "awcms_newsletter_subscribers.confirmation_token_hash",
       "awcms_newsletter_subscribers.unsubscribe_token_hash",
       "awcms_comments_reply_subscriptions.unsubscribe_token_hash",
+      "awcms_comments_reply_subscriptions.confirmation_token_hash",
       "awcms_telegram_link_codes.code_hash",
       "awcms_telegram_bindings.pin_hash",
       "awcms_tenant_domains.verification_token_hash"

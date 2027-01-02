@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:01d61e8d60df7744b21df32f85bc427f2edf7b13c414720c7ea7e97f9b09b2c5 -->
+<!-- i18n-source-hash: sha256:2da6210dcbf7748e364cdb25bd71d2459a4eedcf4a1f1dda6b731b1053a4ef53 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-308 titik masuk di 101 berkas; 292 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-292 itu dijaga `lockElement`/`mutateAndReload` pada 273, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 304 dari 308 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+309 titik masuk di 102 berkas; 293 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-293 itu dijaga `lockElement`/`mutateAndReload` pada 274, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 305 dari 309 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                              | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | --------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -383,6 +383,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/whatsapp.astro`                    | `.js-whatsapp-unsuppress`                      | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/whatsapp.astro`                    | `whatsapp-consent-form`                        | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/whatsapp.astro`                    | `whatsapp-suppression-form`                    | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
+| `src/pages/comment-subscription.astro`              | `#subscription-action`                         | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/forgot-password.astro`                   | `forgot-form`                                  | onSubmit                | direct submit: `lockElement`/`mutateAndReload` (`lockElement` + `submitButton.disabled` check)                                             | single-flight (helper)    | —                       |
 | `src/pages/login.astro`                             | `login-form`                                   | onSubmit                | direct submit: `lockElement`/`mutateAndReload` (`lockElement` + `submitButton.disabled` check)                                             | single-flight (helper)    | —                       |
 | `src/pages/login.astro`                             | `enrol-form`                                   | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |

@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 540   |
+| Migrations                          | 541   |
 | `awcms_*` tables                    | 329   |
 | Tables with `FORCE` RLS             | 306   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1588  |
-| Route files                         | 805   |
+| Test files                          | 1590  |
+| Route files                         | 808   |
 | ADR                                 | 424   |
 
 ### Modules
@@ -606,6 +606,7 @@
 | 538 | `sql/1710_awcms_sync_node_nonces_schema.sql`                              |
 | 539 | `sql/1900_awcms_executed_erasures_telegram.sql`                           |
 | 540 | `sql/1901_awcms_executed_erasures_telegram_backfill.sql`                  |
+| 541 | `sql/2100_awcms_comments_reply_subscriptions_confirm_unsubscribe.sql`     |
 
 ### Tables & Row-Level Security
 
@@ -945,18 +946,18 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1041       |
+| `(root)`      | 1042       |
 | `e2e`         | 67         |
-| `integration` | 478        |
+| `integration` | 479        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 660   |
+| `/api/v1/**`    | 662   |
 | `/admin/**`     | 113   |
-| publik / anonim | 32    |
+| publik / anonim | 33    |
 
 <!-- END GENERATED: repo-inventory -->
 
