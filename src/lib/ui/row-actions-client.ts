@@ -28,6 +28,8 @@
  * (an import-free `<script>` would be inlined by Astro and blocked by CSP).
  */
 
+import { initRowIconActions } from "./row-icon-actions-client";
+
 const TRIGGER = "[data-row-menu-trigger]";
 const ITEM = '[role="menuitem"]:not(:disabled)';
 
@@ -164,6 +166,8 @@ function closeAll(keep?: HTMLElement | null): void {
 let ready = false;
 
 export function initRowActions(): void {
+  // Annotated content lists draw their rows as icons instead (ADR-0211).
+  initRowIconActions();
   if (ready) return;
   ready = true;
 

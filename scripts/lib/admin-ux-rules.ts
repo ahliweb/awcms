@@ -94,7 +94,7 @@ export const RULES: readonly RuleDefinition[] = [
     mode: "static",
     gates: [],
     manual:
-      "One secondary verb, the rest under More; destructive last, with a mandatory reason."
+      "Icons with a tooltip on an annotated content list (ADR-0211), else one secondary verb and the rest under More; destructive last, with a mandatory reason."
   },
   {
     rule: 9,

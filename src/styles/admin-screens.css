@@ -362,6 +362,22 @@
   .data-table td .admin-row-primary {
     min-height: 44px;
   }
+
+  /* Icon row actions (ADR-0211) keep their own width, at a 44 px target. */
+  .data-table td .row-action {
+    width: auto;
+    min-height: 44px;
+  }
+
+  .data-table td .row-icons.is-icons {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .data-table td .row-icons.is-icons .row-action {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 /* ==================================================================== */

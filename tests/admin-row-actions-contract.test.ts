@@ -13,6 +13,9 @@ import {
   rowMenuSpaceActivatesLink,
   rowMenuTriggerOffscreen
 } from "../src/lib/ui/row-actions-client";
+import { lockElement } from "../src/lib/ui/admin-form-client";
+import { rowTooltipPosition } from "../src/lib/ui/row-icon-actions-client";
+import { ROW_ICON_PATHS } from "../src/lib/ui/row-icon-paths";
 
 const SCREENS = [
   "src/pages/admin/invitations.astro",
@@ -35,9 +38,12 @@ const SCREENS = [
   "src/pages/admin/blog-presentation.astro",
   "src/pages/admin/blog-institutions.astro",
   "src/pages/admin/blog-pages.astro",
-  "src/pages/admin/blog.astro",
   "src/pages/admin/website-engagement/sources.astro"
 ];
+
+// ADR-0211: content lists whose rows are icons with a tooltip. Rule 8's menu
+// no longer applies to them; destructive-last and the confirmation still do.
+const ICON_SCREENS = ["src/pages/admin/blog.astro"];
 
 // Issue #1796: System screens deliberately NOT converted, and why. The sweep is
 // complete when every System table is either in SCREENS or here.
@@ -183,4 +189,99 @@ describe("Issue #1728: the System screens use it", () => {
       }
     });
   }
+});
+
+describe("ADR-0211: content lists draw every row action as a glyph", () => {
+  for (const file of ICON_SCREENS) {
+    test(`${file}: every action has a known glyph, danger goes last and is gated`, async () => {
+      const source = await readFile(file, "utf8");
+      expect(source).not.toContain("<RowActions");
+      expect(source).toContain("initRowActions();");
+
+      const blocks = source.split("<RowIconActions>").slice(1);
+      expect(blocks.length).toBeGreaterThan(0);
+
+      for (const block of blocks) {
+        const body = block
+          .slice(0, block.indexOf("</RowIconActions>"))
+          .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+        // All or nothing: no hand-written control beside the annotated ones.
+        expect(body).not.toMatch(/<(button|a|input|select)\b/);
+
+        // Any white space after the tag name, so the layout does not matter.
+        const actions = body.split(/<RowIconAction(?=\s)/).slice(1);
+        const glyphs = actions.map((action) => {
+          const name = action.match(/\sicon="([a-z]+)"/)?.[1] ?? "";
+          expect(Object.keys(ROW_ICON_PATHS)).toContain(name);
+          expect(action).toContain("label={t(");
+          return name;
+        });
+        // One action, one glyph.
+        expect(new Set(glyphs).size).toBe(glyphs.length);
+
+        const danger = actions.map((a) => /\sdanger(?=[\s/])/.test(a));
+        expect(danger).toEqual([...danger].sort());
+        expect(danger.filter(Boolean)).toHaveLength(2);
+
+        // Each destructive action is gated by its OWN confirmation.
+        for (const [i, action] of actions.entries()) {
+          if (!danger[i] || action.includes("data-reason-action")) continue;
+          const hook = action.match(/class="([a-z-]+)"/)?.[1];
+          const wiring = source
+            .split("wireLifecycle(")
+            .find((call) => call.trimStart().startsWith(`".${hook}"`));
+          expect(wiring).toBeDefined();
+          expect(wiring).toContain("confirm:");
+        }
+      }
+    });
+  }
+
+  test("glyphs differ from one another", () => {
+    const paths = Object.values(ROW_ICON_PATHS);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  test("an action renders its words, a hidden glyph and no title or aria-label", async () => {
+    const source = await readFile("src/components/RowIconAction.astro", "utf8");
+    const markup = source.slice(source.indexOf("---", 3) + 3);
+    expect(markup).toContain("data-icon={icon}");
+    expect(markup).toContain("<span data-row-label>{label}</span>");
+    expect(markup).toContain('aria-hidden="true"');
+    expect(markup).not.toMatch(/\stitle=|aria-label|\sstyle=/);
+  });
+
+  test("the tooltip stays inside the viewport and flips below at the top", () => {
+    const tip = { width: 80, height: 24 };
+    const viewport = { width: 360, height: 640 };
+    const at = (left: number, top: number) =>
+      rowTooltipPosition(
+        { left, top, bottom: top + 36, width: 36 },
+        tip,
+        viewport
+      );
+
+    expect(at(100, 200)).toEqual({ left: 78, top: 170 });
+    expect(at(0, 200).left).toBe(4);
+    expect(at(324, 200).left).toBe(276);
+    expect(at(100, 10).top).toBe(52);
+  });
+
+  test("a busy label goes into the words, so the glyph survives", () => {
+    const words = { textContent: "Publish" };
+    const button = {
+      disabled: false,
+      textContent: "glyph and words",
+      ownerDocument: { activeElement: null, body: null },
+      querySelector: () => words
+    } as unknown as HTMLButtonElement;
+
+    const unlock = lockElement(button, "Publishing…");
+    expect(words.textContent).toBe("Publishing…");
+    expect(button.textContent).toBe("glyph and words");
+
+    unlock();
+    expect(words.textContent).toBe("Publish");
+    expect(button.disabled).toBe(false);
+  });
 });

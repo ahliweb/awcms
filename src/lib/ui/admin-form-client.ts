@@ -116,6 +116,14 @@ function acquire(element: HTMLButtonElement): ControlLock {
   return lock;
 }
 
+/**
+ * Where a button keeps its words. An icon row action (ADR-0211) holds a glyph
+ * beside them, and writing `textContent` on the button itself would remove it.
+ */
+function labelOf(element: HTMLButtonElement): Element {
+  return element.querySelector?.("[data-row-label]") ?? element;
+}
+
 function release(element: HTMLButtonElement, lock?: ControlLock): void {
   const held = controlLocks.get(element);
 
@@ -127,7 +135,7 @@ function release(element: HTMLButtonElement, lock?: ControlLock): void {
   // Only undo OUR disable: if the page changed `disabled` during the flight
   // (dirty tracking, a save bar), its value stands.
   if (element.disabled) element.disabled = held.disabled;
-  if (held.label !== undefined) element.textContent = held.label;
+  if (held.label !== undefined) labelOf(element).textContent = held.label;
   if (!held.focused) return;
 
   // Lost: nothing has focus, or a button of a dialog that is closed by now.
@@ -159,9 +167,10 @@ export function lockElement(
   // original.
   const lock = acquire(element);
 
-  if (lock.label === undefined) lock.label = element.textContent;
+  const words = labelOf(element);
+  if (lock.label === undefined) lock.label = words.textContent;
   lock.page = true;
-  element.textContent = busyLabel;
+  words.textContent = busyLabel;
 
   return () => release(element, lock);
 }

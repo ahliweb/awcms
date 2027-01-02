@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:cbe2f3afb3e42c4cd062596a18a026534ed8422fe0bc150228d1dd5be40065f9 -->
+<!-- i18n-source-hash: sha256:249d2c7d7a0a25a0fe1ed7eef7410d1e57b77313e2489e41739db1daf1f1eba4 -->
 
 # AWCMS — Project State & Continuation
 
@@ -137,9 +137,9 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                                           | `git rev-list --count v12.2.0..HEAD`                                                    |
 | Modul base                         | **41** (lihat daftar di ARCHITECTURE.md)                                                                                     | `src/modules/index.ts`                                                                  |
 | Migrasi                            | **534** (`sql/001`–`1620`)                                                                                                   | `ls sql/`                                                                               |
-| ADR                                | **0000**–**0210** (`0000` = template; status ADR tertinggi: **Accepted**)                                                    | `ls docs/adr/`                                                                          |
+| ADR                                | **0000**–**0211** (`0000` = template; status ADR tertinggi: **Accepted**)                                                    | `ls docs/adr/`                                                                          |
 | Layar admin                        | **112** berkas `.astro` di `src/pages/admin/`; **2 dari 41** modul tanpa `navigation:` (`hr-payroll`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **145** (88.039 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **147** (88.101 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **86** di rantai `bun run check`                                                                                             | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.45.0**                                                   | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
@@ -7838,7 +7838,7 @@ NULL`, jadi pencarian publik untuk page **selalu** nol baris — di atas index
 
 ## 6. Jebakan yang tak terlihat dari kode (baca sebelum menyentuh area terkait)
 
-- **Posture standar keluarga: editor dan aksi baris adalah TARGET, belum terpenuhi** ([ADR-0198](adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)). Standar editor internal (DL-203, TipTap) dan standar aksi baris (DL-204, ikon dengan tooltip) diadopsi hanya sebagai target; kode masih memakai editor `contenteditable` dan aksi baris teks, keputusan lama menolak TipTap dan aturan 8 UX tetap berlaku, dan tiap perubahan kode butuh ADR-nya sendiri. Jangan menambah TipTap atau aksi baris hanya-ikon sendiri, dan jangan mengklaim kepatuhan. Keamanan terpadu (DL-202) adalah usulan hulu non-normatif dan tidak diadopsi.
+- **Posture standar keluarga: editor dan aksi baris adalah TARGET, belum terpenuhi** ([ADR-0198](adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)). Standar editor internal (DL-203, TipTap) dan standar aksi baris (DL-204, ikon dengan tooltip) diadopsi hanya sebagai target; kode masih memakai editor `contenteditable`, keputusan lama menolak TipTap tetap berlaku, dan tiap perubahan kode butuh ADR-nya sendiri. Aksi baris ikon diizinkan hanya menurut ADR-0211 (yang mengubah aturan 8 UX); hanya daftar pos yang sudah berpindah. Jangan menambah TipTap sendiri, dan jangan mengklaim kepatuhan. Keamanan terpadu (DL-202) adalah usulan hulu non-normatif dan tidak diadopsi.
 - **Migration terapan itu immutable**: edit `sql/NNN` yang sudah jalan (bahkan komentar)
   memblokir `db:migrate` di deployment jalan — koreksi lewat migration baru.
 - **RLS `ENABLE` tanpa `FORCE` itu inert** untuk table owner; wajib `FORCE` +
