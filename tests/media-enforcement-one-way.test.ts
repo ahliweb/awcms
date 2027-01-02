@@ -105,9 +105,9 @@ describe("managed-media enforcement is one-way (ADR-0036 step 5a)", () => {
   test("the enforcement route exports GET and POST only — no DELETE handler", () => {
     const route = readFileSync("src/pages/api/v1/media/enforcement.ts", "utf8");
 
-    const exported = [...route.matchAll(/^export const (\w+): APIRoute/gm)].map(
-      (match) => match[1] as string
-    );
+    const exported = [
+      ...route.matchAll(/^export const (\w+)(?:: APIRoute)? =/gm)
+    ].map((match) => match[1] as string);
 
     expect(exported.sort()).toEqual(["GET", "POST"]);
     expect(exported).not.toContain("DELETE");

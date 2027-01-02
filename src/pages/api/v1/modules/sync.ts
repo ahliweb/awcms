@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import { syncModuleDescriptors } from "../../../../modules/module-management/application/descriptor-sync";
 import { listModules } from "../../../../modules";
@@ -28,51 +20,33 @@ const SYNC_GUARD = {
  * idempotent — running it twice in a row is always safe and produces the same
  * result, not a duplicate side effect.
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: () => {
+    // Pure pre-check (no DB) so a structurally invalid registry fails with a
+    // clean, structured response here rather than an uncaught error propagating
+    // out of the transaction (which would misrecord this as a database
+    // circuit-breaker failure). `syncModuleDescriptors` itself ALSO refuses to
+    // write on the same condition — deliberately redundant defense in depth.
+    // Like every refusal from `prepare`, it is answered after authorization.
+    const graphResult = validateModuleDependencyGraph(listModules());
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  // Pure pre-check (no DB) so a structurally invalid registry fails with a
-  // clean, structured response here rather than an uncaught error propagating
-  // out of `withTenant` (which would misrecord this as a database
-  // circuit-breaker failure). `syncModuleDescriptors` itself ALSO refuses to
-  // write on the same condition — deliberately redundant defense in depth.
-  const graphResult = validateModuleDependencyGraph(listModules());
-
-  if (!graphResult.valid) {
-    return fail(
-      500,
-      "MODULE_REGISTRY_INVALID",
-      "The module registry failed dependency-graph validation — refusing to sync.",
-      {},
-      { issues: graphResult.issues.map(formatModuleDependencyGraphIssue) }
-    );
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      SYNC_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!graphResult.valid) {
+      return fail(
+        500,
+        "MODULE_REGISTRY_INVALID",
+        "The module registry failed dependency-graph validation — refusing to sync.",
+        {},
+        { issues: graphResult.issues.map(formatModuleDependencyGraphIssue) }
+      );
     }
+
+    return null;
+  },
+  authorize: SYNC_GUARD,
+  handler: async ({ tx, tenantId, auth, locals }) => {
+    const correlationId = locals.correlationId;
 
     const result = await syncModuleDescriptors(tx);
 
@@ -93,5 +67,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(result);
-  });
-};
+  }
+});

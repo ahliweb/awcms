@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "8dff477a74610357ac24a72c77253a41a2735d206842ba977fbd4013df489fe4",
-  "contentSha256": "9ea1bf3690368549c69f2b5122e2355ce57907e7d7d33b5036d06c7fc69e5c04",
+  "contractSha256": "c3a22a108aed73eb6d5925a61527d1dc644e7d4cae3947cf384ad1c8819c3414",
+  "contentSha256": "ca584a4591ab6853e21e4e8f56dc90afea81844ccea644aca990a60a31f9bb80",
   "summary": {
     "operations": 856,
     "fixtures": 2237,
@@ -21879,6 +21879,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "pauseDomainEventConsumer",
@@ -21913,6 +21916,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "resumeDomainEventConsumer"
@@ -22013,6 +22019,9 @@
         },
         "413": {
           "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "replayDomainEventDelivery",
@@ -23745,6 +23754,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createFormDraft",
@@ -23854,6 +23866,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateFormDraft",
@@ -23888,6 +23903,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteFormDraft",
@@ -23952,6 +23970,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "submitFormDraft"
@@ -34658,6 +34679,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "mediaEnforcementEnable"
@@ -34686,6 +34710,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "502": {
           "contentType": "application/json",
@@ -34789,6 +34816,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsMediaUploadSessionsCancel"
@@ -35378,6 +35408,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "500": {
           "$ref": "#/sharedResponses/BadRequest"
@@ -48795,6 +48828,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "tenantDomainsCreate",
@@ -48893,6 +48929,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "tenantDomainsUpdate",
@@ -48931,6 +48970,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "tenantDomainsDelete",
@@ -48997,6 +49039,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "tenantDomainsSetPrimary"

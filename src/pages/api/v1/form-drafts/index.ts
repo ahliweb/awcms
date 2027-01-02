@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -41,43 +33,24 @@ const VALID_STATUSES = new Set(["draft", "submitted", "abandoned", "expired"]);
  * `status` query params (e.g. a page resuming its own wizard queries
  * `?moduleKey=admin_examples&wizardKey=wizard_fixture&status=draft`).
  */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  prepare: ({ url }) => {
+    const statusParam = url.searchParams.get("status");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const statusParam = url.searchParams.get("status");
-
-  if (statusParam && !VALID_STATUSES.has(statusParam)) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "status must be one of draft, submitted, abandoned, expired."
-    );
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (statusParam && !VALID_STATUSES.has(statusParam)) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "status must be one of draft, submitted, abandoned, expired."
+      );
     }
+
+    return { statusParam };
+  },
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, prepared, url }) => {
+    const { statusParam } = prepared;
 
     // Issue #1727 — `q`, `limit` and `cursor` are validated AFTER the
     // authorization decision, so a caller who may not read drafts learns nothing
@@ -126,8 +99,8 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     });
 
     return ok({ drafts: page.drafts, nextCursor: page.nextCursor });
-  });
-};
+  }
+});
 
 /**
  * `POST /api/v1/form-drafts` — create a new draft. Not treated as high-risk
@@ -136,41 +109,21 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
  * side effect — unlike `submit`, which really does need one (see
  * `[id]/submit.ts`).
  */
-export const POST: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateCreateFormDraftInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { validation: validateCreateFormDraftInput(bodyRead.value) };
+  },
+  authorize: CREATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared }) => {
+    const { validation } = prepared;
 
     if (!validation.valid) {
       return fail(
@@ -208,5 +161,5 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     });
 
     return ok(draft);
-  });
-};
+  }
+});

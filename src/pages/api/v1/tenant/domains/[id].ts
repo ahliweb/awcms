@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   fetchActiveTenantDomain,
@@ -46,38 +38,18 @@ const DELETE_GUARD = {
  * cross-tenant id is invisible before it can ever be distinguished from
  * "doesn't exist".
  */
-export const GET: APIRoute = async ({ request, params, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const domainId = params.id;
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  prepare: ({ params }) => {
+    const domainId = params.id;
+    if (!domainId)
+      return fail(400, "VALIDATION_ERROR", "Domain id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!domainId) {
-    return fail(400, "VALIDATION_ERROR", "Domain id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
+    return { domainId };
+  },
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, prepared }) => {
+    const { domainId } = prepared;
 
     const domain = await fetchActiveTenantDomain(tx, tenantId, domainId);
 
@@ -86,51 +58,33 @@ export const GET: APIRoute = async ({ request, params, cookies }) => {
     }
 
     return ok(domain);
-  });
-};
+  }
+});
 
 /** `PATCH /api/v1/tenant/domains/{id}` — partial update. Idempotent by construction (same body -> same end state), no `Idempotency-Key` needed. `hostname`/`is_primary`/`status: "active"` are not reachable through this endpoint — see `updateTenantDomain`'s own docblock. */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const domainId = params.id;
+export const PATCH = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const domainId = params.id;
+    if (!domainId)
+      return fail(400, "VALIDATION_ERROR", "Domain id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const bodyRead = await readJsonBody(request);
 
-  if (!domainId) {
-    return fail(400, "VALIDATION_ERROR", "Domain id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateUpdateTenantDomainInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return {
+      domainId,
+      validation: validateUpdateTenantDomainInput(bodyRead.value)
+    };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { domainId, validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -169,57 +123,33 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
     });
 
     return ok(domain);
-  });
-};
+  }
+});
 
 /** `DELETE /api/v1/tenant/domains/{id}` — soft-delete only, `reason` required. Never hard-deletes; frees the normalized hostname for reuse (the partial unique indexes of `sql/1040`). */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const domainId = params.id;
+export const DELETE = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const domainId = params.id;
+    if (!domainId)
+      return fail(400, "VALIDATION_ERROR", "Domain id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const bodyRead = await readJsonBody(request);
 
-  if (!domainId) {
-    return fail(400, "VALIDATION_ERROR", "Domain id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = bodyRead.value;
-  const reasonRaw = (body as { reason?: unknown } | null)?.reason;
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      DELETE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const body = bodyRead.value;
+    const reasonRaw = (body as { reason?: unknown } | null)?.reason;
+
+    return { domainId, reasonRaw };
+  },
+  authorize: DELETE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { domainId, reasonRaw } = prepared;
+    const correlationId = locals.correlationId;
 
     if (typeof reasonRaw !== "string" || reasonRaw.trim().length === 0) {
       return fail(400, "VALIDATION_ERROR", "reason is required.");
@@ -253,5 +183,5 @@ export const DELETE: APIRoute = async ({
     });
 
     return ok({ id: domainId, deleted: true });
-  });
-};
+  }
+});

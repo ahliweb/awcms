@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:8f00916aeffbfa1416a7b58cc82c62007ad53eadb89f5495cc11575ba3c106b4 -->
+<!-- i18n-source-hash: sha256:14e0d17e1eb863759924b66342c9b527ebaa6a92925b8bb211077b45f90c568e -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -397,6 +397,20 @@ Kredensial mesin. Enam belas tulis factory mendeklarasikan `machineWrite: "refus
 Perbedaan dari main, semuanya bawaan factory. Jawaban ukuran body, penolakan teks yang tak dapat disimpan, serta validasi body dan kueri yang tadinya mendahului pemeriksaan izin (`PATCH` pada term, templat, menu, widget, pengaturan, dan pengaturan tautan tag; pemeriksaan kueri `GET` pada term dan widget) kini datang setelah jawaban izin: pemanggil tanpa izin mendapat `403` dan satu baris decision log.
 
 Kontrak: enam belas operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya penambahan 429), diakui di uji kontrak beku. Bukti: `tests/route-rate-limit-step4-wave7.test.ts` (tingkat sumber, tanpa DB) dan `tests/integration/route-rate-limit-step4-wave7.integration.test.ts` (handler asli).
+
+### 2027-01-02: langkah 4 gelombang 8 mencakup domain tenant, media, draf formulir, sinkronisasi modul, dan route operator domain event
+
+Langkah 4, gelombang kedelapan: 10 berkas route pindah ke `defineTenantRoute` dengan pemeriksaan izin, scope, hash, dan replay idempotensi, baris audit, soft delete, kode galat, dan bentuk respons yang sama: `tenant/domains` (koleksi, item, `set-primary`), `modules/sync`, `media/enforcement`, `media/news-images/upload-sessions` (buat, batal), dan `form-drafts` (koleksi, item, `submit`). Handler bacanya ikut pindah dan tidak dibebani. Sesi unggah tetap menandatangani URL setelah commit: handler factory mengembalikan placeholder dan wrapper menandatangani setelah `await route(context)`, bentuk yang sudah dipakai `media/objects/{id}/download-url`.
+
+Empat penulisan tidak dapat dinyatakan lewat factory dan memanggil `checkRouteRateLimit` setelah keputusan izin dan sebelum pencarian idempotensi, tercatat di ledger helper di bawah #1993: `tenant/domains/{id}/verify` (pencarian DNS di antara dua transaksi; batas per principal miliknya untuk pencarian tetap berlaku) serta `pause` dan `resume` consumer dan `replay` pengiriman `domain-events` (`authorizeOutboxReader`, ADR-0183).
+
+Keenam belasnya berkelas bawaan metode `write`: tidak ada yang memberi hak, mengangkat pembatasan akses, atau membelanjakan di penyedia berbayar. Ratchet turun dari 93 menjadi 83 berkas; tersisa 34 handler tulis buatan tangan tanpa limiter (post dan halaman blog 13, dua stub iklan yang sudah pensiun, auth 12, sync 6, dan pembuatan legal hold data lifecycle), ditambah tujuh route berlimiter lewat helper. `POST /api/v1/access/evaluate` tetap seperti dicatat pada gelombang 3a.
+
+Machine credential. Penulisan factory mendeklarasikan `machineWrite: "refuse"`, yang menjaga jawaban pembukaan buatan tangan (yang tidak meneruskan alamat klien).
+
+Perbedaan dari main, semuanya milik factory. Pada route yang pindah, jawaban ukuran body, penolakan teks yang tidak dapat disimpan, penolakan query `cursor` pada `GET /tenant/domains`, penolakan query `status` pada `GET /form-drafts`, penolakan `502`, `503`, dan `400` sesi unggah (yang sudah ditahan), serta kegagalan registry modul pada `modules/sync` (`500 MODULE_REGISTRY_INVALID`) kini datang setelah jawaban izin.
+
+Kontrak: lima belas operasi yang baru dibatasi dan belum memilikinya merujuk `RateLimited` bersama (hanya tambahan 429; `verify` sudah mendeklarasikan 429), diakui pada uji kontrak beku. Bukti: `tests/route-rate-limit-step4-wave8.test.ts` (tingkat sumber, tanpa basis data) dan `tests/integration/route-rate-limit-step4-wave8.integration.test.ts` (handler asli).
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

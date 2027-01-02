@@ -1199,17 +1199,17 @@
     {
       "path": "src/pages/api/v1/form-drafts/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/form-drafts/[id]/submit.ts",
       "workClass": "interactive",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/form-drafts/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/hr-commission/accruals/[id].ts",
@@ -1774,17 +1774,17 @@
     {
       "path": "src/pages/api/v1/media/enforcement.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/media/news-images/upload-sessions/[id]/cancel.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/media/news-images/upload-sessions/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/media/objects/[id].ts",
@@ -1859,7 +1859,7 @@
     {
       "path": "src/pages/api/v1/modules/sync.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/news-portal/ad-placements/[id].ts",
@@ -2709,12 +2709,12 @@
     {
       "path": "src/pages/api/v1/tenant/domains/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/domains/[id]/set-primary.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/domains/[id]/verify.ts",
@@ -2724,7 +2724,7 @@
     {
       "path": "src/pages/api/v1/tenant/domains/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/modules/[moduleKey]/disable.ts",
