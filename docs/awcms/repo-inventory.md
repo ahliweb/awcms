@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 536   |
+| Migrations                          | 538   |
 | `awcms_*` tables                    | 329   |
 | Tables with `FORCE` RLS             | 306   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1585  |
+| Test files                          | 1586  |
 | Route files                         | 805   |
 | ADR                                 | 424   |
 
@@ -601,7 +601,9 @@
 | 533 | `sql/1610_awcms_definer_retention_purges.sql`                             |
 | 534 | `sql/1620_awcms_external_identity_retention_purge.sql`                    |
 | 535 | `sql/1630_awcms_external_identity_identity_holds.sql`                     |
-| 536 | `sql/1640_awcms_sync_node_nonces_schema.sql`                              |
+| 536 | `sql/1700_awcms_executed_erasures_suppressions.sql`                       |
+| 537 | `sql/1701_awcms_executed_erasures_suppressions_backfill.sql`              |
+| 538 | `sql/1710_awcms_sync_node_nonces_schema.sql`                              |
 
 ### Tables & Row-Level Security
 
@@ -883,7 +885,7 @@
 | `awcms_sync_conflicts`                         | `sql/011_awcms_sync_storage_conflict_schema.sql`           | yes | yes   |
 | `awcms_sync_inbox`                             | `sql/010_awcms_sync_storage_outbox_inbox_schema.sql`       | yes | yes   |
 | `awcms_sync_node_keys`                         | `sql/1560_awcms_sync_node_keys_schema.sql`                 | yes | yes   |
-| `awcms_sync_node_nonces`                       | `sql/1640_awcms_sync_node_nonces_schema.sql`               | yes | yes   |
+| `awcms_sync_node_nonces`                       | `sql/1710_awcms_sync_node_nonces_schema.sql`               | yes | yes   |
 | `awcms_sync_nodes`                             | `sql/010_awcms_sync_storage_outbox_inbox_schema.sql`       | yes | yes   |
 | `awcms_sync_push_batches`                      | `sql/010_awcms_sync_storage_outbox_inbox_schema.sql`       | yes | yes   |
 | `awcms_tax_rule_versions`                      | `sql/171_awcms_tax_rule_versions_schema.sql`               | yes | yes   |
@@ -943,7 +945,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1040       |
 | `e2e`         | 67         |
-| `integration` | 476        |
+| `integration` | 477        |
 | `unit`        | 2          |
 
 ### Routes

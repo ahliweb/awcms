@@ -1,4 +1,4 @@
--- 1640: the replay store of sync signature version 3 (ADR-0200 section 6,
+-- 1710: the replay store of sync signature version 3 (ADR-0200 section 6,
 -- slice 2, Issue #2568). Only adds.
 --
 --   * `awcms_sync_node_nonces`: one row per accepted version 3 request, unique
@@ -47,4 +47,4 @@ GRANT SELECT, INSERT ON awcms_sync_node_nonces TO awcms_app;
 GRANT SELECT, DELETE ON awcms_sync_node_nonces TO awcms_worker;
 
 COMMENT ON TABLE awcms_sync_node_nonces IS
-  'ADR-0200 (sql/1640). Nonces of accepted version 3 sync requests, unique per node, to refuse a replay. awcms_app: SELECT and INSERT; awcms_worker: SELECT and DELETE (purge).';
+  'ADR-0200 (sql/1710). Nonces of accepted version 3 sync requests, unique per node, to refuse a replay. awcms_app: SELECT and INSERT; awcms_worker: SELECT and DELETE (purge).';

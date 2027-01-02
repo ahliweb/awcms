@@ -131,6 +131,10 @@ export const POST = defineTenantRoute<{ payload: unknown }>({
       return created(result.entry);
     }
 
-    return ok({ ...result.entry, alreadySuppressed: true });
+    return ok({
+      ...result.entry,
+      alreadySuppressed: true,
+      matches: result.matches
+    });
   }
 });

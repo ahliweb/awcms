@@ -112,7 +112,9 @@ export const POST = defineTenantRoute<CreatePrepared>({
         });
       }
 
-      return ok({ alreadySuppressed: true });
+      // Id and reason only: the operator sees whether the entry in place
+      // reaches as far as the one asked for.
+      return ok({ alreadySuppressed: true, matches: result.matches });
     }
 
     await recordAuditEvent(tx, {

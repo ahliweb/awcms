@@ -456,7 +456,7 @@ export const syncStorageModule = defineModule({
       }
     },
     {
-      // ADR-0200 sections 6 and 9 (sql/1640). Deleted by the generic purge.
+      // ADR-0200 sections 6 and 9 (sql/1710). Deleted by the generic purge.
       key: SYNC_NODE_NONCES_LIFECYCLE_KEY,
       tableName: "awcms_sync_node_nonces",
       ownerModuleKey: "sync_storage",
@@ -478,14 +478,14 @@ export const syncStorageModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Expired rows are deleted; awcms_worker holds SELECT and DELETE only (sql/1640)."
+          "Expired rows are deleted; awcms_worker holds SELECT and DELETE only (sql/1710)."
       },
       legalHold: { applicable: false, precedence: "not_applicable" },
       requiredIndexes: [
         {
           columns: ["tenant_id", "expires_at"],
           purpose:
-            "awcms_sync_node_nonces_expiry_idx (sql/1640), the age purge."
+            "awcms_sync_node_nonces_expiry_idx (sql/1710), the age purge."
         }
       ],
       batchLimit: 5000,

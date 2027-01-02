@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:f0ee8bfb6046fa2503d92cb650c11b2a41d0e4bb28f231eedace54a1fa924e56 -->
+<!-- i18n-source-hash: sha256:e2e9203f99a6bf0479df01fe8ad1b2cdaa29585bdab157eb283d24405d1d3abc -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
@@ -280,7 +280,7 @@ Keputusan di atas tidak berubah. Yang ditetapkan atau digeser oleh slice pertama
 
 Kelima rute kini berbagi satu pemeriksaan (`application/sync-request.ts`). Belum ada node yang punya kunci, jadi deployment yang berjalan tidak merasakan perubahan.
 
-- **Migrasi** `1640_awcms_sync_node_nonces_schema.sql`.
+- **Migrasi** `1710_awcms_sync_node_nonces_schema.sql`.
 - **Nonce** disimpan hanya untuk versi 3, karena versi 2 tidak membawanya.
 - **Versi lebih rendah sesudah `node-v3`:** versi 2 dengan kunci milik node itu, dengan tanda tangan yang benar, dijawab `401 SYNC_NODE_KEY_REQUIRED` dan mengisi `old_scheme_refused_at`. Begitu juga rahasia bersama sesudah node berpindah.
 - **Anggaran per node** hanya laporan dan dimulai pada 600 permintaan per menit, angka `machine_bulk` ADR-0193. Ia mencatat log dan tidak pernah menolak. Tanda tangan yang gagal dihitung terhadap sumbernya.

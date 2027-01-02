@@ -107,6 +107,46 @@ describe("parseErasureList", () => {
     }
   });
 
+  test("reads a suppression only with its one hash", () => {
+    const keyed = `k1:${"a".repeat(64)}`;
+    const entry = (kind: string, recipient_hashes: unknown) => ({
+      ...lead,
+      kind,
+      recipient_hashes
+    });
+    const good = [
+      entry("email_suppressed_all", keyed),
+      entry("email_suppressed_except_security", keyed),
+      entry("whatsapp_suppressed_all", keyed),
+      entry("whatsapp_suppressed_except_security", keyed)
+    ];
+
+    expect(
+      parseErasureList(
+        list(header, ...good, { count: 4, manual_repeat: 0 })
+      ).entries.map((parsed) => parsed.recipientHashes)
+    ).toEqual(good.map((row) => row.recipient_hashes as string));
+
+    for (const wrong of [
+      entry("email_suppressed_all", null),
+      entry("email_suppressed_all", "person@example.test"),
+      entry("email_suppressed_all", `${keyed},${keyed}`),
+      // An unkeyed hash can be guessed from a list of addresses.
+      entry("email_suppressed_all", "b".repeat(64)),
+      entry("email_suppressed_except_security", "b".repeat(64)),
+      entry("whatsapp_suppressed_all", "b".repeat(64)),
+      entry("whatsapp_suppressed_all", "+620000000000"),
+      { ...good[0]!, id: null },
+      { ...good[0]!, scope: "full" },
+      entry("newsletter_unsubscribed", keyed),
+      entry("email_unsuppressed", keyed)
+    ]) {
+      expect(() => parseErasureList(list(header, wrong, trailer))).toThrow(
+        "is not an entry"
+      );
+    }
+  });
+
   test.each([
     ["no trailer", list(header, lead)],
     ["a short count", list(header, trailer)],

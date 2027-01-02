@@ -278,7 +278,7 @@ The decision above is unchanged. What the first slice fixed or moved:
 
 The five routes now share one check (`application/sync-request.ts`). No node has a key yet, so a running deployment notices nothing.
 
-- **Migration** `1640_awcms_sync_node_nonces_schema.sql`.
+- **Migration** `1710_awcms_sync_node_nonces_schema.sql`.
 - **Nonces** are stored for version 3 only, because version 2 carries none.
 - **A lower version after `node-v3`:** version 2 with the node's own key, and a correct signature, answers `401 SYNC_NODE_KEY_REQUIRED` and sets `old_scheme_refused_at`. So does the shared secret after a node has moved.
 - **The budget per node** is report-only and starts at 600 requests a minute, the `machine_bulk` number of ADR-0193. It logs and never refuses. A failing signature counts against its source.

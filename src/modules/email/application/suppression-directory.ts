@@ -39,6 +39,7 @@ import {
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
 import {
+  emailRecipientHashKeyId,
   emailRecipientHashListParam,
   requireEmailRecipientRing,
   buildEmailRecipientHashes,
@@ -161,6 +162,8 @@ export async function listSuppressions(
   return rows.map(toView);
 }
 
+export type SuppressionMatch = { id: string; reason: SuppressionReason };
+
 export type CreateSuppressionResult =
   | {
       outcome: "created";
@@ -168,7 +171,12 @@ export type CreateSuppressionResult =
       /** Queued messages the cancel-on-suppress guard marked `suppressed` (audit attribute only). */
       cancelledMessages: number;
     }
-  | { outcome: "already_suppressed"; cancelledMessages: number }
+  | {
+      outcome: "already_suppressed";
+      cancelledMessages: number;
+      /** Every row of the address, under any hash form. */
+      matches: SuppressionMatch[];
+    }
   | { outcome: "ring_unavailable" };
 
 /**
@@ -243,6 +251,8 @@ export type SuppressionUpsertResult = {
   id: string;
   /** `true` when a row was inserted; `false` when the address was already listed under some form. */
   created: boolean;
+  /** The rows already listed for the address; empty when one was inserted. */
+  matches: SuppressionMatch[];
   /** `true` when an existing row was rewritten under the active key (upgrade on touch). */
   upgraded: boolean;
   /** Queued messages marked `suppressed` by the cancel-on-suppress guard. */
@@ -314,6 +324,7 @@ export async function upsertSuppressionForAddress(
       return {
         id: raced[0]!.id,
         created: false,
+        matches: [{ id: raced[0]!.id, reason: input.reason }],
         upgraded: false,
         cancelledMessages: await suppressQueuedMessages(tx, tenantId, hashes, [
           { reason: input.reason, source: input.source }
@@ -329,6 +340,7 @@ export async function upsertSuppressionForAddress(
     return {
       id: row.id,
       created: true,
+      matches: [],
       upgraded: false,
       cancelledMessages: await suppressQueuedMessages(tx, tenantId, hashes, [
         { reason: input.reason, source: input.source }
@@ -366,6 +378,7 @@ export async function upsertSuppressionForAddress(
   return {
     id: keep.id,
     created: false,
+    matches: existing.map((row) => ({ id: row.id, reason: row.reason })),
     upgraded,
     cancelledMessages: await suppressQueuedMessages(
       tx,
@@ -408,7 +421,8 @@ export async function createSuppression(
   if (!result.created) {
     return {
       outcome: "already_suppressed",
-      cancelledMessages: result.cancelledMessages
+      cancelledMessages: result.cancelledMessages,
+      matches: result.matches
     };
   }
 
@@ -424,6 +438,75 @@ export async function createSuppression(
       createdAt: result.createdAt.toISOString()
     }
   };
+}
+
+/**
+ * Puts a suppression back into a restored database (ADR-0210 section 7, Issue
+ * #2437), inside the caller's transaction. The list carries the keyed hash of
+ * the address and how far the suppression reaches, never the address or the
+ * reason. It only adds or widens: a row that reaches as far already is left as
+ * it is, and nothing is removed. The row gets the id and time of the first one.
+ */
+export async function replayEmailSuppression(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  entry: {
+    id: string;
+    recipientHash: string;
+    blocksSecurity: boolean;
+    suppressedAt: string;
+  }
+): Promise<"stopped" | "already" | "manual"> {
+  const { recipientHash } = entry;
+
+  // A hash under a key the application does not hold matches no address.
+  const keyId = emailRecipientHashKeyId(recipientHash);
+
+  if (!resolveRing()?.keys.some((key) => key.id === keyId)) return "manual";
+
+  const facts: SuppressionFacts = {
+    reason: entry.blocksSecurity ? "manual" : "unsubscribed",
+    source: "operator"
+  };
+
+  await lockEmailSuppressions(tx, tenantId);
+
+  const [row] = (await tx`
+    SELECT id, reason, source FROM awcms_email_suppression_list
+    WHERE tenant_id = ${tenantId} AND recipient_hash = ${recipientHash}
+    FOR UPDATE
+  `) as ({ id: string } & SuppressionFacts)[];
+
+  if (
+    row &&
+    (!entry.blocksSecurity || suppressionBlocksPurpose(row, "security"))
+  ) {
+    return "already";
+  }
+
+  if (row) {
+    await tx`
+      UPDATE awcms_email_suppression_list
+      SET reason = ${facts.reason}, source = ${facts.source},
+          provider_event_id = NULL
+      WHERE tenant_id = ${tenantId} AND id = ${row.id}
+    `;
+  } else {
+    await tx`
+      INSERT INTO awcms_email_suppression_list
+        (id, tenant_id, recipient_hash, recipient_masked, reason, created_by,
+         source, created_at)
+      VALUES
+        (${entry.id}, ${tenantId}, ${recipientHash},
+         'repeated after a restore', ${facts.reason}, ${actorTenantUserId},
+         ${facts.source}, ${entry.suppressedAt}::timestamptz)
+    `;
+  }
+
+  await suppressQueuedMessages(tx, tenantId, { all: [recipientHash] }, [facts]);
+
+  return "stopped";
 }
 
 function resolveRing() {

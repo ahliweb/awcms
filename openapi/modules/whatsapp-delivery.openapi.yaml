@@ -1613,6 +1613,19 @@ components:
         alreadySuppressed:
           type: boolean
           description: Present and true only when the number was already suppressed.
+        matches:
+          type: array
+          description: >-
+            Present only with `alreadySuppressed`. Id and reason of every entry
+            of the recipient, under any hash key.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              reason:
+                $ref: "#/components/schemas/WhatsappSuppressionReason"
     WhatsappSuppressionPage:
       type: object
       properties:
