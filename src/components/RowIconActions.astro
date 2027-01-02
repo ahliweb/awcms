@@ -1,0 +1,17 @@
+---
+/**
+ * The actions cell of a content-list row, drawn as icons with a tooltip
+ * (ADR-0211). Fill it with `RowIconAction` elements, destructive ones last.
+ *
+ * The server renders text buttons, which is what a browser without JavaScript
+ * keeps. `initRowActions()` from `lib/ui/row-actions-client` (already called by
+ * the list screens) adds `is-icons`, which hides the words from sight and shows
+ * the glyphs, and drives the one shared tooltip.
+ *
+ * Lists that are not annotated yet keep `RowActions.astro` and its menu.
+ */
+---
+
+<div class="row-icons" data-row-icons>
+  <slot />
+</div>

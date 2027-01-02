@@ -2156,6 +2156,72 @@ html {
   color: var(--color-danger-on-soft);
 }
 
+/* Icon row actions (ADR-0211). Without the script these are text buttons that
+   wrap; `is-icons` shows one glyph per action, and the client gives the words
+   `sr-only`, which keeps them as the accessible name. */
+.row-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
+.row-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+}
+
+/* The button is the only pointer target, so moving over the glyph does not
+   reopen a tooltip that Escape closed. */
+.row-action-icon {
+  display: none;
+  pointer-events: none;
+}
+
+.row-icons.is-icons {
+  flex-wrap: nowrap;
+}
+
+.row-icons.is-icons .row-action {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.row-icons.is-icons .row-action-icon {
+  display: block;
+}
+
+.row-action--danger {
+  color: var(--color-danger);
+}
+
+/* The one tooltip of the icon actions, placed by the client from the button. */
+.row-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--color-text);
+  color: var(--color-surface);
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+/* Covers the gap to the button, so the pointer can cross it at any speed. */
+.row-tooltip::after {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
+}
+
 /* Form card (Issue #1726): a titled card with a footer for the action, and an
    optional aside that explains what the action does. One column until there is
    room for both. */

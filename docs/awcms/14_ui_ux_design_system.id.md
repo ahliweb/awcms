@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:e43de9fb6e102a21270a3790c07dcb12da0689e608a8bf3d23f9fcb656f3e97d -->
+<!-- i18n-source-hash: sha256:ced489f853ce91585c337081a4b1ac24b2257b99d1625e66be7802c43af253ce -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -266,6 +266,8 @@ Empat bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebe
 
 **Petunjuk bidang dan pengantar seksi.** Teks bantu di bawah satu kontrol adalah `<p class="admin-field-hint" id="...">` dan kontrolnya menunjuk ke sana dengan `aria-describedby`. Pengantar di bawah judul seksi, di luar form, adalah `<p class="admin-card-hint">`. `CheckboxChoiceList` menerima `describedby` (id satu `.admin-field-hint` yang menjelaskan seluruh daftar) dan memasangnya pada grup. Jangan memakai `.form-hint` atau `<p>` polos untuk keperluan ini.
 
+**`RowIconActions` dan `RowIconAction`** (ADR-0211, klien `src/lib/ui/row-icon-actions-client.ts`, dijalankan oleh `initRowActions()`) adalah sel aksi daftar konten yang dianotasi: satu glyph per aksi dari `src/lib/ui/row-icon-paths.ts`, kata-katanya disembunyikan dari pandangan sebagai nama aksesibel, satu tooltip bersama, tombol teks tanpa JavaScript. Setiap aksi punya glyph, aksi merusak paling akhir dengan `danger`, dan `aria-describedby` menunjuk sel yang menamai baris. Uji e2e mengeklik aksinya langsung.
+
 **`RowActions`** (`src/components/RowActions.astro`, klien `src/lib/ui/row-actions-client.ts`) adalah sel aksi sebuah baris tabel: satu aksi utama dan menu "More".
 
 - Slot `primary`: satu `<button class="btn-secondary admin-row-primary ...">` (atau `<a class="btn btn-secondary admin-row-primary">` untuk tautan). Hilangkan bila tak ada aksi yang jelas utama.
@@ -443,13 +445,14 @@ Sebuah layar selesai bila keempat belas butir ini benar.
 7. **Empat keadaan:** memuat (kerangka), kosong (penjelasan plus aksi), tanpa
    hasil (berbeda dari kosong, dengan "Hapus pencarian"), dan galat (banner,
    coba lagi, id korelasi).
-8. **Aksi baris.** Satu kata kerja sekunder, sisanya di bawah "Lainnya". Aksi
+8. **Aksi baris.** Daftar konten yang dianotasi menurut [ADR-0211](../adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md)
+   (hari ini: daftar pos) menggambar setiap aksi sebagai tombol ikon yang selalu
+   terlihat dengan satu tooltip bersama. Daftar yang belum dianotasi menampilkan
+   satu kata kerja sekunder dan sisanya di bawah "Lainnya". Di keduanya, aksi
    destruktif diletakkan terakhir dan membuka dialog konfirmasi dengan alasan
-   wajib. Tidak ada tombol merah padat di dalam baris.
-   > **Catatan status ([ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)):** standar aksi baris
-   > keluarga internal (DL-204: ikon selalu terlihat dengan tooltip) adalah
-   > **target, belum terpenuhi**. Aturan ini tidak berubah dan tetap berlaku
-   > sampai ADR implementasi yang mengubahnya Diterima.
+   wajib. Tidak ada tombol merah padat di dalam baris. Standar aksi baris
+   keluarga masih target, belum terpenuhi
+   ([ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).
 9. **Aksi berisiko paling akhir, di zona berisiko, dan perubahan hak meminta
    step-up.** Apa pun yang mengubah hak (peran, izin, kredensial) memerlukan
    step-up baru.
@@ -506,7 +509,7 @@ temuan di layar sebelum memperbaikinya.
 - [ ] Tidak ada `page-description` di dalam formulir; petunjuk memakai `.admin-field-hint` dengan `aria-describedby`.
 - [ ] Setiap daftar punya pencarian dan paging keyset (10/25/50).
 - [ ] Keadaan memuat, kosong, tanpa hasil, dan galat semuanya ada.
-- [ ] Aksi baris: satu kata kerja sekunder, destruktif terakhir, dengan alasan.
+- [ ] Aksi baris: ikon pada daftar yang dianotasi, selain itu satu kata kerja sekunder; destruktif terakhir, dengan alasan.
 - [ ] Zona berisiko paling akhir; perubahan hak memerlukan step-up.
 - [ ] Keadaan hanya baca terlihat dan menyebut izinnya.
 - [ ] Nilai pribadi tersamar dan berlabel.
