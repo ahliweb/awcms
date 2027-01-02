@@ -1,15 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](load-testing.md)
 
-<!-- i18n-source-hash: sha256:d5c2047ce59dd6fec0b3c2bc09c984f5e85bc26c3aaec607d06a32f2fc7848e3 -->
+<!-- i18n-source-hash: sha256:53a38b81df4ffd8fc9c919cdd0f8b1c81a3eb9c7e81ef3d85b5ebd67e568f89a -->
 
 # Uji beban terdistribusi (Issue #1283, ADR-0161)
 
-> Sebuah **prosedur**, bukan hasil. Repo ini menyertakan harness-nya. **Tidak
-> ada baseline yang diterima di sini**: satu-satunya run sejauh ini adalah uji
-> coba lokal di workstation bersama, semuanya ditolak pemeriksaan saturasi dan
-> jelas bukan pengukuran NFR (§Baseline terukur). Baseline memerlukan run di
-> environment yang disetujui yang diterima pemeriksaan saturasi (§Membaca
-> hasil).
+> Sebuah **prosedur**, bukan hasil. **Tidak ada baseline di environment yang
+> disetujui dan mirip produksi yang tercatat.** Angka yang ada adalah angka
+> lokal atau angka runner GitHub-hosted, keduanya bukan bukti NFR (§Baseline
+> terukur).
 
 ## Untuk apa
 
@@ -112,8 +110,9 @@ menit, 10x dalam 60 detik, tahan, kembali). `--target-rps` adalah laju
 sama dengan `--run-id`, `--total-generators`, dan `--start-at <epoch ms>` yang
 sama, masing-masing dengan `--generator-id` sendiri (`g1`, `g2`, ...) dan
 credential di environment-nya sendiri, mengarah ke target yang dapat dijangkau
-mesin itu. Lalu salin setiap `<gen>.summary.json` dan `<gen>.saturation.json` ke
-satu direktori `loadtest/results/<run id>/` dan jalankan `loadtest:merge` dengan
+mesin itu. Lalu salin setiap `<gen>.summary.json` dan `<gen>.saturation.json`,
+ditambah `resources.json` dari mesin yang menjalankan environment, ke satu
+direktori `loadtest/results/<run id>/` dan jalankan `loadtest:merge` dengan
 `--generators N`. Environment sementara mengikat ke loopback, jadi run
 multi-mesin memerlukan operator membukanya dengan sengaja (misalnya satu
 terowongan SSH per generator); pembukaan itu keputusan operator, bukan alat.
@@ -159,11 +158,17 @@ basis `host` bawaan untuk run yang dimaksudkan untuk dihitung. Laporan juga
 menampilkan iterasi di samping permintaan: redirect locale membuat satu
 tampilan halaman publik menjadi dua permintaan.
 
-CPU aplikasi dan koneksi database **tidak** dikumpulkan harness. Bacalah dari
-host dan dari PostgreSQL selama run (misalnya `docker stats` dan
-`pg_stat_activity`) dan tulis di samping laporan. Metrik latensi HTTP di dalam
-app belum terpasang (ADR-0161, issue #1287), sehingga latensi hanya berasal
-dari k6.
+Bila environment berjalan di mesin yang sama dengan `loadtest:run` (kasus lokal
+dan workflow), run juga mengambil sampel container aplikasi dan database
+(`docker stats`) serta koneksi ke database run (`pg_stat_activity`) sejak beban
+dimulai, menulis `resources.json`, dan `loadtest:merge` mencetak rerata dan
+puncak CPU (100% adalah satu core) serta puncak jumlah koneksi. Jarak
+antarsampel adalah 5 detik ditambah waktu satu kali pengumpulan. Pengambilan
+sampel itu sendiri memakan sedikit CPU di host tersebut dan di container
+database. Ia tidak pernah mengubah putusan diterima. Mesin generator yang tidak
+menjalankan environment melaporkan "not collected"; baca angkanya di host
+aplikasi. Metrik latensi HTTP di dalam app belum terpasang (ADR-0161, issue
+#1287), sehingga latensi hanya berasal dari k6.
 
 ### Membandingkan dengan ADR-0161
 
@@ -260,12 +265,15 @@ itu keputusan tersendiri di bawah ADR-0083.
 
 ## Baseline terukur
 
-**Belum ada baseline yang diterima.** Baseline di environment yang disetujui
-(isu #1283 langkah 3 dan 4) belum dijalankan. Run lokal kedua, 22 November
-2026, memakai basis CPU proses dan mengukur batas pertama origin tanpa cache
-(pool database interactive); lihat
-[`capacity-baseline-2026-11-22.id.md`](capacity-baseline-2026-11-22.id.md).
-Ia berlabel lokal dan bukan bukti NFR.
+**Belum ada baseline di environment yang disetujui** (isu #1283 langkah 3 dan
+4). Ada dua kumpulan angka, keduanya berlabel dan keduanya bukan bukti NFR:
+
+- [`capacity-baseline-2026-11-22.id.md`](capacity-baseline-2026-11-22.id.md):
+  workstation lokal, menemukan batas pertama origin tanpa cache (pool database
+  interactive).
+- [`capacity-indicative-2027-01-02.id.md`](capacity-indicative-2027-01-02.id.md):
+  runner GitHub-hosted, `public-page`, `admin-read`, dan `api-write`, beserta
+  status tiap nilai ADR-0161.
 
 ### Uji coba lokal, 15 November 2026 (BUKAN pengukuran NFR)
 

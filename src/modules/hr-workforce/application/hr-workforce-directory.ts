@@ -649,9 +649,11 @@ export type AssignAccountOutcome =
 
 /**
  * The result of the caller-supplied conditional step-up check (ADR-0141 §4):
- * `satisfied` (enrolled, fresh), `not_enrolled` (no second factor exists, so
- * none is demanded — recorded in the audit row), or `required` (enrolled but
- * stale: refuse).
+ * `satisfied` (enrolled, fresh), `not_enrolled` (no factor at the time of the
+ * step-up read — recorded in the audit row), or `required` (enrolled but
+ * stale: refuse). `employments.assign` already requires an enrolled factor
+ * (§9), so the chokepoint has refused a holder without one; `not_enrolled`
+ * remains only for a factor removed between that check and this one.
  */
 export type StepUpState = "satisfied" | "not_enrolled" | "required";
 
@@ -748,10 +750,13 @@ async function recordLinkRefusal(
  *    before linking). Refused as `profile_mismatch`.
  * 3. **A re-link is not a first link.** Changing or removing an existing link
  *    is audited at `critical` with the before/after login UUIDs (no free
- *    text), and, when the employment already has attendance history (later also
- *    released payslips), requires the CONDITIONAL step-up: a holder with no
- *    second factor is not locked out (ADR-0141 §4), and the audit row records
- *    which case applied. A first link stays `warning`; an employment that has
+ *    text). Any change, a first link included, of an employment that already
+ *    has history (attendance, a payslip released or not, an unsettled
+ *    commission accrual) requires the CONDITIONAL step-up of ADR-0141 §4: an
+ *    enrolled caller needs a fresh one, and the audit row records which case
+ *    applied. The permission requires an enrolled factor (§9), so a holder
+ *    without one is refused before this function, for a first link too. A
+ *    first link stays `warning`; an employment that has
  *    EVER been linked (`last_tenant_user_id`) counts as re-linked, so
  *    unlink-then-link keeps the critical level.
  * 4. **Refusals and stale links leave a trace / are re-checked.** The three
@@ -871,48 +876,49 @@ export async function assignAccount(
   // last login is kept in `last_tenant_user_id` and recorded as the "before".
   const previousTenantUserId = currentTenantUserId ?? lastTenantUserId;
   const relink = previousTenantUserId !== null;
-  let hasHistory = false;
   let stepUp: StepUpState | "not_applicable" = "not_applicable";
 
-  if (relink) {
-    // Phase 3 (#961) adds "released payslips" to this test. An UNSETTLED
-    // commission accrual (anything not paid or voided) is history too (Issue
-    // #1019): re-pointing the login of an employment that is still owed money
-    // deserves a re-verification of the person doing it. That step-up is
-    // friction and an audit signal, NOT the control: segregation of duties on
-    // commission is enforced by the sql/237 trigger (snapshot + current link,
-    // fail closed), which holds whatever this path does. Existence only; no
-    // amount is read.
-    const history = (await tx`
-      SELECT 1 AS present
-      WHERE EXISTS (
-        SELECT 1 FROM awcms_hr_attendance_events
-        WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
-      ) OR EXISTS (
-        SELECT 1 FROM awcms_hr_commission_accruals
-        WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
-          AND status NOT IN ('paid', 'voided')
-      )
-    `) as { present: number }[];
+  // Asked for a first link too (Issue #961): an employment that was never
+  // linked can already hold payslips, and the login linked first reads them.
+  // A payslip counts whether or not it was released yet (finding PS-14):
+  // whoever is linked at the release reads it. An UNSETTLED commission accrual
+  // (anything not paid or voided) is history too (Issue #1019): re-pointing the
+  // login of an employment that is still owed money deserves a re-verification
+  // of the person doing it. That step-up is friction and an audit signal, NOT
+  // the control: segregation of duties on commission is enforced by the sql/237
+  // trigger (snapshot + current link, fail closed), which holds whatever this
+  // path does. Existence only; no amount is read.
+  const history = (await tx`
+    SELECT 1 AS present
+    WHERE EXISTS (
+      SELECT 1 FROM awcms_hr_attendance_events
+      WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+    ) OR EXISTS (
+      SELECT 1 FROM awcms_hr_payslips
+      WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+    ) OR EXISTS (
+      SELECT 1 FROM awcms_hr_commission_accruals
+      WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+        AND status NOT IN ('paid', 'voided')
+    )
+  `) as { present: number }[];
+  const hasHistory = history.length > 0;
 
-    hasHistory = history.length > 0;
+  if (hasHistory) {
+    stepUp = await context.checkStepUp();
 
-    if (hasHistory) {
-      stepUp = await context.checkStepUp();
+    if (stepUp === "required") {
+      await recordLinkRefusal(
+        tx,
+        tenantId,
+        employmentId,
+        actor,
+        "step_up_required",
+        tenantUserId,
+        previousTenantUserId
+      );
 
-      if (stepUp === "required") {
-        await recordLinkRefusal(
-          tx,
-          tenantId,
-          employmentId,
-          actor,
-          "step_up_required",
-          tenantUserId,
-          previousTenantUserId
-        );
-
-        return { outcome: "step_up_required" };
-      }
+      return { outcome: "step_up_required" };
     }
   }
 

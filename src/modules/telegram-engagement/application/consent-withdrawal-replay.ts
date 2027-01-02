@@ -27,8 +27,11 @@ export async function replayTelegramConsentWithdrawal(
 
   const latest = await latestConsent(tx, tenantId, contactId, purpose);
 
-  // No opt-in in force: nothing can be sent for this purpose as it is.
-  if (latest?.action !== "opt_in") return "already";
+  // Only an opt-out in force is "already". With no fact at all (a declined
+  // prompt, or an opt-in and opt-out both after the backup) nothing can be sent,
+  // but the opt-out is still owed: its event and the consent hold are what keep
+  // a CRM follow-up stopped.
+  if (latest?.action === "opt_out") return "already";
 
   await recordConsent(tx, tenantId, {
     accountId: contact.account_id,

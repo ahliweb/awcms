@@ -400,3 +400,42 @@ export async function revokeBot(
 
   return { outcome: "revoked", cancelledMessages };
 }
+
+/**
+ * Revokes an endpoint again in a restored database (ADR-0210, Issue #2437). It
+ * asks Telegram for nothing: the webhook there may by now belong to an endpoint
+ * this database does not have. The old callback and secret stop working here.
+ */
+export async function replayBotEndpointRevocation(
+  tx: Bun.SQL,
+  tenantId: string,
+  actor: string,
+  endpointId: string
+): Promise<"stopped" | "already" | "missing"> {
+  const [row] = (await tx`
+    SELECT id, account_id, state, secret_id, daily_send_ceiling, activated_at
+    FROM awcms_telegram_engagement_endpoints
+    WHERE tenant_id = ${tenantId} AND id = ${endpointId}
+    FOR UPDATE
+  `) as (LiveEndpoint & { account_id: string; state: EndpointState })[];
+
+  if (!row) return "missing";
+  if (row.state === "revoked") return "already";
+
+  await revokeEndpointRow(
+    tx,
+    tenantId,
+    row,
+    actor,
+    "REPEATED_AFTER_RESTORE",
+    null
+  );
+  await cancelQueuedMessages(
+    tx,
+    tenantId,
+    { accountId: row.account_id },
+    "ENDPOINT_REVOKED"
+  );
+
+  return "stopped";
+}

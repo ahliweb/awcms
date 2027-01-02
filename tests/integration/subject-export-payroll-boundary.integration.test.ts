@@ -69,6 +69,9 @@ const CONFINED_REASON =
   "payroll_boundary: the caller is confined to a business scope";
 const LINES_READ = "hr_payroll.run_lines.read";
 const LINES_KIND = "sensitive_read.run_lines";
+/** Issue #961: payslips and their notes are read with one permission. */
+const PAYSLIPS_READ = "hr_payroll.payslips.read";
+const PAYSLIPS_KIND = "sensitive_read.payslip";
 /** Issue #959: withheld from every caller, whatever they hold, and named. */
 const PAYOUT_WITHHELD = {
   key: "hr_payroll.payout_accounts",
@@ -79,6 +82,8 @@ const SWITCHED_OFF =
 const PAY_SWITCHED_OFF = [
   { key: "hr_payroll.compensation", reason: SWITCHED_OFF },
   PAYOUT_WITHHELD,
+  { key: "hr_payroll.payslip_notes", reason: SWITCHED_OFF },
+  { key: "hr_payroll.payslips", reason: SWITCHED_OFF },
   { key: "hr_payroll.run_lines", reason: SWITCHED_OFF }
 ];
 
@@ -834,6 +839,14 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         },
         PAYOUT_WITHHELD,
         {
+          key: "hr_payroll.payslip_notes",
+          reason: `payroll_boundary: the caller does not hold ${PAYSLIPS_READ}`
+        },
+        {
+          key: "hr_payroll.payslips",
+          reason: `payroll_boundary: the caller does not hold ${PAYSLIPS_READ}`
+        },
+        {
           key: "hr_payroll.run_lines",
           reason: `payroll_boundary: the caller does not hold ${LINES_READ}`
         }
@@ -877,10 +890,12 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
 
     test("is withheld from a support session that holds every permission for it", async () => {
       if (!handlerReady) return;
+      await seedPayslips();
       const caller = await seedCaller("support", [
         EXPORT,
         PAY_READ,
-        LINES_READ
+        LINES_READ,
+        PAYSLIPS_READ
       ]);
       await admin()`
         UPDATE awcms_tenant_users SET principal_kind = 'delegated'
@@ -894,12 +909,18 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       expect(result.status).toBe(200);
       expect(payTable(result)).toBeUndefined();
       // It holds the permission, so "does not hold" would be untrue.
-      for (const key of ["hr_payroll.compensation", "hr_payroll.run_lines"]) {
+      for (const key of [
+        "hr_payroll.compensation",
+        "hr_payroll.run_lines",
+        "hr_payroll.payslips",
+        "hr_payroll.payslip_notes"
+      ]) {
         expect(result.body.data!.withheld).toContainEqual({
           key,
           reason: SUPPORT_REASON
         });
       }
+      expectNoPayslipData(result);
       expect(JSON.stringify(result.body)).not.toContain("43210");
       expect(await payAudits()).toHaveLength(0);
     });
@@ -932,7 +953,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
               WHERE p.id = rp.permission_id AND rp.role_id = ${roleId}
                 AND p.module_key = 'hr_payroll'
               RETURNING rp.role_id`) as unknown[];
-            expect(moved).toHaveLength(2);
+            expect(moved).toHaveLength(3);
             await tx`
               INSERT INTO awcms_access_policies
                 (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
@@ -945,19 +966,25 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       test(`is withheld from a caller who ${how}, also on a replay`, async () => {
         if (!handlerReady) return;
         await seedLines();
+        await seedPayslips();
         const caller = await seedCaller("confined", [
           EXPORT,
           PAY_READ,
-          LINES_READ
+          LINES_READ,
+          PAYSLIPS_READ
         ]);
         const key = nextKey();
         const before = await exportAs(caller.token, key);
 
         expect(payTable(before)).toBeDefined();
         expect(lineTable(before)).toBeDefined();
-        const recorded = [await payAudits(), await lineAudits()].map(
-          (rows) => rows.length
-        );
+        expect(slipTable(before)!.rows).toHaveLength(1);
+        expect(noteTable(before)!.rows).toHaveLength(1);
+        const recorded = [
+          await payAudits(),
+          await lineAudits(),
+          await slipAudits()
+        ].map((rows) => rows.length);
         await confine(caller.tenantUserId, caller.roleId);
 
         for (const result of [
@@ -967,7 +994,13 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
           expect(result.status).toBe(200);
           expect(payTable(result)).toBeUndefined();
           expect(lineTable(result)).toBeUndefined();
-          for (const table of ["compensation", "run_lines"]) {
+          expectNoPayslipData(result);
+          for (const table of [
+            "compensation",
+            "run_lines",
+            "payslips",
+            "payslip_notes"
+          ]) {
             expect(result.body.data!.withheld).toContainEqual({
               key: `hr_payroll.${table}`,
               reason: CONFINED_REASON
@@ -977,7 +1010,9 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
           expect(JSON.stringify(result.body)).not.toContain("54321");
         }
         expect(
-          [await payAudits(), await lineAudits()].map((rows) => rows.length)
+          [await payAudits(), await lineAudits(), await slipAudits()].map(
+            (rows) => rows.length
+          )
         ).toEqual(recorded);
         // The refusal is in the decision log, like that of a payroll route: once for
         // each table of the replay and of the new request.
@@ -988,10 +1023,17 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
             AND module_key = 'hr_payroll' AND decision = 'deny'
           GROUP BY 1, 2 ORDER BY 1`) as unknown[];
         expect(denied).toEqual(
-          ["compensation", "run_lines"].map((activity) => ({
+          (
+            [
+              ["compensation", 2],
+              // Two tables share the permission: payslips and their notes.
+              ["payslips", 4],
+              ["run_lines", 2]
+            ] as const
+          ).map(([activity, times]) => ({
             activity_code: activity,
             matched_policy: "business_scope_unresolved",
-            times: 2
+            times
           }))
         );
       });
@@ -999,10 +1041,21 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
 
     test("is withheld from everybody while payroll is switched off, also on a replay", async () => {
       if (!handlerReady) return;
-      const caller = await seedCaller("off", [EXPORT, PAY_READ, LINES_READ]);
+      await seedPayslips();
+      // Holds every read permission, so that the switch alone withholds: a
+      // replay keeps the reason of anything the first answer already withheld.
+      const caller = await seedCaller("off", [
+        EXPORT,
+        PAY_READ,
+        LINES_READ,
+        PAYSLIPS_READ
+      ]);
       const key = nextKey();
+      const before = await exportAs(caller.token, key);
 
-      expect(payTable(await exportAs(caller.token, key))).toBeDefined();
+      expect(payTable(before)).toBeDefined();
+      expect(slipTable(before)!.rows).toHaveLength(1);
+      expect(noteTable(before)!.rows).toHaveLength(1);
 
       for (const name of Object.keys(ENV)) delete process.env[name];
 
@@ -1012,11 +1065,122 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       ]) {
         expect(result.status).toBe(200);
         expect(payTable(result)).toBeUndefined();
+        expectNoPayslipData(result);
         for (const entry of PAY_SWITCHED_OFF) {
           expect(result.body.data!.withheld).toContainEqual(entry);
         }
         expect(JSON.stringify(result.body)).not.toContain("43210");
       }
+    });
+
+    /**
+     * A released payslip and a note for each of the two people, both notes
+     * written by the subject; triggers off, for a READ.
+     */
+    async function seedPayslips(): Promise<{ slip: string; note: string }> {
+      return await admin().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        const written: { slip: string; note: string }[] = [];
+
+        for (const [employmentId, amount, text] of [
+          [subjectEmployment, "65432.1987", "Invented Quillfeather note"],
+          [colleagueEmployment, "33333.4444", "Invented Marblewren note"]
+        ] as const) {
+          const [slip] = (await tx`
+            INSERT INTO awcms_hr_payslips
+              (tenant_id, run_id, employment_id, currency_code, gross_total,
+               deduction_total, withholding_total, employer_total,
+               recovery_total, net_total, released_at)
+            VALUES (${tenantId}, ${crypto.randomUUID()}, ${employmentId}, 'XTS',
+                    ${amount}::numeric, 0, 0, 0, 0, ${amount}::numeric, now())
+            RETURNING id`) as { id: string }[];
+          const [note] = (await tx`
+            INSERT INTO awcms_hr_payslip_notes
+              (tenant_id, payslip_id, employment_id, correction_note, noted_by)
+            VALUES (${tenantId}, ${slip!.id}, ${employmentId}, ${text},
+                    ${subjectUserId})
+            RETURNING id`) as { id: string }[];
+
+          written.push({ slip: slip!.id, note: note!.id });
+        }
+
+        return written[0]!;
+      });
+    }
+    const slipTable = (result: { body: Envelope<ExportData> }) =>
+      result.body.data!.tables.find(
+        (table) => table.tableName === "awcms_hr_payslips"
+      );
+    const noteTable = (result: { body: Envelope<ExportData> }) =>
+      result.body.data!.tables.find(
+        (table) => table.tableName === "awcms_hr_payslip_notes"
+      );
+    const slipAudits = async () =>
+      (await admin()`
+        SELECT attributes::text AS attributes FROM awcms_audit_events
+        WHERE tenant_id = ${tenantId} AND action = ${PAYSLIPS_KIND}
+      `) as { attributes: string }[];
+    function expectNoPayslipData(result: { body: Envelope<ExportData> }): void {
+      expect(slipTable(result)).toBeUndefined();
+      expect(noteTable(result)).toBeUndefined();
+      const body = JSON.stringify(result.body);
+
+      for (const canary of ["65432", "33333.4444", "Quillfeather"]) {
+        expect(body).not.toContain(canary);
+      }
+    }
+
+    test("payslips and notes: withheld without their own permission, every other pay permission is not enough", async () => {
+      if (!handlerReady) return;
+      await seedPayslips();
+      const caller = await seedCaller("no-slip", [
+        EXPORT,
+        PAY_READ,
+        LINES_READ
+      ]);
+      const result = await exportAs(caller.token);
+
+      expect(result.status).toBe(200);
+      expectNoPayslipData(result);
+
+      for (const table of ["payslips", "payslip_notes"]) {
+        expect(result.body.data!.withheld).toContainEqual({
+          key: `hr_payroll.${table}`,
+          reason: `payroll_boundary: the caller does not hold ${PAYSLIPS_READ}`
+        });
+      }
+
+      expect(await slipAudits()).toHaveLength(0);
+    });
+
+    test("payslips and notes: the subject's own, never a colleague's, with recorded reads and no amount or note text kept", async () => {
+      if (!handlerReady) return;
+      const own = await seedPayslips();
+      const caller = await seedCaller("slips", [EXPORT, PAYSLIPS_READ]);
+      const key = nextKey();
+      const result = await exportAs(caller.token, key);
+
+      expect(slipTable(result)!.rows.map((row) => row.id)).toEqual([own.slip]);
+      expect(noteTable(result)!.rows.map((row) => row.id)).toEqual([own.note]);
+      expect(String(slipTable(result)!.rows[0]!.net_total)).toBe("65432.1987");
+      // The subject wrote the colleague's note; it is still not the subject's.
+      expect(JSON.stringify(result.body)).not.toContain("33333.4444");
+      expect(JSON.stringify(result.body)).not.toContain("Marblewren");
+
+      const recorded = (await slipAudits())
+        .map((row) => row.attributes)
+        .join("\n");
+
+      expect(recorded).toContain(own.slip);
+      for (const kept of [recorded, await storedText()]) {
+        expect(kept).not.toContain("65432");
+        expect(kept).not.toContain("Quillfeather");
+      }
+
+      const replay = await exportAs(caller.token, key);
+
+      expect(slipTable(replay)!.rows).toHaveLength(1);
+      expect(noteTable(replay)!.rows).toHaveLength(1);
     });
 
     /** A line for each of the two people; written with triggers off, for a READ. */

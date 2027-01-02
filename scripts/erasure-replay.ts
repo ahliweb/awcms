@@ -41,6 +41,7 @@ import {
   ERASURE_KINDS,
   ErasureListError,
   isCredentialChangeKind,
+  isDeliveryStopKind,
   isRevocationKind,
   isStopKind,
   isSuppressionKind,
@@ -416,6 +417,12 @@ async function main(): Promise<number> {
   if (!list.entries.some((entry) => isTelegramStopKind(entry.kind))) {
     console.log(
       "NOTE: the list holds no Telegram opt-out or ended binding. A list written before sql/1900 never does: then review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
+  if (!list.entries.some((entry) => isDeliveryStopKind(entry.kind))) {
+    console.log(
+      "NOTE: the list holds no removed push subscription, CRM follow-up stop or revoked bot endpoint. A list written before sql/2200 never does: then review them by hand (restore drill, section 5, step 8)."
     );
   }
 

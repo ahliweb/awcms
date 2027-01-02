@@ -13616,7 +13616,7 @@ Gated by `hr_workforce.employments.delete` (high-risk). For an employment entere
 - **operationId**: `hrWorkforceEmploymentAccountAssign`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_workforce.employments.assign` (high-risk). `{"tenantUserId": "<uuid>"}` links the login that IS this employee; `null` unlinks. This is the basis of self-service ownership (and of payslip ownership in phase 3), so (finding PS-14, #979): the caller cannot link their OWN login to another person's employment (`403 SELF_LINK_FORBIDDEN`); the linked login must belong to the employment's person, i.e. its identity carries the employment's `profileId` (`422 PROFILE_MISMATCH`); and a RE-LINK (changing or removing an existing link, or linking again after an unlink) is audited at `critical` (a first link at `warning`) with the before and after login UUIDs and no free text, and, when the employment already has attendance history, requires the conditional step-up of ADR-0141 section 4 (`403 STEP_UP_REQUIRED` for an enrolled caller with a stale session; a caller with no enrolled factor is not locked out and the audit row records `not_enrolled`). Each refusal writes an `account_link_refused` audit row (reason code and UUIDs only); repeating the current link re-validates it. One active employment per login. Requires an Idempotency-Key.
+Gated by `hr_workforce.employments.assign` (high-risk). The permission requires an ENROLLED multi-factor authentication factor (ADR-0141 section 9): a holder without one is refused `403 MFA_ENROLMENT_REQUIRED` on every link or unlink, and a machine credential is always refused. `{"tenantUserId": "<uuid>"}` links the login that IS this employee; `null` unlinks. This is the basis of self-service ownership (and of payslip ownership in phase 3), so (finding PS-14, #979): the caller cannot link their OWN login to another person's employment (`403 SELF_LINK_FORBIDDEN`); the linked login must belong to the employment's person, i.e. its identity carries the employment's `profileId` (`422 PROFILE_MISMATCH`); and a RE-LINK (changing or removing an existing link, or linking again after an unlink) is audited at `critical` (a first link at `warning`) with the before and after login UUIDs and no free text. Any change, a first link included, of an employment that already has history (attendance, a payslip whether or not it is released, or an unsettled commission accrual) requires the conditional step-up of ADR-0141 section 4 (`403 STEP_UP_REQUIRED` for a caller with a stale session). Each refusal writes an `account_link_refused` audit row (reason code and UUIDs only); repeating the current link re-validates it. One active employment per login. Requires an Idempotency-Key.
 
 **Parameters**
 
@@ -17419,6 +17419,138 @@ Gated by `hr_payroll.payout_accounts.update`. Moves the next batch of at most 20
 | 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 | 503    | PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was stored or shown.  | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/payslips` — List payslips: your own, or those of a run
+
+- **operationId**: `hrPayrollPayslipsList`
+- **Security**: bearerAuth + tenantHeader
+
+Totals only, keyset paginated (`cursor`). Give exactly one of `mine=true` and `runId`. `mine=true`: the caller's OWN released payslips, newest payment first; no role is needed, because a login linked to an employment reads its own through an ownership grant on `hr_payroll.payslips.read`, and reading one's own pay is not recorded as a sensitive read. A payslip appears once the payment of its run is recorded. `runId`: every payslip of one run, by role only (`hr_payroll.payslips.read`); the read is recorded as a sensitive read in the same transaction, and if it cannot be recorded, nothing is returned. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED` on this form. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `mine`             | query  | no       | enum(`true`)  |             |
+| `runId`            | query  | no       | string (uuid) |             |
+| `cursor`           | query  | no       | string        |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of payslips. With `mine=true` each is an `HrPayrollOwnPayslip`, with `runId` an `HrPayrollPayslip`.                             | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.                                                | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/payslips/{id}` — Read a payslip
+
+- **operationId**: `hrPayrollPayslipsRead`
+- **Security**: bearerAuth + tenantHeader
+
+The employee it pays, once it is released: every component and deduction, what is still open of an overpayment it sets off, and the correction notes; no role is needed and the read is not recorded. Anybody else needs `hr_payroll.payslips.read`: the totals and notes, never the lines (those stay behind `hr_payroll.run_lines.read`), recorded as a sensitive read in the same transaction, and refused with 403 `SCOPE_CONFINED` for a caller confined to a business scope. Without that permission another person's payslip, an unreleased one and an unknown id are the same 404. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | For the employee it pays an `HrPayrollOwnPayslipDetail`, for a role holder an `HrPayrollPayslipDetail`.                                | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.                                                | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/payslips/{id}/acknowledge` — Acknowledge one of your own payslips
+
+- **operationId**: `hrPayrollPayslipsAcknowledge`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payslip_acknowledgements.create`, and only for a released payslip of the caller's own; anything else is 404. Idempotent by itself: a repeated call answers with the first time and writes nothing, so it takes no Idempotency-Key. The body is empty. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The times of release and acknowledgement. No amount.                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED or SUPPORT_SESSION_FORBIDDEN.                                        | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/payslips/{id}/notes` — Append a correction note to a payslip
+
+- **operationId**: `hrPayrollPayslipNotesCreate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payslip_notes.create`. Appends a note to a released payslip; the payslip itself does not change, and a note cannot be changed or removed. Nobody annotates a payslip that pays them. A payslip holds at most 20 notes. A person with an enrolled factor needs a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited as a warning with ids only. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPayslipNoteInput`](#schema-hrpayrollpayslipnoteinput)
+
+**Responses**
+
+| Status | Description                                                                                                                      | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The id and time of the note, without its text.                                                                                   | object                                 |
+| 400    | Validation error.                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, STEP_UP_REQUIRED or OWN_PAYSLIP_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PAYSLIP_NOT_RELEASED or PAYSLIP_NOTE_LIMIT.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                   | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/payslips/export` — Export the payslip totals of a payroll run
+
+- **operationId**: `hrPayrollPayslipsExport`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.payslips.export` (high-risk). The totals of every payslip of one run in one answer, without names, accounts or lines. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Every export is recorded as a sensitive read at `warning` and is never coalesced: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `runId`            | query  | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Every payslip of the run.                                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.      | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | RUN_TOO_LARGE.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/periods` — List payroll periods
 
@@ -25927,6 +26059,20 @@ To a multiple of `unit`.
 ```json
 {
   "retirementId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+### Schema: HrPayrollPayslipNoteInput
+
+| Field  | Type   | Required | Nullable | Description                      |
+| ------ | ------ | -------- | -------- | -------------------------------- |
+| `note` | string | yes      | no       | One line: no control characters. |
+
+**Example**
+
+```json
+{
+  "note": "string"
 }
 ```
 

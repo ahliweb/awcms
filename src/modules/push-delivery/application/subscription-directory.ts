@@ -652,6 +652,57 @@ export async function revokeOwnPushSubscription(
   return { revoked: true };
 }
 
+/** The `disabled_reason` a replay after a restore writes. */
+export const REPEATED_AFTER_RESTORE_REASON = "repeated_after_restore";
+
+/**
+ * Ends a subscription again in a restored database (ADR-0210, Issue #2437). The
+ * list carries no cause, so the endpoint is destroyed as for a revocation by its
+ * owner; a browser that is still wanted registers again.
+ */
+export async function replayPushSubscriptionRemoval(
+  tx: Bun.SQL,
+  tenantId: string,
+  subscriptionId: string
+): Promise<"stopped" | "already" | "missing"> {
+  const [row] = (await tx`
+    SELECT status, endpoint = ${REVOKED_ENDPOINT_TOMBSTONE} AS erased
+    FROM awcms_push_subscriptions
+    WHERE tenant_id = ${tenantId} AND id = ${subscriptionId}
+    FOR UPDATE
+  `) as { status: string; erased: boolean }[];
+
+  if (!row) return "missing";
+  if (row.status !== "active") {
+    if (row.erased) return "already";
+
+    // Disabled in the restored database, with the address still stored.
+    await tx`
+      UPDATE awcms_push_subscriptions
+      SET endpoint = ${REVOKED_ENDPOINT_TOMBSTONE}, updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${subscriptionId}
+    `;
+    return "stopped";
+  }
+
+  await tx`
+    UPDATE awcms_push_subscriptions
+    SET status = 'disabled',
+        disabled_reason = ${REPEATED_AFTER_RESTORE_REASON},
+        endpoint = ${REVOKED_ENDPOINT_TOMBSTONE},
+        updated_at = now()
+    WHERE tenant_id = ${tenantId} AND id = ${subscriptionId}
+  `;
+  await cancelPendingMessages(
+    tx as Bun.TransactionSQL,
+    tenantId,
+    subscriptionId,
+    "subscription_revoked"
+  );
+
+  return "stopped";
+}
+
 export async function markSubscriptionDelivered(
   tx: Bun.TransactionSQL,
   tenantId: string,

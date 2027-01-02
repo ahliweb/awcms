@@ -32,7 +32,9 @@ const SCOPE = "hr_workforce_employment_account";
  * belong to the employment's person, the caller may not link their own login to
  * someone else's employment, and a re-link is audited at `critical` (a first
  * link at `warning`; both record the login UUIDs, never free text) and, when the
- * employment already has history, needs the conditional step-up.
+ * employment already has history, needs the conditional step-up. The permission
+ * requires an enrolled MFA factor (ADR-0141 §9): a holder without one gets
+ * `403 MFA_ENROLMENT_REQUIRED` for a first link too.
  */
 export const PUT = defineTenantRoute<Prepared>({
   workClass: "interactive",
@@ -73,9 +75,11 @@ export const PUT = defineTenantRoute<Prepared>({
           },
           prepared.input.tenantUserId,
           {
-            // ADR-0141 §4: CONDITIONAL. A holder with no enrolled factor is
-            // not locked out (the audit row records `not_enrolled`); an
-            // enrolled one needs a fresh step-up.
+            // ADR-0141 §4: CONDITIONAL. The permission already requires an
+            // enrolled factor (§9), so the chokepoint has refused a holder
+            // without one; `not_enrolled` remains only for a factor removed
+            // between that check and this one. An enrolled caller needs a
+            // fresh step-up.
             checkStepUp: async () => {
               const mfa = await getMfaStatus(
                 tx,
@@ -134,7 +138,7 @@ export const PUT = defineTenantRoute<Prepared>({
             return fail(
               403,
               "STEP_UP_REQUIRED",
-              "Re-linking an employment that has history requires recent multi-factor verification. Complete a step-up and retry."
+              "Changing the login of an employment that has history requires recent multi-factor verification. Complete a step-up and retry."
             );
           case "account_in_use":
             return fail(

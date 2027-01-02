@@ -419,7 +419,7 @@ export const pushDeliveryModule = defineModule({
       ],
       batchLimit: 5000,
       backupRestoreNotes:
-        "Included in ordinary full-database backup/restore. Restoring an old backup can revive a subscription that was disabled after the backup was taken; the next delivery attempt re-disables it, because the push service answers the same 404/410 that disabled it the first time.",
+        "Included in ordinary full-database backup/restore. Restoring an old backup can revive a subscription that was disabled or moved after the backup was taken; after a restore run `erasures:replay` before push is sent again; it ends the subscriptions on the erasure list (sql/2200). For a list from before sql/2200, a subscription the push service reported gone is disabled again at the next delivery attempt, but one its owner revoked is not.",
       executionMode: "delegated",
       existingAdopter: {
         jobCommand: "bun run push:queue:purge",

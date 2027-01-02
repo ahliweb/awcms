@@ -595,7 +595,7 @@ screen, and no run, payslip or payment reads an account yet.
   somebody else.
 - **A bank code is readable**, so one with more than four digits is refused, except a BIC of
   eight or eleven characters. That keeps most account numbers and every IBAN out of it.
-- **Removal is `retired_at` with a reason code.** No route deletes a row. The owner decided on 31 December 2026 how long a retired row is kept: as long as the payroll records that used it, and 180 days for one that never paid anybody. **The 180 days are built** (`sql/1600`, job `hr-payroll:payout-accounts:purge`). A row goes when it was retired 180 days ago or longer and never paid anybody: a proposal nobody approved, or an account for which no run with a line of the employment was approved before it was retired, leaving out runs recorded paid or cancelled before the account came into force. No record names the account it used (#961), so every other row is kept, also one that in fact paid nobody. A legal hold on the tenant or an `hr_payroll` descriptor, or a processing restriction on the person, keeps the row. The database asks the same question on every `DELETE`; the worker role holds nothing on the table and gets a count, from a function owned by the `NOLOGIN` role `awcms_payroll_retention`, which holds only the columns it reads and one `DELETE` (ADR-0175, amendment of 2027-01-02). The web role cannot delete. The job asks the payroll addendum gate first and does nothing while payroll is switched off. It writes an audit row with the count only. A purged row also leaves the checks at approval: a later account with the same number is no longer compared with it, and a reveal of it no longer stops the person who revealed from approving that number. **Not built:** the purge of an account that paid, or might have, together with the payroll records (#1447).
+- **Removal is `retired_at` with a reason code.** No route deletes a row. The owner decided on 31 December 2026 how long a retired row is kept: as long as the payroll records that used it, and 180 days for one that never paid anybody. **The 180 days are built** (`sql/1600`, job `hr-payroll:payout-accounts:purge`). A row goes when it was retired 180 days ago or longer and never paid anybody: a proposal nobody approved, or an account for which no run with a line of the employment was approved before it was retired, leaving out runs recorded paid or cancelled before the account came into force. A payslip names the account approved when it was derived (#961); the purge does not read it, so every other row is kept as before, also one that in fact paid nobody. A legal hold on the tenant or an `hr_payroll` descriptor, or a processing restriction on the person, keeps the row. The database asks the same question on every `DELETE`; the worker role holds nothing on the table and gets a count, from a function owned by the `NOLOGIN` role `awcms_payroll_retention`, which holds only the columns it reads and one `DELETE` (ADR-0175, amendment of 2027-01-02). The web role cannot delete. The job asks the payroll addendum gate first and does nothing while payroll is switched off. It writes an audit row with the count only. A purged row also leaves the checks at approval: a later account with the same number is no longer compared with it, and a reveal of it no longer stops the person who revealed from approving that number. **Not built:** the purge of an account that paid, or might have, together with the payroll records (#1447).
 - **Adding always answers the same `202`** with the same body, without an id, also when the
   account is already known. The time to answer is not made equal. The audit row says whether this or another employment has it. An account on two employments is recorded and not refused; the approver is warned, as above. Whoever holds `read` as well can still see in the list whether a row
   appeared.
@@ -659,10 +659,10 @@ adjustment lines into the next open period. `awcms_hr_payroll_runs`: `period_id`
 `amount`, `basis`, `rule_version_id`, plus the **non-personal inputs** used (worked
 minutes, unit counts) — never a salary copy beyond the amount itself.
 `awcms_hr_payslips`: one per employment per run, derived at finalization,
-**immutable**, `released_at` (an employee sees it only after release),
-`acknowledged_at`. A payslip's detail is read from the lines. A regular payslip is
-unique per `(tenant, period, employment)` while not reversed: an employee is paid
-once per period per regular run.
+**immutable**, `released_at` (stamped when the payment is recorded; an employee sees it
+only from then), `acknowledged_at` (section 7.6). A payslip's detail is read from the
+lines. A regular payslip is unique per `(tenant, period, employment)` while not reversed:
+an employee is paid once per period per regular run.
 
 **Built (#957, second slice, `sql/1153`): runs, lines, deduction types and the event log.**
 The tables hold the rules of §7.4, §7.5 and §8 as triggers and constraints. The
@@ -770,7 +770,8 @@ period, list the events of a run.
 - **Limit: wall clock.** The rule compares timestamps of the database server
   (`clock_timestamp()`). If the clock is set back, or a failover lands on a server whose
   clock is behind, a change made after the approval can carry an earlier time and be missed.
-- **Not built:** the account a line or payslip was calculated against (#961).
+- A payslip records the account approved when it was derived (#961, section 7.6), not the
+  one the calculation saw. A line records none.
 
 **Calculation reads attendance and commission as snapshots**: attendance summary
 (worked and overtime minutes) and payable commission accruals are read **through
@@ -1105,7 +1106,7 @@ calculates and finalizes it (#960); the replacement and the netting have no rout
   the right rest must be replaced before the run is calculated or approved.
 - **`recovery_remaining` is a snapshot:** the rest at the moment the line was written. What is
   open today is the answer of `awcms_hr_payroll_claim_rest`, and that is what a payslip
-  prints (#961).
+  shows (`claimOpenNow`, section 7.6).
 - **An `off_cycle` run can pay the same person for the same period again**, also while a
   claim on them is open. The database refuses this for regular runs only. Creating a run
   answers with the warning `OTHER_RUN_IN_PERIOD` when an `off_cycle` run is involved; it
@@ -1296,6 +1297,77 @@ Approve, finalize, pay and reverse require an enrolled factor and a recent step-
 (ADR-0141 §6), also for a replay of the same `Idempotency-Key`. A period lock requires a
 recent step-up from a person who has an enrolled factor (ADR-0141 §4).
 
+### 7.6 Payslips and correction notes (#961)
+
+**Built (`sql/2000`, `sql/2001`): backend only.** There is no screen, and the module is
+still off by default (ADR-0201).
+
+**Derivation.** Finalizing a regular or off-cycle run writes one payslip for each employment
+the run pays, in the same transaction. The database computes every total from the live lines
+of the run; no caller writes a figure. A reversal pays nobody and derives none. A payslip also
+records the payout account that was approved when it was derived (an id, never a number, and
+no route returns it). Derivation is one set-based statement per run.
+
+**Release.** Recording the payment stamps `released_at` with the payment time. There is no
+release step and no release permission. A run finalized before `sql/2000` gets its payslips
+when its payment is recorded. **A run that was already paid gets none:** nothing is
+backfilled.
+
+**Immutability.** Only `released_at` and `acknowledged_at` change, once each. The database
+refuses every other update, every delete and a truncate.
+
+**Reversal.** A payslip of a paid run stays visible after the run is reversed and says so
+(`runReversed`). A run reversed before it was paid can no longer be paid, so its payslips are
+never released.
+
+**The employee's own view** (`GET /payslips?mine=true`, `GET /payslips/{id}`):
+
+- needs no role: a login linked to a live employment reads through an ownership grant;
+- holds only released payslips of the employments linked to that login **now**. Another
+  person's, an unreleased one and an unknown id are the same `404`. After a re-link the
+  history moves with the link, and the former login loses it;
+- shows the totals (employer contributions included), every live line (kind, code, amount,
+  basis, worked minutes, units, and what is still open of an overpayment it sets off) and the
+  correction notes;
+- does not show the payment evidence reference, the legal ground of a deduction, the payout
+  account or the author of a note;
+- is not recorded as a sensitive read.
+
+**Reading another person's payslip** needs `payslips.read`, tenant-wide: a caller confined to
+a business scope is refused. It shows totals and notes, never the lines (`run_lines.read`).
+The list of a run (`GET /payslips?runId=`) and a single payslip are recorded as sensitive
+reads (ids and counts) in the same transaction. These reads do not wait for the release, so
+an operator with `payslips.read` can read their own unreleased payslip through them.
+
+**Export** (`GET /payslips/export?runId=`, `payslips.export`): the totals of every payslip of
+one run as JSON, without names, accounts or lines. Every export is audited at `warning`. The
+permission needs an enrolled factor (`403 MFA_ENROLMENT_REQUIRED`, owner decision of
+2027-01-02) and a recent step-up (`403 STEP_UP_REQUIRED`). More payslips than the cap of one
+run (1000) is `409 RUN_TOO_LARGE`, never a short answer.
+
+**Correction notes** (`POST /payslips/{id}/notes`, `payslip_notes.create`). A payslip is
+never rewritten; the note is the correction (PP 33/2026 Pasal 71(4)). It is added to a
+released payslip, by somebody it does not pay: 3 to 500 characters on one line, at most 20
+per payslip, append-only. It needs an `Idempotency-Key`, and a recent step-up from a person
+with an enrolled factor. The receipt and the audit row hold ids, not the text. The 72-hour
+limit for a correction is not enforced by code.
+
+**Acknowledgement** (`POST /payslips/{id}/acknowledge`,
+`payslip_acknowledgements.create`): the employee confirms once; a repeat answers with the
+first time and writes nothing.
+
+**Nothing is sent.** There is no payslip event, notification or job, and no payslip content
+in a log.
+
+**The account link.** Any change of the login of an employment that has a payslip, released
+or not, a first link included, is history: it needs the conditional step-up of ADR-0141
+section 4, as attendance and unsettled commission do. Every link or unlink also needs an
+enrolled factor on `hr_workforce.employments.assign` (ADR-0141 section 9).
+
+**Limits and open points:**
+
+- A restriction of processing (ADR-0203) is not asked by these reads, the export or a note.
+
 ## 8. State machines
 
 ```
@@ -1379,6 +1451,7 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_payroll_run_lines`          | per employee per element amounts                                  | SELECT, INSERT (`sql/1460`), UPDATE (`sql/1530`; the trigger lets it only mark a line removed, while draft or calculated); never DELETE | **sensitive**  |
 | `awcms_hr_payroll_deduction_types`    | kinds of deduction with their legal ground                        | SELECT, INSERT, UPDATE (publish or withdraw)                                                                                            | internal       |
 | `awcms_hr_payslips`                   | derived immutable payslip                                         | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                               | **sensitive**  |
+| `awcms_hr_payslip_notes`              | append-only correction note of a payslip                          | SELECT, INSERT                                                                                                                          | **sensitive**  |
 | `awcms_hr_payroll_run_events`         | append-only run event log                                         | SELECT, INSERT (by the trigger of a run)                                                                                                | confidential   |
 | `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause              | SELECT; a later slice of #960 adds INSERT                                                                                               | **sensitive**  |
 | `awcms_hr_pay_rule_sets`              | rule set identity and declared element                            | SELECT, INSERT                                                                                                                          | internal       |
@@ -1465,7 +1538,9 @@ migration, granted to **no** role, and delivered to existing tenants by
 | · runs                       | read (tenant-wide holders only), create, **calculate** (high, new), **approve** (high), **finalise** (high), **pay** (high, new), **reverse** (high), cancel (high) | §7.5; header and totals, no person                   |
 | · run_lines                  | read (tenant-wide holders only)                                                                                                                                     | the pay of each employee; its own permission (PS-06) |
 | · deduction_types            | read, create, **publish** (high, also withdraws)                                                                                                                    | legal ground; two persons                            |
-| · payslips                   | read (**own**), **release** (high)                                                                                                                                  | employee sees own after release only                 |
+| · payslips                   | read (**own** by ownership, no role), **export** (high)                                                                                                             | employee sees own after payment only; no release     |
+| · payslip_notes              | create                                                                                                                                                              | never on own payslip                                 |
+| · payslip_acknowledgements   | create                                                                                                                                                              | own released payslip only                            |
 | · rules                      | read, create (also edits a draft), **publish** (high, needs a decision per affected run); **retire** (high) is not built                                            | two persons                                          |
 | · sod_policy                 | read, **configure** (high, new resource; never held with C, A, F or P)                                                                                              | §7.5, ADR-0136                                       |
 
@@ -1517,6 +1592,8 @@ absent.
 | run **approve**                           | yes                           | warning                                                                          | state check                                                                |
 | run **finalize**                          | yes                           | warning                                                                          | state check; the same key returns the first answer, another one gets `409` |
 | run **pay**                               | yes                           | warning                                                                          | state check; unique payment per run                                        |
+| payslip correction note                   | yes                           | warning, ids only                                                                | the same key returns the first receipt                                     |
+| payslip acknowledgement                   | no (idempotent itself)        | info, once                                                                       | answers with the first time                                                |
 | run **reverse**                           | yes                           | critical for the request, and for the original when the reversal is finalized    | once per run (partial unique index)                                        |
 | rule version publish                      | yes                           | warning                                                                          | state check                                                                |
 | rule set create, version draft / edit     | yes                           | info                                                                             | state check on the revision                                                |
@@ -1539,7 +1616,7 @@ _Columns:_ # — Statement — Mechanism
   - Mechanism: `ownershipGrant` for `attendance.read`, computed server-side from `employment.tenant_user_id === ctx.tenantUserId`; widens only, ABAC/tenant/SoD still deny; the decision log records `ownership_grant:<reason>`.
 - **S2**
   - Statement: An employee reads **their own released payslip** and cannot read it before release, nor anyone else's.
-  - Mechanism: `ownershipGrant` on `payslips.read` plus a state predicate (`released_at IS NOT NULL`) in the handler's query; no new attribute.
+  - Mechanism: `ownershipGrant` on `payslips.read` plus a state predicate (`released_at IS NOT NULL`) in the handler's query, which is also bound to the caller's login; no new attribute. Built by #961 (section 7.6).
 - **S3**
   - Statement: An employee clocks in for themself; the same employee cannot record attendance for a colleague.
   - Mechanism: `ownershipGrant` on `attendance.create` limited to the own employment; recording for others needs the unmodified `attendance.create` key.
@@ -1661,7 +1738,7 @@ deployment records what differs there.
   of the profile is erased at once. **Today the code anonymizes the whole profile** (the
   ADR-0128 §7 posture); keeping those fields is decided, not built (#1447). A payslip is a
   snapshot that does not rewrite; an additional note answers a request for correction
-  (#961). A correction is made, access is given and a restriction is applied within 72
+  (#961, section 7.6). A correction is made, access is given and a restriction is applied within 72
   hours (UU PDP Pasal 30, 32, 41); the same limit for the answer to other requests is a
   project rule.
 - **Retention.** Payroll, tax and commission records are kept until 10 years
@@ -2220,7 +2297,7 @@ Tracked downstream in `ahliweb/awcms-one` `docs/aw-business-platform-dor.md`. Th
 > the design as written** (this pack, ADR-0132, ADR-0136, ADR-0137, ADR-0138)
 > against the security review prompt of doc 12 (secrets, auth, tenant context,
 > ABAC default-deny, RLS, audit, idempotency, masking, safe errors) and the
-> threat table of §13.1. **No payroll code exists (phase 1 employment link excepted, PS-14), so nothing here is a test result. PS-14 is the one finding with code: the phase 1 link now refuses a self-link to another person's employment, requires the login's profile to match, and treats a re-link as `critical` with a conditional step-up when history exists (#979); only its payslip half (revoking the former owner, `404` on another user's payslip) remains for #961.**
+> threat table of §13.1. **No payroll code exists (phase 1 employment link excepted, PS-14), so nothing here is a test result. PS-14 is the one finding with code: the phase 1 link now refuses a self-link to another person's employment, requires the login's profile to match, and treats a re-link as `critical` with a conditional step-up when history exists (#979), and every link or unlink requires an enrolled factor ([ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md) section 9); its payslip half (revoking the former owner, `404` on another user's payslip) was built by #961 (section 7.6).**
 > **#957 and the later payroll issues may be built with the module off and no real data
 > (owner, 27 December 2026).** No tenant may use payroll before the points of §17.4 that
 > concern it are done. Control C-24 (regulatory review of a deployment's own
@@ -2369,16 +2446,16 @@ _Columns:_ Id — Severity — Finding — Required control — Implemented by
   - Severity: Required
   - Finding: **Account removal and swap.** The privilege table gives `awcms_app` DELETE on payout accounts: an insider adds an account, gets paid, deletes it, and only an audit row remains. Changing an account just before payment is the standard payroll fraud and has no control beyond a `warning` row.
   - Required control: Removal is a `retired_at` stamp (soft retire), physical removal only through `data_lifecycle`; a payslip/line stores the `payout_account_id` it was calculated against; `pay` and finalize refuse (or flag for review) a run whose employment changed its account after the approved calculation; changing another person's account is proposed/confirmed by two actors or notifies the employee out of band (no account details in the notice).
-  - Implemented by: #959, **built**: `retired_at`, two actors, no DELETE except the purge of a retired account that never paid anybody (`sql/1600`). #960, **built** (`sql/1470`): finalize and pay refuse a run whose employment changed its account after the approval (§7.2). **#961, open**: the `payout_account_id` on a line or payslip
+  - Implemented by: #959, **built**: `retired_at`, two actors, no DELETE except the purge of a retired account that never paid anybody (`sql/1600`). #960, **built** (`sql/1470`): finalize and pay refuse a run whose employment changed its account after the approval (§7.2). #961, **built**: a payslip records the account approved when it was derived (section 7.6); a line records none
 - **PS-13**
   - Severity: Required
   - Finding: **Conditional step-up has no teeth without enrolment.** A holder with no MFA factor performs reveal, relax-SoD, approve, finalize, pay, reverse with no second factor; "enforceable through the tenant MFA policy" is unbuilt.
-  - Required control: **Built generically by #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md)**, enforced at exercise (not at grant): a permission declaring `requiresMfaEnrolment: true` in its module descriptor is refused `403 MFA_ENROLMENT_REQUIRED` (with the way to enrol) to a holder with no active factor, at the `authorizeInTransaction` chokepoint; a bootstrap path (enrolment needs no permission) and `security:readiness` reports; never an unconditional step-up. **`hr_payroll` must set the flag on exactly:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish` (and, added by #959, `payout_accounts.approve`), keep calling the conditional step-up, and carry per permission one test that an unenrolled holder receives `403 MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session `403 STEP_UP_REQUIRED`. **#959 and #960 acceptance wording:** add "every flagged permission refuses an unenrolled holder with `MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session with `STEP_UP_REQUIRED`"; #959 replaces "reveal without step-up refused" with "reveal without an enrolled factor refused; reveal by an enrolled holder without a fresh step-up refused".
+  - Required control: **Built generically by #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md)**, enforced at exercise (not at grant): a permission declaring `requiresMfaEnrolment: true` in its module descriptor is refused `403 MFA_ENROLMENT_REQUIRED` (with the way to enrol) to a holder with no active factor, at the `authorizeInTransaction` chokepoint; a bootstrap path (enrolment needs no permission) and `security:readiness` reports; never an unconditional step-up. **`hr_payroll` must set the flag on exactly:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish` (and, added by #959, `payout_accounts.approve`, and, added by #961 on the owner's decision of 2027-01-02, `payslips.export`), keep calling the conditional step-up, and carry per permission one test that an unenrolled holder receives `403 MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session `403 STEP_UP_REQUIRED`. **#959 and #960 acceptance wording:** add "every flagged permission refuses an unenrolled holder with `MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session with `STEP_UP_REQUIRED`"; #959 replaces "reveal without step-up refused" with "reveal without an enrolled factor refused; reveal by an enrolled holder without a fresh step-up refused".
   - Implemented by: **#977** (ADR-0141; generic mechanism built) → #957, #959, #960 set and test the flag
 - **PS-14**
   - Severity: Required
   - Finding: **The ownership link is the payslip key.** Whoever holds `employments.assign` can link their own login to a colleague's employment and read that person's payslips; a re-link later hands historical payslips to the new login. The phase 1 link as landed (#945) does not refuse a self-link, does not check that the login's profile matches, and treats a re-link like a first link.
-  - Required control: Refuse a link to the assigner's own login; validate that the linked tenant user belongs to the same profile as the employment; re-linking after any payslip release needs step-up and a `critical` audit row with before/after ids and revokes the former owner; a payslip another user asks for returns `404` (not `403`: no existence oracle, #961).
+  - Required control: Refuse a link to the assigner's own login; validate that the linked tenant user belongs to the same profile as the employment; re-linking after any payslip release needs step-up and a `critical` audit row with before/after ids and revokes the former owner; a payslip another user asks for returns `404` (not `403`: no existence oracle, #961). The holder of `employments.assign` must have an enrolled factor for every link or unlink ([ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md) section 9).
   - Implemented by: #961, **#979** (new, phase 1 link)
 - **PS-15**
   - Severity: Required

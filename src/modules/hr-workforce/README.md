@@ -87,7 +87,8 @@ write screens, the settings screens and the roster editor are still API-only.
   option. It only widens `employments.read`; ABAC deny, scope and SoD still apply,
   a machine credential never carries it, and a missing id and someone else's row
   are the same 403. The link itself is `employments.assign`: high-risk and audited,
-  and bound to the employee's own profile (see "Known phase-1 posture").
+  it requires an enrolled MFA factor (ADR-0141 section 9), and it is bound to the
+  employee's own profile (see "Known phase-1 posture").
 - **High-risk actions** (`create`, terms change, `assign`, `delete`, `restore`,
   `configure`) require an `Idempotency-Key` and are audited without any name,
   title, number or reason; the one identifier they carry is the login's UUID on
@@ -447,11 +448,13 @@ Known phase-1 posture:
   and a login of the same person share a profile, linking your own login to your
   own employment still works. (3) A re-link (changing or removing an existing
   link) is audited at `critical` (a first link stays `warning`) with the before
-  and after login UUIDs and no free text, and, when the employment already has
-  attendance events, needs the CONDITIONAL step-up of ADR-0141 section 4: a
-  caller with no enrolled factor is not locked out (the audit row records
-  `stepUp: "not_enrolled"`), an enrolled caller with a stale session gets
-  `403 STEP_UP_REQUIRED`. Refusals are not stored under the Idempotency-Key, so
+  and after login UUIDs and no free text. Any change, a first link included, of
+  an employment that already has history (attendance events, a payslip whether
+  or not it is released, or an unsettled commission accrual) needs the
+  CONDITIONAL step-up of ADR-0141 section 4: a caller with a stale session gets
+  `403 STEP_UP_REQUIRED`. Every link or unlink also requires an ENROLLED factor
+  (ADR-0141 section 9): a holder of `employments.assign` without one gets
+  `403 MFA_ENROLMENT_REQUIRED`. Refusals are not stored under the Idempotency-Key, so
   the same key succeeds after a step-up. Further hardening: the three refusals each write an `account_link_refused` audit
   row (reason code and UUIDs only; the refusal is a returned `Response`, so the
   transaction commits and the row survives); a repeat "link the same login"
@@ -460,8 +463,8 @@ Known phase-1 posture:
   (`last_tenant_user_id`, `sql/228`) stays a re-link after an unlink; the
   `awcms_hr_employments_link_guard` trigger refuses a mismatched login in the
   database; and the `security:readiness` warning "Employment account links belong
-  to the employment's person" lists links made before the fix. Still open for #961: "released payslips"
-  join the history test, and the former owner is revoked from payslips there.
+  to the employment's person" lists links made before the fix. Payslip ownership
+  follows the current link (#961), so the former login loses access.
 - **`employments.read` is tenant-wide.** No `office` business scope bounds it
   in phase 1; per-office and per-manager reads (design-pack scenarios S4 and S6)
   need the scope adapter and a `manager_of` ownership reason, both later issues.
