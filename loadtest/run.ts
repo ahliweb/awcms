@@ -13,10 +13,11 @@
  * acknowledgement that this target may be loaded. The k6 setup() additionally
  * refuses a target that lacks the tenant seeded for this run.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 
+import { startResourceSampler } from "./lib/resources";
 import { startSampler } from "./lib/saturation";
 import { assessTarget } from "./lib/target-guard";
 
@@ -124,13 +125,23 @@ function k6Command(id: string): string[] {
   ];
 }
 
+// A record left by an earlier run with this id must not be reported again.
+const resourcesFile = join(outDir, runId, "resources.json");
+rmSync(resourcesFile, { force: true });
+
 const sampler = startSampler(ids.join("+"), hostname(), linkMbps, runId);
+const resourceSampler = startResourceSampler(runId, Number(startAt));
 const procs = ids.map((id) => ({
   id,
   p: Bun.spawn(k6Command(id), { stdout: "inherit", stderr: "inherit" })
 }));
 const codes = await Promise.all(procs.map((x) => x.p.exited));
 const sat = sampler.stop();
+const resources = await resourceSampler.stop();
+// No record on a machine that does not host the environment.
+if (resources.samples > 0) {
+  writeFileSync(resourcesFile, JSON.stringify(resources, null, 2));
+}
 
 // One saturation record per generator; a local fleet shares the machine, so
 // they share the figures.

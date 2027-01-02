@@ -17,6 +17,7 @@ import {
   type GeneratorResult,
   type Saturation
 } from "./lib/merge";
+import { parseResources } from "./lib/resources";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -52,12 +53,22 @@ if (cpuBasis !== "host" && cpuBasis !== "process") {
   process.exit(64);
 }
 const expected = Number(arg("generators") ?? results[0]?.totalGenerators ?? 0);
-const report = mergeResults(results, saturations, expected, {
-  maxCpuPct: Number(arg("max-cpu") ?? DEFAULT_LIMITS.maxCpuPct),
-  maxNetPct: Number(arg("max-net") ?? DEFAULT_LIMITS.maxNetPct),
-  maxDroppedRatio: DEFAULT_LIMITS.maxDroppedRatio,
-  cpuBasis
-});
+// Written by the generator host that also hosts the environment.
+const resources = files.includes("resources.json")
+  ? parseResources(readFileSync(join(dir, "resources.json"), "utf8"))
+  : null;
+const report = mergeResults(
+  results,
+  saturations,
+  expected,
+  {
+    maxCpuPct: Number(arg("max-cpu") ?? DEFAULT_LIMITS.maxCpuPct),
+    maxNetPct: Number(arg("max-net") ?? DEFAULT_LIMITS.maxNetPct),
+    maxDroppedRatio: DEFAULT_LIMITS.maxDroppedRatio,
+    cpuBasis
+  },
+  resources
+);
 writeFileSync(join(dir, "merged.json"), JSON.stringify(report, null, 2));
 console.log(renderReport(report));
 process.exit(report.accepted ? 0 : 1);
