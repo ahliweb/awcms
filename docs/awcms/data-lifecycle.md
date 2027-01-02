@@ -253,7 +253,7 @@ Two limits to plan for:
 ### Definer purges (Issue #1397)
 
 The rows of these tables are deleted through functions, not with a right of the
-job role (`sql/1610`, `sql/1620`): removed SSO providers with their external
+job role (`sql/1610`, `sql/1620`, `sql/1630`): removed SSO providers with their external
 identity links and removed tenant domains (180 days after `deleted_at`) and
 module health checks (90 days after `checked_at`).
 
@@ -282,10 +282,17 @@ module health checks (90 days after `checked_at`).
   request refers to the provider. A removed domain stays while a website source
   lists it.
 - **Holds.** A legal hold on the descriptor or on the tenant stops the two tenant
-  purges; for providers, `identity_access.auth_providers` also covers the links.
-  It is asked twice: by the engine under the tenant's retention lock, and by the
-  purge function itself, so a direct call deletes nothing of a held tenant. A
-  link of a person whose processing is restricted, or who asked for it, also
+  purges; for providers, that covers the links too. It is asked twice: by the
+  engine under the tenant's retention lock, and by the purge function itself, so
+  a direct call deletes nothing of a held tenant.
+- **Identity data holds** (owner decision of 2 January 2027, `sql/1630`). The
+  links are identity data, so any active hold on an `identity_access.*` key (for example `identity_access.sessions` or `identity_access.auth_providers`) or on the tenant
+  keeps them, as it does for account erasure. A kept
+  link keeps its provider. A provider without a link still waits only for a hold
+  on `identity_access.auth_providers` or on the tenant. Such a hold is applied by
+  the functions: the purge leaves the links, and the dry run counts them and
+  their providers as held.
+- A link of a person whose processing is restricted, or who asked for it, also
   stays ([ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)),
   and so does its provider; the other links still go. A link whose identity is
   not found in the tenant stays. The other rows of these tables name a person
@@ -303,7 +310,7 @@ module health checks (90 days after `checked_at`).
   functions, their floors and their holds do not constrain that.
 - A `NULL` cutoff is refused.
 
-**Deploy step for `sql/1610` and `sql/1620`: hold the purge until you have
+**Deploy step for `sql/1610`, `sql/1620` and `sql/1630`: hold the purge until you have
 looked,** with the same five steps as for `sql/1430` above. The first run deletes
 every provider removed more than 180 days ago with its external identity links,
 every domain removed that long ago that nothing lists, and every health check
@@ -315,11 +322,10 @@ Before you resume it:
 
 - **Check the legal holds of every tenant.** List the active holds
   (`GET /api/v1/data-lifecycle/legal-holds?status=active`, or the Data Lifecycle
-  screen) and look at each one on an `identity_access.*` or
-  `profile_identity.*` key. Only a hold on `identity_access.auth_providers` or on
-  the whole tenant keeps these links, although the account retention passes read
-  the other keys as covering identity data. Where the links have to stay, create
-  a hold on `identity_access.auth_providers`.
+  screen). With `sql/1630` applied, a hold on the whole tenant or on an
+  `identity_access.*` key (such as `identity_access.sessions` or
+  `identity_access.auth_providers`) keeps these links, so no extra hold is needed
+  for them.
 - **Run the display-name backfill first if it is still pending**
   (`bun run identity-access:sso-jit-display-name:backfill`, then `--commit`). It
   finds the accounts of SSO first sign-ins through their links (see

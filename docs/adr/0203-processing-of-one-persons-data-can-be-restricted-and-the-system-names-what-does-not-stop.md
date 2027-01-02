@@ -242,7 +242,8 @@ changes and the caller retries.
   applies: the link of a restricted person stays, found through its identity and profile,
   and so does the provider. The others still go. A link whose identity cannot be found
   stays. The condition is inside the purge function, before its `LIMIT`, and the dry run
-  counts those rows as held.
+  counts those rows as held. Apart from restrictions, any active legal hold on identity
+  data keeps the links too (owner decision of 2 January 2027, `sql/1630`).
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume

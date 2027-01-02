@@ -5,7 +5,7 @@ description: Modul data_lifecycle SUDAH di-port ke repo ini (ADR-0037, dari awcm
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:e0f3badf61d5186a37d13c0bd596f5401fba06d8134348b8d74438ae860f1947 -->
+<!-- i18n-source-hash: sha256:97c13a775069e69305a2883127f87f25450159a2258e105c4612a3559b2840c1 -->
 
 # AWCMS — Data Lifecycle (Registry, Legal Hold, Dry-Run, Archive/Purge)
 
@@ -134,7 +134,8 @@ ownership matrix — "no shared-table write").
      Fungsi itu yang memutuskan baris mana yang boleh dihapus dan memegang batas
      umur; `sql/1610` adalah polanya (`sql/1620` menambah baris tertaut dan
      penahanan per orang, dengan hitungan opsional `heldCountFunction` dan
-     `linkedCountFunction`), dan
+     `linkedCountFunction`; `sql/1630` membuat legal hold atas
+     data identitas menahan baris tertautnya), dan
      `scripts/lib/definer-purge-readiness.ts` mem-pin fungsi dan peran
      pemiliknya.
 

@@ -1,7 +1,7 @@
 /**
  * Issue #1397. The purge runs as `awcms_worker`, which holds no right on these
- * tables, so the functions of sql/1610 and sql/1620, their guards and their
- * floors are what is tested. Ages use the database clock. Rows are seeded with
+ * tables, so the functions of sql/1610, sql/1620 and sql/1630, their guards and
+ * their floors are what is tested. Ages use the database clock. Rows are seeded with
  * the foreign keys suspended: no parent is under test here, except the identity
  * of a link, which the purge reads. Gated on `DATABASE_URL` (harness section
  * Gating).
@@ -470,13 +470,75 @@ suite("definer retention purges (#1397)", () => {
     });
   }
 
+  for (const key of [
+    "identity_access.sessions",
+    "profile_identity.profiles",
+    "identity_access.auth_providers",
+    null
+  ]) {
+    workerTest(
+      `a hold on ${key ?? "the whole tenant"} keeps links`,
+      async () => {
+        const linked = await provider(400);
+        const link = await linkedIdentity(linked);
+        const empty = await provider(400);
+        await legalHold(key);
+
+        const count = async (suffix: string) =>
+          (
+            await asWorker(
+              `SELECT awcms_auth_providers_retention_${suffix}('${TENANT}', now()) AS result`
+            )
+          )[0]!.result;
+
+        // The link and its provider. The dry run of the engine adds the rest
+        // under a hold that covers providers.
+        expect(await count("held_count")).toBe(2);
+        expect((await run()).descriptorFailures).toEqual([]);
+
+        expect(await present("awcms_external_identities", [link])).toEqual([
+          link
+        ]);
+        // A provider without a link waits only for its own hold rule.
+        const coversProviders =
+          key === null || key === "identity_access.auth_providers";
+
+        expect(await present("awcms_auth_providers", [linked, empty])).toEqual(
+          coversProviders ? [linked, empty] : [linked]
+        );
+      }
+    );
+  }
+
+  workerTest("the audit row states the deleted links", async () => {
+    const removed = await provider(181);
+    await linkedIdentity(removed);
+    await linkedIdentity(removed);
+
+    expect((await run()).descriptorFailures).toEqual([]);
+
+    const rows = (await getAdminSql()`
+      SELECT (attributes->>'purgedCount')::int AS purged,
+             (attributes->>'purgedLinkedCount')::int AS linked
+      FROM awcms_audit_events
+      WHERE tenant_id = ${TENANT}
+        AND resource_type = 'identity_access.auth_providers'
+    `) as { purged: number; linked: number }[];
+
+    expect(rows.map(({ purged, linked }) => ({ purged, linked }))).toEqual([
+      { purged: 3, linked: 2 }
+    ]);
+  });
+
   workerTest("a hold on another descriptor keeps nothing here", async () => {
     const removedProvider = await provider(400);
+    const link = await linkedIdentity(removedProvider);
     const removedDomain = await domain(400);
     await legalHold("blog_content.blog_redirects");
 
     await purgeDirectly();
 
+    expect(await present("awcms_external_identities", [link])).toEqual([]);
     expect(await present("awcms_auth_providers", [removedProvider])).toEqual(
       []
     );

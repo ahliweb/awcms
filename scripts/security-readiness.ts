@@ -19456,7 +19456,7 @@ export async function checkSyncNodeKeyAccess(): Promise<SecurityCheckResult> {
   }
 }
 
-/** Every pin of sql/1610 and sql/1620: per table, the owner role and its functions. */
+/** Every pin of sql/1610, sql/1620 and sql/1630: per table, the owner role and its functions. */
 export async function findDefinerRetentionPurgeFindings(
   db: Bun.SQL
 ): Promise<string[]> {
