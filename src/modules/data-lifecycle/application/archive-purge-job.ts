@@ -22,8 +22,8 @@
  *   limit, and which old rows may go: `purgeableRows`, Issue #2434) — never
  *   touching a table without that contract (ADR-0013 §6).
  * - `"definer"` — purge only, through the two SECURITY DEFINER functions the
- *   descriptor names (`definer-purge.ts`): the job's role may not delete the
- *   rows itself. A `global` one runs once per run, outside the tenant loop, and
+ *   descriptor names (`definer-purge.ts`): `awcms_worker` holds no right on the
+ *   table itself. A `global` one runs once per run, outside the tenant loop, and
  *   records no run row (that table is per tenant); a log line reports it.
  *
  * Legal hold is re-checked at the START of every batch pass (fresh

@@ -19473,7 +19473,7 @@ export async function findDefinerRetentionPurgeFindings(
   return findings;
 }
 
-/** Issue #1397: the purges no runtime role may run with its own DELETE. */
+/** Issue #1397: the purges `awcms_worker` runs without a right on the table. */
 export async function checkDefinerRetentionPurges(): Promise<SecurityCheckResult> {
   const name = "Definer retention purges: functions and owner roles pinned";
   const severity: CheckSeverity = "critical";

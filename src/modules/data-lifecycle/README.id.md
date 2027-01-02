@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a4c9c12504069bd251ae9563482cf7a9ffd9e3c2ad20c8cad2e6b1a02c19daa0 -->
+<!-- i18n-source-hash: sha256:0a0f76f94bace7d01781a06b8658fc211c05b5a9ac4ce68a8448fd1adc5f11ca -->
 
 # Data Lifecycle
 
@@ -104,7 +104,8 @@ diubah.
   dan memegang batas umur, sehingga deskriptor tidak mendeklarasikan
   `purgeableRows`, `restrictionHolds`, `existingAdopter`, maupun arsip. Hanya mode
   ini yang boleh `scope: "global"` dan berefek: engine menjalankannya sekali per
-  run job, dan ia tidak boleh mendeklarasikan legal hold yang berlaku. Gerbang
+  run job, ia tidak boleh mendeklarasikan legal hold yang berlaku, dan hold yang
+  menyebutnya ditolak. Fungsi purge tenant juga menanyakan hold aktif sendiri. Gerbang
   `data-lifecycle:worker-grants:check` menagih fungsi itu di migrasi, dan
   `security:readiness` mem-pin fungsi beserta peran pemiliknya
   (`scripts/lib/definer-purge-readiness.ts`).
@@ -216,6 +217,10 @@ digerbangi permission, wajib ber-`Idempotency-Key`, dan diaudit `critical`.
 (`identity-access/domain/access-control.ts`).
 
 **Register tidak bisa diubah atau dihapus oleh role runtime** (Issue #1918, `sql/710`, gerbang untuk ADR-0185 S5): setiap jalur purge dan anonimisasi berkonsultasi ke `awcms_data_lifecycle_legal_holds`, sehingga lantai yang bertumpu pada baris yang bisa ditulis `awcms_app` bukan lantai. `awcms_app` memegang `SELECT`, `INSERT` dan `UPDATE` tanpa `DELETE`, dan tiga trigger baris menjadikan tabel ini mesin status yang mengikat setiap role, termasuk owner dan superuser: `BEFORE DELETE` menolak mutlak (hold dilepas, tidak pernah dihapus); `BEFORE INSERT` mewajibkan hold lahir `active` tanpa stempel release dan mengecap `created_at`/`updated_at` dari jam database; `BEFORE UPDATE` hanya mengizinkan hold `active` berpindah ke `released`, dengan hanya mengubah `status`, `released_by`, `released_at`, `release_reason` dan `updated_at` (sehingga `descriptor_key`, `starts_at`, `ends_at` dan sisa cakupan tidak dapat digeser), dan mengecap `released_at` dari jam database (`clock_timestamp()`; nilai kiriman penulis diabaikan, sehingga release tidak bisa di-backdate maupun diberi tanggal masa depan); hold `released` bersifat final (tidak bisa dihidupkan lagi, stempel tidak bisa ditulis ulang). **Memperpanjang hold berarti membuat hold baru DULU, baru melepas yang lama**: `ends_at` tidak bisa diedit, dan melepas lebih dulu membuka celah saat data tidak terlindungi. `security:readiness` mem-pin isi ketiga trigger secara persis, himpunan trigger tabel dan matriks grant `awcms_app`, lalu memeriksa perilakunya dalam transaksi ber-rollback sebagai `awcms_app` (`checkLegalHoldIntegrity`). Tidak tercakup: trigger tidak menyala pada jalur operator `session_replication_role = replica`, dan `TRUNCATE` bukan peristiwa baris (superuser atau owner tabel tetap dapat `TRUNCATE`).
+
+Hold berlaku per tenant, sehingga tidak dapat menjangkau tabel `scope: "global"`:
+hold baru yang menyebut deskriptor global dengan `legalHold.applicable: false`
+ditolak (`collectHoldableLifecycleDescriptorKeys`, Isu #1397).
 
 ## Retensi register legal hold (Issue #1696, epik #1397)
 

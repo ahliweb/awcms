@@ -132,10 +132,11 @@ function healthCheck(age: number) {
   });
 }
 
-function legalHold(descriptorKey: string) {
+/** `null` is a hold on the whole tenant. */
+function legalHold(descriptorKey: string | null) {
   return insert("awcms_data_lifecycle_legal_holds", {
     tenant_id: text(TENANT),
-    descriptor_key: text(descriptorKey),
+    descriptor_key: descriptorKey === null ? "NULL" : text(descriptorKey),
     scope_description: text("test"),
     reason: text("test"),
     authority_reference: text("test"),
@@ -275,6 +276,74 @@ suite("definer retention purges (#1397)", () => {
     ]);
     expect(await present("awcms_tenant_domains", [heldDomain])).toEqual([
       heldDomain
+    ]);
+  });
+
+  const purgeDirectly = async () => {
+    for (const name of [
+      "awcms_auth_providers_retention_purge",
+      "awcms_tenant_domains_retention_purge"
+    ]) {
+      await asWorker(`SELECT ${name}('${TENANT}', now(), 1000) AS result`);
+    }
+  };
+
+  for (const [kind, keys] of [
+    [
+      "on the descriptors",
+      ["identity_access.auth_providers", "tenant_domain.tenant_domains"]
+    ],
+    ["on the whole tenant", [null]]
+  ] as const) {
+    workerTest(`a direct call keeps held rows: a hold ${kind}`, async () => {
+      const heldProvider = await provider(400);
+      const heldDomain = await domain(400);
+      for (const key of keys) await legalHold(key);
+
+      await purgeDirectly();
+
+      expect(await present("awcms_auth_providers", [heldProvider])).toEqual([
+        heldProvider
+      ]);
+      expect(await present("awcms_tenant_domains", [heldDomain])).toEqual([
+        heldDomain
+      ]);
+    });
+  }
+
+  workerTest("a hold on another descriptor keeps nothing here", async () => {
+    const removedProvider = await provider(400);
+    const removedDomain = await domain(400);
+    await legalHold("blog_content.blog_redirects");
+
+    await purgeDirectly();
+
+    expect(await present("awcms_auth_providers", [removedProvider])).toEqual(
+      []
+    );
+    expect(await present("awcms_tenant_domains", [removedDomain])).toEqual([]);
+  });
+
+  workerTest("a NULL cutoff is refused", async () => {
+    const removed = await provider(400);
+    const check = await healthCheck(400);
+
+    for (const call of [
+      `awcms_auth_providers_retention_count('${TENANT}', NULL)`,
+      `awcms_auth_providers_retention_purge('${TENANT}', NULL, 1000)`,
+      `awcms_tenant_domains_retention_count('${TENANT}', NULL)`,
+      `awcms_tenant_domains_retention_purge('${TENANT}', NULL, 1000)`,
+      "awcms_module_health_checks_retention_count(NULL)",
+      "awcms_module_health_checks_retention_purge(NULL, 1000)"
+    ]) {
+      await expect(asWorker(`SELECT ${call} AS result`)).rejects.toThrow(
+        /cutoff/
+      );
+    }
+
+    expect(await present("awcms_auth_providers", [removed])).toEqual([removed]);
+    expect(await present("awcms_module_health_checks", [check])).toEqual([
+      check
     ]);
   });
 

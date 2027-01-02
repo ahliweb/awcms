@@ -17,7 +17,10 @@ export const MODULE_HEALTH_PURGER_ROLE = "awcms_module_health_purger";
 export const AUTH_PROVIDER_PURGER_COLUMN_GRANTS = {
   awcms_auth_providers: { SELECT: ["deleted_at", "id", "tenant_id"] },
   awcms_external_identities: { SELECT: ["provider_id", "tenant_id"] },
-  awcms_oidc_auth_requests: { SELECT: ["provider_id", "tenant_id"] }
+  awcms_oidc_auth_requests: { SELECT: ["provider_id", "tenant_id"] },
+  awcms_data_lifecycle_legal_holds: {
+    SELECT: ["descriptor_key", "status", "tenant_id"]
+  }
 } as const;
 
 /** sql/1610: never the hostname, never the verification token. */
@@ -25,6 +28,9 @@ export const TENANT_DOMAIN_PURGER_COLUMN_GRANTS = {
   awcms_tenant_domains: { SELECT: ["deleted_at", "id", "tenant_id"] },
   awcms_engagement_source_domains: {
     SELECT: ["tenant_domain_id", "tenant_id"]
+  },
+  awcms_data_lifecycle_legal_holds: {
+    SELECT: ["descriptor_key", "status", "tenant_id"]
   }
 } as const;
 
@@ -84,9 +90,9 @@ export const DEFINER_PURGE_BOUNDARIES: readonly DefinerPurgeBoundary[] = [
       "uuid,",
       {
         count:
-          "54bae630df3e2a51fcd642f34e940b947bb9885558c8ecd14de04303844e4fb1",
+          "1eaa01d5605a40bbabad38c227fb415eb2f1cf3679e521d9a59b2d299ae2a0d3",
         purge:
-          "7117c88b5f05ded3b0927e789b5b2ad9bed3fef2ffa1686e666a56eb9ec87f04"
+          "8da0db937d313bed2d7bd4583d2a26061a017bcaa8a1451825d574e19c33dbbe"
       }
     )
   },
@@ -100,9 +106,9 @@ export const DEFINER_PURGE_BOUNDARIES: readonly DefinerPurgeBoundary[] = [
       "uuid,",
       {
         count:
-          "bf93e80eadfa32a89cca5af50fbaf1bb727d5190d19d3e20e167f27b55862da7",
+          "ed9101f9afd832fc1ac5b87f1ef3694132d7772e628a06ace6dc28c7bc0d09a8",
         purge:
-          "312e9bd3bce03db4a06d3ad1e65ec7ec5c5f4033aaeb53acc0ce06e610cd685d"
+          "4b6be008a2e7dc5a92cc3d4d136fdd1c496761c189a9ddb03b3834b272ad3658"
       }
     )
   },
@@ -116,9 +122,9 @@ export const DEFINER_PURGE_BOUNDARIES: readonly DefinerPurgeBoundary[] = [
       "",
       {
         count:
-          "b1347d63cff55dc973893caf0dfcbdf44a98e8b98855f45c164fa4141b1fde76",
+          "22ae642f1dbcb63235330ba264a92c74aa8495a0f6907b4ed81eb92117abc1d2",
         purge:
-          "3e469d2488f133bea097b5dd9f29b80a910806862956381d2d9806f0a3cbb52c"
+          "68100321393ee645813d4377ab3668470b424214bcc42ace16bb99f6dc1fdca8"
       }
     )
   }

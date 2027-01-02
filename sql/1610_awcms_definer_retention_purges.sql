@@ -23,8 +23,13 @@
 --      `awcms_app`, which runs the dry run and the job where no worker login is
 --      configured (it holds DELETE on these tables since sql/019 anyway).
 --
--- A legal hold is checked by the engine, under the tenant's retention lock, in
--- the transaction that calls the purge.
+-- A legal hold is checked twice: by the engine, under the tenant's retention
+-- lock, in the transaction that calls the purge; and by each tenant purge
+-- function itself, so a direct call deletes nothing of a held tenant. A count
+-- function does not ask: the dry run reports held rows as held. The global
+-- health table has no tenant, so no hold reaches it.
+--
+-- A NULL cutoff is refused: LEAST ignores NULL and would answer the floor.
 --
 -- The ciphertext of a removed SSO provider is already gone (sql/1450).
 --
@@ -78,12 +83,16 @@ GRANT SELECT (provider_id, tenant_id)
   ON awcms_external_identities TO awcms_auth_provider_purger;
 GRANT SELECT (provider_id, tenant_id)
   ON awcms_oidc_auth_requests TO awcms_auth_provider_purger;
+GRANT SELECT (descriptor_key, status, tenant_id)
+  ON awcms_data_lifecycle_legal_holds TO awcms_auth_provider_purger;
 
 GRANT SELECT (deleted_at, id, tenant_id)
   ON awcms_tenant_domains TO awcms_tenant_domain_purger;
 GRANT DELETE ON awcms_tenant_domains TO awcms_tenant_domain_purger;
 GRANT SELECT (tenant_domain_id, tenant_id)
   ON awcms_engagement_source_domains TO awcms_tenant_domain_purger;
+GRANT SELECT (descriptor_key, status, tenant_id)
+  ON awcms_data_lifecycle_legal_holds TO awcms_tenant_domain_purger;
 
 GRANT SELECT (checked_at, id)
   ON awcms_module_health_checks TO awcms_module_health_purger;
@@ -111,6 +120,11 @@ BEGIN
     RAISE EXCEPTION
       'awcms_auth_providers_retention_count: the tenant argument must match the session tenant context'
       USING ERRCODE = '42501';
+  END IF;
+
+  IF p_cutoff IS NULL THEN
+    RAISE EXCEPTION 'awcms_auth_providers_retention_count: the cutoff must not be NULL'
+      USING ERRCODE = '22004';
   END IF;
 
   SELECT count(*)::integer INTO v_count
@@ -155,9 +169,21 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF p_cutoff IS NULL THEN
+    RAISE EXCEPTION 'awcms_auth_providers_retention_purge: the cutoff must not be NULL'
+      USING ERRCODE = '22004';
+  END IF;
+
   DELETE FROM awcms_auth_providers p
   WHERE p.tenant_id = p_tenant_id
     AND p.deleted_at < v_cutoff
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_data_lifecycle_legal_holds h
+      WHERE h.tenant_id = p_tenant_id
+        AND h.status = 'active'
+        AND (h.descriptor_key IS NULL
+             OR h.descriptor_key = 'identity_access.auth_providers')
+    )
     AND p.id IN (
       SELECT d.id FROM awcms_auth_providers d
       WHERE d.tenant_id = p_tenant_id
@@ -204,6 +230,11 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF p_cutoff IS NULL THEN
+    RAISE EXCEPTION 'awcms_tenant_domains_retention_count: the cutoff must not be NULL'
+      USING ERRCODE = '22004';
+  END IF;
+
   SELECT count(*)::integer INTO v_count
   FROM awcms_tenant_domains t
   WHERE t.tenant_id = p_tenant_id
@@ -242,9 +273,21 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF p_cutoff IS NULL THEN
+    RAISE EXCEPTION 'awcms_tenant_domains_retention_purge: the cutoff must not be NULL'
+      USING ERRCODE = '22004';
+  END IF;
+
   DELETE FROM awcms_tenant_domains t
   WHERE t.tenant_id = p_tenant_id
     AND t.deleted_at < v_cutoff
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_data_lifecycle_legal_holds h
+      WHERE h.tenant_id = p_tenant_id
+        AND h.status = 'active'
+        AND (h.descriptor_key IS NULL
+             OR h.descriptor_key = 'tenant_domain.tenant_domains')
+    )
     AND t.id IN (
       SELECT d.id FROM awcms_tenant_domains d
       WHERE d.tenant_id = p_tenant_id
@@ -277,6 +320,11 @@ DECLARE
   v_cutoff timestamptz := LEAST(p_cutoff, now() - interval '90 days');
   v_count integer;
 BEGIN
+  IF p_cutoff IS NULL THEN
+    RAISE EXCEPTION 'awcms_module_health_checks_retention_count: the cutoff must not be NULL'
+      USING ERRCODE = '22004';
+  END IF;
+
   SELECT count(*)::integer INTO v_count
   FROM awcms_module_health_checks h
   WHERE h.checked_at < v_cutoff;
@@ -300,6 +348,11 @@ DECLARE
   v_limit integer := LEAST(GREATEST(coalesce(p_limit, 0), 0), 1000);
   v_count integer;
 BEGIN
+  IF p_cutoff IS NULL THEN
+    RAISE EXCEPTION 'awcms_module_health_checks_retention_purge: the cutoff must not be NULL'
+      USING ERRCODE = '22004';
+  END IF;
+
   DELETE FROM awcms_module_health_checks h
   WHERE h.id IN (
     SELECT d.id FROM awcms_module_health_checks d

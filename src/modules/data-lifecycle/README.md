@@ -95,7 +95,8 @@ itself duplicated into a mutable settings table.
   functions decide which rows may go and hold the age floor, so the descriptor
   declares no `purgeableRows`, no `restrictionHolds`, no `existingAdopter` and no
   archive. Only this mode may be `scope: "global"` with an effect: the engine runs
-  it once per job run, and it cannot declare an applicable legal hold. The gate
+  it once per job run, it cannot declare an applicable legal hold, and a hold that
+  names it is refused. A tenant purge function asks for an active hold itself too. The gate
   `data-lifecycle:worker-grants:check` asks the migrations for the functions, and
   `security:readiness` pins them and their owner roles
   (`scripts/lib/definer-purge-readiness.ts`).
@@ -200,6 +201,10 @@ permission-gated, `Idempotency-Key`-required, and audited `critical`. `release`
 is a high-risk `AccessAction` (`identity-access/domain/access-control.ts`).
 
 **The register cannot be edited or erased by the runtime role** (Issue #1918, `sql/710`, a gate for ADR-0185 S5): every purge and anonymisation path consults `awcms_data_lifecycle_legal_holds`, so a floor that rested on a row `awcms_app` could write would be no floor. `awcms_app` holds `SELECT`, `INSERT` and `UPDATE` and no `DELETE`, and three row triggers make the table a state machine that binds every role, the owner and a superuser included: `BEFORE DELETE` refuses outright (a hold is released, never erased); `BEFORE INSERT` requires a hold to be born `active` with no release stamp and stamps `created_at`/`updated_at` from the database clock; `BEFORE UPDATE` lets an `active` hold move only to `released`, changing only `status`, `released_by`, `released_at`, `release_reason` and `updated_at` (so `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be moved), and stamps `released_at` from the database clock (`clock_timestamp()`; the value the writer sent is ignored, so a release can be neither back-dated nor future-dated); a `released` hold is final (no revival, no rewritten stamp). **Extending a hold means creating the new hold FIRST and only then releasing the old one**: there is no edit of `ends_at`, and releasing first would leave a window in which the data is not frozen. `security:readiness` pins the three trigger bodies exactly, the exact trigger set of the table and the `awcms_app` grant matrix, and probes the behaviour in a rolled-back transaction as `awcms_app` (`checkLegalHoldIntegrity`). Not covered: the triggers do not fire under the operator path `session_replication_role = replica`, and `TRUNCATE` is not a row event (a superuser or the table owner can still `TRUNCATE`).
+
+A hold is per tenant, so it cannot reach a `scope: "global"` table: a new hold
+that names a global descriptor with `legalHold.applicable: false` is refused
+(`collectHoldableLifecycleDescriptorKeys`, Issue #1397).
 
 ## Retention of the legal-hold register (Issue #1696, epic #1397)
 

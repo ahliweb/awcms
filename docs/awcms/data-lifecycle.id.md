@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:d00c26b019a92ec7275b7319f51405476331dacfea50f788b2c169e0e36f6974 -->
+<!-- i18n-source-hash: sha256:60e34a80cb48a7e09c96df0a5a03125c47f190ff4ab88dccb66930e5e56e08b1 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -232,8 +232,8 @@ Dua yang terakhir adalah purge definer (lihat di bawah).
   penempatan. Semua revisi page disimpan.
 - **Health check modul, 90 hari** setelah `checked_at`
   (`module_management.module_health_checks`, purge definer). Ini satu tabel
-  global tanpa kolom tenant, sehingga berjalan sekali per run job, dan legal hold
-  tenant tidak berlaku atasnya.
+  global tanpa kolom tenant, sehingga berjalan sekali per run job. Tidak ada
+  legal hold yang menjangkaunya (lihat "Legal hold").
 - Riwayat workflow tidak dipurge mesin ini: ia punya job sendiri, dan `sql/1480`
   menetapkan periodenya 1.825 hari (lihat "Catatan persetujuan workflow").
 
@@ -280,11 +280,17 @@ health check modul (90 hari setelah `checked_at`).
   tetap ada. Domain yang dihapus tetap ada selama masih dicantumkan sumber
   website.
 - **Hold.** Legal hold atas deskriptor atau tenant menghentikan kedua purge
-  tenant. Permintaan pembatasan pemrosesan tidak ditanyakan: baris-baris ini hanya
+  tenant. Hold ditanyakan dua kali: oleh engine di bawah kunci retensi tenant, dan
+  oleh fungsi purge itu sendiri, sehingga panggilan langsung tidak menghapus apa
+  pun milik tenant yang ditahan. Fungsi hitung tidak menanyakannya, sehingga dry
+  run melaporkan baris yang ditahan sebagai ditahan. Permintaan pembatasan pemrosesan tidak ditanyakan: baris-baris ini hanya
   menyebut orang sebagai administrator yang bertindak, dan ADR-0203 menahan untuk
   pelaku hanya pada tiga riwayat yang diarsipkan.
 - `awcms_app` juga boleh menjalankan fungsi itu: ia melayani API dry-run, dan job
-  tersambung sebagai peran itu bila `WORKER_DATABASE_URL` tidak diatur.
+  tersambung sebagai peran itu bila `WORKER_DATABASE_URL` tidak diatur. Peran itu
+  juga masih memegang `DELETE`-nya sendiri atas ketiga tabel (default privilege
+  `sql/019`); fungsi, batas umur, dan hold-nya tidak membatasi hak itu.
+- Cutoff `NULL` ditolak.
 
 **Langkah deploy untuk `sql/1610`: tahan purge sampai Anda melihat hasilnya,**
 dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run pertama
@@ -734,6 +740,14 @@ nilai field itu (mencegah modul pemilik mendeklarasikan tabelnya sendiri
 legal hold ini adalah mekanisme yang relevan saat ada audit pajak atau
 sengketa ketenagakerjaan yang mewajibkan preservasi data melebihi
 retensi rutin.
+
+**Tabel global berada di luar hold.** Sebuah hold milik satu tenant, sedangkan
+tabel `scope: "global"` tidak punya tenant. Hold baru yang menyebut deskriptor
+global dengan `legalHold.applicable: false`
+(`module_management.module_health_checks`,
+`identity_access.public_form_challenge_burns`) ditolak dengan `400`, dan layar
+tidak menawarkannya. Hold seluruh tenant pun tidak menjangkau tabel semacam itu:
+salin yang harus disimpan.
 
 **Default-deny release**: `data_lifecycle.legal_hold.create` dan
 `data_lifecycle.legal_hold.release` adalah permission TERPISAH — role

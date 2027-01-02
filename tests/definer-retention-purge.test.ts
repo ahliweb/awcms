@@ -31,6 +31,8 @@ import type {
 } from "../src/modules/_shared/module-contract";
 import { runDataLifecycleArchivePurge } from "../src/modules/data-lifecycle/application/archive-purge-job";
 import { planLifecycleDryRun } from "../src/modules/data-lifecycle/application/dry-run-planner";
+import { createLegalHold } from "../src/modules/data-lifecycle/application/legal-hold-service";
+import { collectHoldableLifecycleDescriptorKeys } from "../src/modules/data-lifecycle/domain/infrastructure-lifecycle-registry";
 import type { ArchivePort } from "../src/modules/data-lifecycle/domain/archive-port";
 import { validateLifecycleRegistry } from "../src/modules/data-lifecycle/domain/lifecycle-registry";
 import { purgeCandidates } from "../src/modules/data-lifecycle/domain/purgeable-rows";
@@ -346,6 +348,58 @@ describe("the engine", () => {
   });
 });
 
+describe("a legal hold and a global table", () => {
+  const GLOBAL_WITHOUT_HOLD = [
+    "module_management.module_health_checks",
+    "identity_access.public_form_challenge_burns"
+  ];
+
+  test.each(GLOBAL_WITHOUT_HOLD)(
+    "a hold that names %s is refused before any statement",
+    async (descriptorKey) => {
+      const log: string[] = [];
+      const tx = ((strings: TemplateStringsArray) => {
+        log.push(strings.join("?"));
+        return Promise.resolve([]);
+      }) as unknown as Bun.SQL;
+
+      const result = await createLegalHold(tx, TENANT, TENANT, {
+        descriptorKey,
+        scopeDescription: "Health history of the instance",
+        reason: "A regulator asked us to keep these rows",
+        authorityReference: "REF-1",
+        endsAt: null
+      });
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.errors.map((error) => error.field)).toEqual([
+          "descriptorKey"
+        ]);
+        expect(result.errors[0]!.message).toContain("global");
+      }
+      expect(log).toEqual([]);
+    }
+  );
+
+  test("the keys a hold can name leave those out and keep the rest", () => {
+    const keys = collectHoldableLifecycleDescriptorKeys(listModules());
+
+    for (const key of GLOBAL_WITHOUT_HOLD) expect(keys).not.toContain(key);
+    expect(keys).toContain("identity_access.auth_providers");
+    expect(keys).toContain("tenant_domain.tenant_domains");
+    expect(keys).toContain("edge_cache.purges");
+  });
+
+  test("the hold picker of the screen offers only those keys", () => {
+    const page = readFileSync("src/pages/admin/data-lifecycle.astro", "utf8");
+
+    expect(page).toContain(
+      "const holdTargetKeys = collectHoldableLifecycleDescriptorKeys("
+    );
+  });
+});
+
 describe("sql/1610", () => {
   test("gives the worker no table privilege", () => {
     expect(STATEMENTS).not.toMatch(
@@ -390,6 +444,33 @@ describe("sql/1610", () => {
       expect(providers).toContain("awcms_oidc_auth_requests");
       expect(bodyOf(`awcms_tenant_domains_retention_${verb}`)).toContain(
         "awcms_engagement_source_domains"
+      );
+    }
+  });
+
+  test("refuses a NULL cutoff, which LEAST would read as the floor", () => {
+    for (const boundary of DEFINER_PURGE_BOUNDARIES) {
+      for (const pin of boundary.functions) {
+        const name = pin.signature.split("(")[0]!;
+
+        expect(flat(bodyOf(name)), name).toMatch(
+          /IF p_cutoff IS NULL THEN RAISE EXCEPTION '[^']+' USING ERRCODE = '22004'; END IF;/
+        );
+      }
+    }
+  });
+
+  test("a tenant purge function asks for an active legal hold itself", () => {
+    for (const { key, table } of EXPECTED.filter((entry) => entry.hold)) {
+      expect(flat(bodyOf(`${table}_retention_purge`))).toContain(
+        "AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h " +
+          "WHERE h.tenant_id = p_tenant_id AND h.status = 'active' " +
+          `AND (h.descriptor_key IS NULL OR h.descriptor_key = '${key}') )`
+      );
+      // The count keeps held rows, so a dry run can report them as held.
+      expect(bodyOf(`${table}_retention_count`)).not.toContain("legal_holds");
+      expect(boundaryOf(table).grants.awcms_data_lifecycle_legal_holds).toEqual(
+        { SELECT: ["descriptor_key", "status", "tenant_id"] }
       );
     }
   });

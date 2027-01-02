@@ -8854,7 +8854,7 @@ Gated by data_lifecycle.legal_hold.read. Optionally filtered by status/descripto
 - **operationId**: `dataLifecycleLegalHoldsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by data_lifecycle.legal_hold.create. High-risk mutation: requires Idempotency-Key, reason-required (min 10 chars), audited critical. Creating a hold does NOT grant the ability to release one (default-deny release).
+Gated by data_lifecycle.legal_hold.create. High-risk mutation: requires Idempotency-Key, reason-required (min 10 chars), audited critical. Creating a hold does NOT grant the ability to release one (default-deny release). A descriptorKey that is not registered, or that names a global table which takes no hold (a hold belongs to one tenant), is refused with 400.
 
 **Parameters**
 

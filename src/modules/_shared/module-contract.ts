@@ -1390,8 +1390,10 @@ export type LifecycleRetentionClass =
  * tenant column, cursor column, batch limit — all declared right here, by the
  * owner, so this is never an unsanctioned cross-module schema access).
  * `"definer"` — `data_lifecycle` purges the table, but only through two SECURITY
- * DEFINER functions of a migration (`definerPurge`), because no runtime role may
- * delete its rows itself; the functions hold the condition and the age floor.
+ * DEFINER functions of a migration (`definerPurge`), so that the job gets no
+ * right on the table: `awcms_worker` may only execute the two functions
+ * (`awcms_app` keeps whatever it already holds). The functions hold the
+ * condition and the age floor.
  */
 export type LifecycleExecutionMode = "delegated" | "generic" | "definer";
 
@@ -1462,7 +1464,9 @@ export type LifecycleLegalHoldPolicy = {
    * to decide whether an ACTUAL hold record applies — a hold record (a human,
    * permission-gated, audited action) targeting this descriptor's `key`, or a
    * tenant-wide hold (`descriptorKey: null`), always applies regardless of what
-   * this flag says. Letting `applicable: false` suppress enforcement would let
+   * this flag says. The one exception is a `global` table: a hold belongs to one
+   * tenant and cannot reach it, so `createLegalHold` refuses a hold that names a
+   * global descriptor with `applicable: false` (Issue #1397). Letting `applicable: false` suppress enforcement would let
    * an owning module silently defeat legal hold coverage for its own table by
    * declaring it "not applicable" — exactly the bypass Issue #745 forbids
    * ("cannot be silently bypassed by tenant policy").

@@ -86,9 +86,9 @@ export function softDeletedRowLifecycle(input: {
 }
 
 /**
- * `softDeletedRowLifecycle` for a table whose rows no runtime role may delete
- * itself: the same period and legal hold, purged through the two functions of
- * sql/1610, which also hold the 180-day floor.
+ * `softDeletedRowLifecycle` for a table `awcms_worker` gets no right on: the
+ * same period and legal hold, purged through the two functions of sql/1610,
+ * which also hold the 180-day floor.
  */
 export function softDeletedDefinerLifecycle(input: {
   key: string;

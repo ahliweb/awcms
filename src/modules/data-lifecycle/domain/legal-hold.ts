@@ -103,7 +103,12 @@ export function validateCreateLegalHoldInput(
    * `visit_event` for `visit_events` would silently leave data purgeable). Left
    * optional so the pure rule stays unit-testable without the registry.
    */
-  validDescriptorKeys?: readonly string[]
+  validDescriptorKeys?: readonly string[],
+  /**
+   * Of the registered keys, those a hold cannot protect
+   * (`collectHoldableLifecycleDescriptorKeys` leaves them out).
+   */
+  unholdableDescriptorKeys?: readonly string[]
 ): LegalHoldValidationError[] {
   const errors: LegalHoldValidationError[] = [];
 
@@ -169,6 +174,11 @@ export function validateCreateLegalHoldInput(
       errors.push({
         field: "descriptorKey",
         message: `descriptorKey "${input.descriptorKey}" is not a registered lifecycle descriptor — a hold scoped to an unknown key would be active yet protect nothing. Use null for a tenant-wide hold, or one of the registered descriptor keys.`
+      });
+    } else if (unholdableDescriptorKeys?.includes(input.descriptorKey)) {
+      errors.push({
+        field: "descriptorKey",
+        message: `descriptorKey "${input.descriptorKey}" names a global table that takes no legal hold. A hold belongs to one tenant, so it would be active yet protect nothing. Keep a copy of the rows instead.`
       });
     }
   }

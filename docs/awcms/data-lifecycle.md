@@ -229,8 +229,8 @@ The last two are definer purges (see below).
   page is kept.
 - **Module health checks, 90 days** after `checked_at`
   (`module_management.module_health_checks`, a definer purge). It is one global
-  table with no tenant column, so it runs once per job run, and no tenant legal
-  hold applies to it.
+  table with no tenant column, so it runs once per job run. No legal hold
+  reaches it (see "Legal hold").
 - Workflow history is not purged by this engine: it has its own job, and
   `sql/1480` set its period to 1,825 days (see "Workflow approval records").
 
@@ -274,11 +274,17 @@ after `deleted_at`) and module health checks (90 days after `checked_at`).
   linked identities, so a provider that a person ever linked stays. A removed
   domain stays while a website source lists it.
 - **Holds.** A legal hold on the descriptor or on the tenant stops the two tenant
-  purges. A request to restrict processing is not asked: these rows name a person
+  purges. It is asked twice: by the engine under the tenant's retention lock, and
+  by the purge function itself, so a direct call deletes nothing of a held
+  tenant. The count functions do not ask, so a dry run reports held rows as held.
+  A request to restrict processing is not asked: these rows name a person
   only as the administrator who acted, and ADR-0203 holds for an actor only in
   the three archived histories.
 - `awcms_app` may run the functions too: it serves the dry-run API, and the job
-  connects as it when `WORKER_DATABASE_URL` is not set.
+  connects as it when `WORKER_DATABASE_URL` is not set. It also still holds its
+  own `DELETE` on these three tables (the default privileges of `sql/019`); the
+  functions, their floors and their holds do not constrain that.
+- A `NULL` cutoff is refused.
 
 **Deploy step for `sql/1610`: hold the purge until you have looked,** with the
 same five steps as for `sql/1430` above. The first run deletes every provider and
@@ -712,6 +718,13 @@ owning module from declaring its own table "hold not applicable" to escape).
 For financial/payroll data this legal hold is the relevant mechanism when a
 tax audit or an employment dispute requires preserving data beyond routine
 retention.
+
+**A global table is outside holds.** A hold belongs to one tenant, and a
+`scope: "global"` table has no tenant. A new hold that names a global descriptor
+with `legalHold.applicable: false` (`module_management.module_health_checks`,
+`identity_access.public_form_challenge_burns`) is refused with `400`, and the
+screen does not offer it. A tenant-wide hold does not reach such a table either:
+copy what has to stay.
 
 **Default-deny release**: `data_lifecycle.legal_hold.create` and
 `data_lifecycle.legal_hold.release` are SEPARATE permissions — a role that
