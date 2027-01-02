@@ -24,7 +24,7 @@ import {
   replayNewsletterStop
 } from "../../modules/newsletter/application/subscriber-stop-replay";
 import { replayWhatsappConsentWithdrawal } from "../../modules/whatsapp-delivery/application/whatsapp-consent-replay";
-import { replayEmailSuppression } from "../../modules/email/application/suppression-replay";
+import { replayEmailSuppression } from "../../modules/email/application/suppression-directory";
 import { replayWhatsappSuppression } from "../../modules/whatsapp-delivery/application/whatsapp-suppression-replay";
 import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
@@ -428,22 +428,17 @@ function replaySuppression(
   actor: string,
   env: NodeJS.ProcessEnv
 ): Promise<"stopped" | "already" | "manual"> {
-  const replay = kind.startsWith("email_")
-    ? replayEmailSuppression
-    : replayWhatsappSuppression;
+  const suppression = {
+    id: entry.id!,
+    recipientHash: entry.recipientHashes!,
+    blocksSecurity: kind.endsWith("_all"),
+    suppressedAt: entry.executedAt
+  };
 
-  return replay(
-    tx,
-    entry.tenantId,
-    actor,
-    {
-      id: entry.id!,
-      recipientHash: entry.recipientHashes!,
-      blocksSecurity: kind.endsWith("_all"),
-      suppressedAt: entry.executedAt
-    },
-    env
-  );
+  // The e-mail ring is the one the command installed, as for any write there.
+  return kind.startsWith("email_")
+    ? replayEmailSuppression(tx, entry.tenantId, actor, suppression)
+    : replayWhatsappSuppression(tx, entry.tenantId, actor, suppression, env);
 }
 
 async function replayStop(
@@ -776,8 +771,8 @@ export async function replayErasures(
       );
     } else if (outcome === "manual" && isSuppressionKind(entry.kind)) {
       const ring = entry.kind.startsWith("email_")
-        ? "EMAIL_RECIPIENT_HASH_KEYS"
-        : "WHATSAPP_RECIPIENT_HASH_KEYS";
+        ? "the ring EMAIL_RECIPIENT_HASH_KEYS"
+        : "the ring WHATSAPP_RECIPIENT_HASH_KEYS";
 
       report.notes.push(
         `line ${entry.line}: not put back, the key of this entry is not in ${ring}, set it and run again`
