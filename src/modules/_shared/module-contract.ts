@@ -1389,8 +1389,27 @@ export type LifecycleRetentionClass =
  * `data_lifecycle`'s generic bounded archive/purge execution (table name,
  * tenant column, cursor column, batch limit — all declared right here, by the
  * owner, so this is never an unsanctioned cross-module schema access).
+ * `"definer"` — `data_lifecycle` purges the table, but only through two SECURITY
+ * DEFINER functions of a migration (`definerPurge`), so that the job gets no
+ * right on the table: `awcms_worker` may only execute the two functions
+ * (`awcms_app` keeps whatever it already holds). The functions hold the
+ * condition and the age floor.
  */
-export type LifecycleExecutionMode = "delegated" | "generic";
+export type LifecycleExecutionMode = "delegated" | "generic" | "definer";
+
+/**
+ * The two database functions of a `definer` descriptor. For a `tenant` table
+ * they take `(tenant_id, cutoff)` and `(tenant_id, cutoff, limit)`, for a
+ * `global` one the same without the tenant; both return one integer.
+ */
+export type LifecycleDefinerPurge = {
+  /** `awcms_..._retention_count`: the rows the purge would delete. */
+  countFunction: string;
+  /** `awcms_..._retention_purge`: deletes at most `limit` of them. */
+  purgeFunction: string;
+  /** Which old rows the functions delete, and which they keep. */
+  reason: string;
+};
 
 export type LifecycleArchivePortKind =
   "local_offline" | "external_object_storage" | "none";
@@ -1445,7 +1464,9 @@ export type LifecycleLegalHoldPolicy = {
    * to decide whether an ACTUAL hold record applies — a hold record (a human,
    * permission-gated, audited action) targeting this descriptor's `key`, or a
    * tenant-wide hold (`descriptorKey: null`), always applies regardless of what
-   * this flag says. Letting `applicable: false` suppress enforcement would let
+   * this flag says. The one exception is a `global` table: a hold belongs to one
+   * tenant and cannot reach it, so `createLegalHold` refuses a hold that names a
+   * global descriptor with `applicable: false` (Issue #1397). Letting `applicable: false` suppress enforcement would let
    * an owning module silently defeat legal hold coverage for its own table by
    * declaring it "not applicable" — exactly the bypass Issue #745 forbids
    * ("cannot be silently bypassed by tenant policy").
@@ -1607,6 +1628,8 @@ export type HighVolumeTableDescriptor = {
   existingAdopter?: LifecycleExistingAdopter;
   /** Required when `executionMode` is `"generic"`, refused otherwise. */
   purgeableRows?: LifecyclePurgeableRows;
+  /** Required when `executionMode` is `"definer"`, refused otherwise. */
+  definerPurge?: LifecycleDefinerPurge;
   /**
    * The people whose processing restriction holds a row, reported by the dry
    * run as held (`generic` only). An archivable table needs
@@ -2324,8 +2347,12 @@ export type SubjectDataDescriptor = {
  * `4.43.0` (Issue #1397, ADR-0203): added the optional
  * `HighVolumeTableDescriptor.restrictionHolds`. MINOR: additive, and without it
  * a table is purged as before.
+ *
+ * `4.44.0` (Issue #1397): added the execution mode `definer` with
+ * `HighVolumeTableDescriptor.definerPurge`. MINOR: a new alternative, no
+ * existing descriptor changes meaning.
  */
-export const MODULE_CONTRACT_VERSION = "4.43.0";
+export const MODULE_CONTRACT_VERSION = "4.44.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

@@ -86,6 +86,32 @@ export function softDeletedRowLifecycle(input: {
 }
 
 /**
+ * `softDeletedRowLifecycle` for a table `awcms_worker` gets no right on: the
+ * same period and legal hold, purged through the two functions of sql/1610,
+ * which also hold the 180-day floor.
+ */
+export function softDeletedDefinerLifecycle(input: {
+  key: string;
+  tableName: string;
+  ownerModuleKey: string;
+  indexName: string;
+  /** What the functions keep. */
+  kept: string;
+}): HighVolumeTableDescriptor {
+  const { purgeableRows: _statement, ...base } = softDeletedRowLifecycle(input);
+
+  return {
+    ...base,
+    executionMode: "definer",
+    definerPurge: {
+      countFunction: `${input.tableName}_retention_count`,
+      purgeFunction: `${input.tableName}_retention_purge`,
+      reason: `Only a soft-deleted row has a deleted_at, so a live row never goes. ${input.kept}`
+    }
+  };
+}
+
+/**
  * A table that age never purges (owner decision of 1 January 2027, an
  * exception to the periods approved on 31 December 2026). The day counts only
  * satisfy the descriptor shape: `rows: "none"` selects no row, whatever they say.

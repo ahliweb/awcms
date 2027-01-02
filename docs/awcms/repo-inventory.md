@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 532   |
+| Migrations                          | 533   |
 | `awcms_*` tables                    | 328   |
 | Tables with `FORCE` RLS             | 305   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1581  |
+| Test files                          | 1583  |
 | Route files                         | 805   |
 | ADR                                 | 424   |
 
@@ -598,6 +598,7 @@
 | 530 | `sql/1581_awcms_executed_erasures_stops_backfill.sql`                     |
 | 531 | `sql/1590_awcms_append_only_history_archive.sql`                          |
 | 532 | `sql/1600_awcms_hr_payroll_retired_payout_account_purge.sql`              |
+| 533 | `sql/1610_awcms_definer_retention_purges.sql`                             |
 
 ### Tables & Row-Level Security
 
@@ -936,9 +937,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1038       |
+| `(root)`      | 1039       |
 | `e2e`         | 67         |
-| `integration` | 474        |
+| `integration` | 475        |
 | `unit`        | 2          |
 
 ### Routes

@@ -1,0 +1,408 @@
+/**
+ * Issue #1397. The purge runs as `awcms_worker`, which holds no right on these
+ * three tables, so the functions of sql/1610, their guards and their floors are
+ * what is tested. Ages use the database clock. Rows are seeded with the foreign
+ * keys suspended: no parent is under test here. Gated on `DATABASE_URL`
+ * (harness section Gating).
+ */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test
+} from "bun:test";
+
+import {
+  getAdminSql,
+  getWorkerRoleSql,
+  integrationEnabled,
+  reassertRuntimeRoleLogins,
+  resetDatabase,
+  setupIntegrationDatabase,
+  teardownIntegrationDatabase,
+  workerRoleActivated
+} from "./harness";
+import { findDefinerRetentionPurgeFindings } from "../../scripts/security-readiness";
+import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { runDataLifecycleArchivePurge } from "../../src/modules/data-lifecycle/application/archive-purge-job";
+import type { ArchivePort } from "../../src/modules/data-lifecycle/domain/archive-port";
+
+const TENANT = "a1397400-0000-4000-8000-00000000000b";
+const OTHER_TENANT = "a1397400-0000-4000-8000-00000000000c";
+
+const noArchive = {
+  kind: "local_offline",
+  write: async () => {
+    throw new Error("nothing is archivable here");
+  }
+} as unknown as ArchivePort;
+
+const ago = (days: number): string => `now() - interval '${days} days'`;
+const text = (value: string): string => `'${value}'`;
+const uuid = "gen_random_uuid()";
+let sequence = 0;
+const unique = (prefix: string): string => `${prefix}-${++sequence}`;
+
+async function insert(
+  table: string,
+  values: Record<string, string>,
+  returning = "id"
+): Promise<string> {
+  return getAdminSql().begin(async (tx) => {
+    await tx.unsafe("SET LOCAL session_replication_role = replica");
+
+    const columns = Object.keys(values);
+    const rows = (await tx.unsafe(
+      `INSERT INTO ${table} (${columns.join(", ")})
+       VALUES (${columns.map((c) => values[c]).join(", ")})
+       RETURNING ${returning} AS key`
+    )) as { key: string }[];
+
+    return rows[0]!.key;
+  });
+}
+
+/** `removed` is the age of `deleted_at`; null is a live row. */
+function provider(removed: number | null) {
+  return insert("awcms_auth_providers", {
+    tenant_id: text(TENANT),
+    provider_key: text(unique("sso")),
+    display_name: text("SSO"),
+    issuer_url: text("https://issuer.example.test"),
+    client_id: text("client"),
+    // A removed provider holds no secret (sql/1450).
+    client_secret_ciphertext: removed === null ? text("ciphertext") : "NULL",
+    deleted_at: removed === null ? "NULL" : ago(removed)
+  });
+}
+
+function linkedIdentity(providerId: string) {
+  return insert("awcms_external_identities", {
+    tenant_id: text(TENANT),
+    provider_id: text(providerId),
+    identity_id: uuid,
+    issuer: text("https://issuer.example.test"),
+    subject: text(unique("subject"))
+  });
+}
+
+function signInRequest(providerId: string) {
+  return insert("awcms_oidc_auth_requests", {
+    tenant_id: text(TENANT),
+    provider_id: text(providerId),
+    state_hash: text(unique("state")),
+    nonce: text("nonce"),
+    code_verifier: text("verifier"),
+    purpose: text("login"),
+    // Not expired, so the purge of the requests themselves leaves it alone.
+    expires_at: "now() + interval '1 hour'"
+  });
+}
+
+function domain(removed: number | null) {
+  const hostname = `${unique("host")}.example.test`;
+
+  return insert("awcms_tenant_domains", {
+    tenant_id: text(TENANT),
+    hostname: text(hostname),
+    normalized_hostname: text(hostname),
+    deleted_at: removed === null ? "NULL" : ago(removed)
+  });
+}
+
+function listedBySource(domainId: string) {
+  return insert(
+    "awcms_engagement_source_domains",
+    {
+      tenant_id: text(TENANT),
+      source_id: uuid,
+      tenant_domain_id: text(domainId)
+    },
+    "tenant_domain_id"
+  );
+}
+
+function healthCheck(age: number) {
+  return insert("awcms_module_health_checks", {
+    module_key: text("module_management"),
+    status: text("healthy"),
+    checked_at: ago(age)
+  });
+}
+
+/** `null` is a hold on the whole tenant. */
+function legalHold(descriptorKey: string | null) {
+  return insert("awcms_data_lifecycle_legal_holds", {
+    tenant_id: text(TENANT),
+    descriptor_key: descriptorKey === null ? "NULL" : text(descriptorKey),
+    scope_description: text("test"),
+    reason: text("test"),
+    authority_reference: text("test"),
+    requested_by: uuid
+  });
+}
+
+async function present(table: string, ids: string[]): Promise<string[]> {
+  const rows = (await getAdminSql().unsafe(`SELECT id FROM ${table}`)) as {
+    id: string;
+  }[];
+  const found = new Set(rows.map((row) => row.id));
+
+  return ids.filter((id) => found.has(id));
+}
+
+const run = (dryRun = false) =>
+  runDataLifecycleArchivePurge(
+    getWorkerRoleSql(),
+    { dryRun, correlationId: "definer-retention" },
+    { archivePort: noArchive, tenants: [{ id: TENANT }] as never }
+  );
+
+const asWorker = (statement: string, tenantId = TENANT) =>
+  withTenantOrThrow(getWorkerRoleSql(), tenantId, async (tx) => {
+    return (await tx.unsafe(statement)) as { result: number }[];
+  });
+
+const suite = integrationEnabled ? describe : describe.skip;
+
+suite("definer retention purges (#1397)", () => {
+  beforeAll(async () => {
+    await setupIntegrationDatabase();
+  });
+
+  afterAll(async () => {
+    await teardownIntegrationDatabase();
+  });
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await reassertRuntimeRoleLogins();
+    await getAdminSql()`
+      INSERT INTO awcms_tenants (id, tenant_code, tenant_name, status)
+      VALUES (${TENANT}, 'tenant-1397d', 'Tenant 1397 D', 'active'),
+             (${OTHER_TENANT}, 'tenant-1397e', 'Tenant 1397 E', 'active')
+      ON CONFLICT (id) DO NOTHING
+    `;
+  });
+
+  function workerTest(name: string, body: () => Promise<void>): void {
+    test(name, async () => {
+      // Not a skip: a green result without the role would prove nothing.
+      if (!workerRoleActivated) {
+        throw new Error("awcms_worker is not activated; apply sql/ first.");
+      }
+
+      await body();
+    });
+  }
+
+  workerTest(
+    "a removed provider goes after 180 days; live, young and referenced ones stay",
+    async () => {
+      const old = await provider(181);
+      const young = await provider(179);
+      const live = await provider(null);
+      const linked = await provider(181);
+      await linkedIdentity(linked);
+      const pending = await provider(181);
+      await signInRequest(pending);
+
+      expect((await run()).descriptorFailures).toEqual([]);
+
+      expect(
+        await present("awcms_auth_providers", [
+          old,
+          young,
+          live,
+          linked,
+          pending
+        ])
+      ).toEqual([young, live, linked, pending]);
+    }
+  );
+
+  workerTest(
+    "a removed domain goes after 180 days; live, young and listed ones stay",
+    async () => {
+      const old = await domain(181);
+      const young = await domain(179);
+      const live = await domain(null);
+      const listed = await domain(181);
+      await listedBySource(listed);
+
+      expect((await run()).descriptorFailures).toEqual([]);
+
+      expect(
+        await present("awcms_tenant_domains", [old, young, live, listed])
+      ).toEqual([young, live, listed]);
+    }
+  );
+
+  workerTest("a health check goes after 90 days", async () => {
+    const old = await healthCheck(91);
+    const young = await healthCheck(89);
+
+    expect((await run()).descriptorFailures).toEqual([]);
+
+    expect(await present("awcms_module_health_checks", [old, young])).toEqual([
+      young
+    ]);
+  });
+
+  workerTest("a dry run deletes nothing", async () => {
+    const removed = await provider(181);
+    const check = await healthCheck(91);
+
+    expect((await run(true)).descriptorFailures).toEqual([]);
+
+    expect(await present("awcms_auth_providers", [removed])).toEqual([removed]);
+    expect(await present("awcms_module_health_checks", [check])).toEqual([
+      check
+    ]);
+  });
+
+  workerTest("a legal hold wins over the age", async () => {
+    const heldProvider = await provider(400);
+    const heldDomain = await domain(400);
+    await legalHold("identity_access.auth_providers");
+    await legalHold("tenant_domain.tenant_domains");
+
+    expect((await run()).descriptorFailures).toEqual([]);
+
+    expect(await present("awcms_auth_providers", [heldProvider])).toEqual([
+      heldProvider
+    ]);
+    expect(await present("awcms_tenant_domains", [heldDomain])).toEqual([
+      heldDomain
+    ]);
+  });
+
+  const purgeDirectly = async () => {
+    for (const name of [
+      "awcms_auth_providers_retention_purge",
+      "awcms_tenant_domains_retention_purge"
+    ]) {
+      await asWorker(`SELECT ${name}('${TENANT}', now(), 1000) AS result`);
+    }
+  };
+
+  for (const [kind, keys] of [
+    [
+      "on the descriptors",
+      ["identity_access.auth_providers", "tenant_domain.tenant_domains"]
+    ],
+    ["on the whole tenant", [null]]
+  ] as const) {
+    workerTest(`a direct call keeps held rows: a hold ${kind}`, async () => {
+      const heldProvider = await provider(400);
+      const heldDomain = await domain(400);
+      for (const key of keys) await legalHold(key);
+
+      await purgeDirectly();
+
+      expect(await present("awcms_auth_providers", [heldProvider])).toEqual([
+        heldProvider
+      ]);
+      expect(await present("awcms_tenant_domains", [heldDomain])).toEqual([
+        heldDomain
+      ]);
+    });
+  }
+
+  workerTest("a hold on another descriptor keeps nothing here", async () => {
+    const removedProvider = await provider(400);
+    const removedDomain = await domain(400);
+    await legalHold("blog_content.blog_redirects");
+
+    await purgeDirectly();
+
+    expect(await present("awcms_auth_providers", [removedProvider])).toEqual(
+      []
+    );
+    expect(await present("awcms_tenant_domains", [removedDomain])).toEqual([]);
+  });
+
+  workerTest("a NULL cutoff is refused", async () => {
+    const removed = await provider(400);
+    const check = await healthCheck(400);
+
+    for (const call of [
+      `awcms_auth_providers_retention_count('${TENANT}', NULL)`,
+      `awcms_auth_providers_retention_purge('${TENANT}', NULL, 1000)`,
+      `awcms_tenant_domains_retention_count('${TENANT}', NULL)`,
+      `awcms_tenant_domains_retention_purge('${TENANT}', NULL, 1000)`,
+      "awcms_module_health_checks_retention_count(NULL)",
+      "awcms_module_health_checks_retention_purge(NULL, 1000)"
+    ]) {
+      await expect(asWorker(`SELECT ${call} AS result`)).rejects.toThrow(
+        /cutoff/
+      );
+    }
+
+    expect(await present("awcms_auth_providers", [removed])).toEqual([removed]);
+    expect(await present("awcms_module_health_checks", [check])).toEqual([
+      check
+    ]);
+  });
+
+  workerTest("the worker holds no DELETE on the three tables", async () => {
+    for (const table of [
+      "awcms_auth_providers",
+      "awcms_tenant_domains",
+      "awcms_module_health_checks"
+    ]) {
+      await expect(asWorker(`DELETE FROM ${table}`)).rejects.toThrow(
+        /permission denied/
+      );
+    }
+  });
+
+  workerTest("the functions keep the age floor", async () => {
+    const young = await provider(179);
+    const youngDomain = await domain(179);
+    const youngCheck = await healthCheck(89);
+
+    // A cutoff of now is lowered to the floor by the function itself.
+    await asWorker(
+      `SELECT awcms_auth_providers_retention_purge('${TENANT}', now(), 1000) AS result`
+    );
+    await asWorker(
+      `SELECT awcms_tenant_domains_retention_purge('${TENANT}', now(), 1000) AS result`
+    );
+    await asWorker(
+      "SELECT awcms_module_health_checks_retention_purge(now(), 1000) AS result"
+    );
+
+    expect(await present("awcms_auth_providers", [young])).toEqual([young]);
+    expect(await present("awcms_tenant_domains", [youngDomain])).toEqual([
+      youngDomain
+    ]);
+    expect(await present("awcms_module_health_checks", [youngCheck])).toEqual([
+      youngCheck
+    ]);
+  });
+
+  workerTest("a tenant function refuses another tenant", async () => {
+    const old = await provider(181);
+
+    for (const name of [
+      "awcms_auth_providers_retention_purge",
+      "awcms_tenant_domains_retention_purge"
+    ]) {
+      await expect(
+        asWorker(
+          `SELECT ${name}('${TENANT}', now(), 1000) AS result`,
+          OTHER_TENANT
+        )
+      ).rejects.toThrow(/tenant/);
+    }
+
+    expect(await present("awcms_auth_providers", [old])).toEqual([old]);
+  });
+
+  test("the live catalog matches the pins", async () => {
+    expect(await findDefinerRetentionPurgeFindings(getAdminSql())).toEqual([]);
+  });
+});
