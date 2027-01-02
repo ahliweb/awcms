@@ -188,14 +188,20 @@ suite("hr_payroll payslips in the database (Issue #961)", () => {
     return await advance(reversal, "finalized");
   }
 
+  /**
+   * Every payslip, as a plain array: on the result array of `Bun.SQL` itself,
+   * `toMatchObject` does not match the rows partially.
+   */
   async function slips(): Promise<Slip[]> {
-    return (await getAdminSql()`
+    const rows = (await getAdminSql()`
       SELECT id, run_id, gross_total::text AS gross,
              deduction_total::text AS deductions,
              recovery_total::text AS recoveries, net_total::text AS net,
              released_at IS NOT NULL AS released,
              acknowledged_at IS NOT NULL AS acknowledged
       FROM awcms_hr_payslips ORDER BY derived_at, id`) as Slip[];
+
+    return [...rows];
   }
 
   const ownList = () =>
