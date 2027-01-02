@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:ce0442ef01461562d68ff8d742f614afe775302cc490528d87d3b43ff76488a3 -->
+<!-- i18n-source-hash: sha256:16aee9762bcde90d4e2b2928de14035da8a36ff270fa652284bc20507f350b2a -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -2314,7 +2314,7 @@ Dilacak di hilir pada `ahliweb/awcms-one` `docs/aw-business-platform-dor.md`. Pe
 > ADR-0138) terhadap prompt tinjauan keamanan di dokumen 12 (secret, autentikasi,
 > konteks tenant, ABAC default-deny, RLS, audit, idempotensi, masking, error
 > aman) dan tabel ancaman §13.1. **Belum ada kode payroll (kecuali tautan kepegawaian fase 1, PS-14), jadi tidak ada satu pun hasil
-> uji di sini. PS-14 adalah satu-satunya temuan yang sudah berkode: tautan fase 1 kini menolak tautan-diri ke kepegawaian orang lain, mewajibkan profil login cocok, dan memperlakukan penautan ulang sebagai `critical` dengan step-up kondisional bila ada riwayat (#979); hanya separuh slip gajinya (mencabut pemilik lama, `404` untuk slip pengguna lain) yang tersisa untuk #961.**
+> uji di sini. PS-14 adalah satu-satunya temuan yang sudah berkode: tautan fase 1 kini menolak tautan-diri ke kepegawaian orang lain, mewajibkan profil login cocok, dan memperlakukan penautan ulang sebagai `critical` dengan step-up kondisional bila ada riwayat (#979), dan setiap penautan atau pelepasan tautan mewajibkan faktor terdaftar ([ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.id.md) bagian 9); hanya separuh slip gajinya (mencabut pemilik lama, `404` untuk slip pengguna lain) yang tersisa untuk #961.**
 >
 > **#957 dan issue payroll berikutnya boleh dibangun dengan modul mati dan tanpa data
 > nyata (pemilik, 27 Desember 2026).** Tidak ada tenant yang boleh memakai payroll sebelum
@@ -2474,7 +2474,7 @@ _Kolom:_ Id — Keparahan — Temuan — Kontrol yang diwajibkan — Diimplement
 - **PS-14**
   - Keparahan: Wajib
   - Temuan: **Tautan kepemilikan adalah kunci slip gaji.** Pemegang `employments.assign` dapat menautkan loginnya sendiri ke kepegawaian rekan dan membaca slip orang itu; penautan ulang kemudian menyerahkan slip historis ke login baru. Tautan fase 1 sebagaimana sudah mendarat (#945) tidak menolak tautan-diri, tidak memeriksa kecocokan profil login, dan memperlakukan penautan ulang seperti penautan pertama.
-  - Kontrol yang diwajibkan: Tolak tautan ke login si penetap sendiri; validasi bahwa tenant user tertaut berprofil sama dengan kepegawaian; penautan ulang setelah rilis slip mana pun memerlukan step-up dan baris audit `critical` dengan id sebelum/sesudah serta mencabut pemilik lama; slip yang diminta pengguna lain mengembalikan `404` (bukan `403`: tanpa oracle keberadaan, #961).
+  - Kontrol yang diwajibkan: Tolak tautan ke login si penetap sendiri; validasi bahwa tenant user tertaut berprofil sama dengan kepegawaian; penautan ulang setelah rilis slip mana pun memerlukan step-up dan baris audit `critical` dengan id sebelum/sesudah serta mencabut pemilik lama; slip yang diminta pengguna lain mengembalikan `404` (bukan `403`: tanpa oracle keberadaan, #961). Pemegang `employments.assign` harus punya faktor terdaftar untuk setiap penautan atau pelepasan tautan ([ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.id.md) bagian 9).
   - Diimplementasikan oleh: #961, **#979** (baru, tautan fase 1)
 - **PS-15**
   - Keparahan: Wajib

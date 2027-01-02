@@ -43,6 +43,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { withTemporaryFactor } from "./erasure-session";
 import {
   generateSessionToken,
   hashSessionToken
@@ -314,18 +315,21 @@ async function hire(
 }
 
 async function link(employmentId: string, tenantUserId: string) {
-  const response = await invoke<Envelope>(assignAccount, {
-    method: "PUT",
-    path: `/api/v1/hr-workforce/employments/${employmentId}/account`,
-    params: { id: employmentId },
-    headers: {
-      "content-type": "application/json",
-      "x-awcms-tenant-id": env.tenantId,
-      authorization: `Bearer ${env.token}`,
-      "idempotency-key": `link-${numberCounter}-${crypto.randomUUID()}`
-    },
-    body: { tenantUserId }
-  });
+  // The action requires an enrolled factor (ADR-0141 section 9).
+  const response = await withTemporaryFactor(env.token, () =>
+    invoke<Envelope>(assignAccount, {
+      method: "PUT",
+      path: `/api/v1/hr-workforce/employments/${employmentId}/account`,
+      params: { id: employmentId },
+      headers: {
+        "content-type": "application/json",
+        "x-awcms-tenant-id": env.tenantId,
+        authorization: `Bearer ${env.token}`,
+        "idempotency-key": `link-${numberCounter}-${crypto.randomUUID()}`
+      },
+      body: { tenantUserId }
+    })
+  );
   expect(response.status).toBe(200);
 }
 

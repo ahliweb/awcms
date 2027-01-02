@@ -41,6 +41,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { withTemporaryFactor } from "./erasure-session";
 import {
   generateSessionToken,
   hashSessionToken
@@ -346,12 +347,15 @@ async function hire(tag: string, existingProfileId?: string): Promise<string> {
 async function employee(label: string, permissions: readonly string[]) {
   const user = await seedUser(label, permissions);
   const employmentId = await hire(label, user.profileId);
-  const linked = await call(assignAccount, {
-    method: "PUT",
-    path: `/api/v1/hr-workforce/employments/${employmentId}/account`,
-    params: { id: employmentId },
-    body: { tenantUserId: user.tenantUserId }
-  });
+  // The action requires an enrolled factor (ADR-0141 section 9).
+  const linked = await withTemporaryFactor(env.token, () =>
+    call(assignAccount, {
+      method: "PUT",
+      path: `/api/v1/hr-workforce/employments/${employmentId}/account`,
+      params: { id: employmentId },
+      body: { tenantUserId: user.tenantUserId }
+    })
+  );
   expect(linked.status).toBe(200);
 
   return { ...user, employmentId };
