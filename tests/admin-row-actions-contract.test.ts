@@ -262,25 +262,19 @@ describe("ADR-0211: content lists draw every row action as a glyph", () => {
 
   test("a busy label goes into the words, so the glyph survives", () => {
     const words = { textContent: "Publish" };
-    const attributes = new Map<string, string>();
     const button = {
       disabled: false,
       textContent: "glyph and words",
       ownerDocument: { activeElement: null, body: null },
-      querySelector: () => words,
-      setAttribute: (name: string, value: string) =>
-        attributes.set(name, value),
-      removeAttribute: (name: string) => attributes.delete(name)
+      querySelector: () => words
     } as unknown as HTMLButtonElement;
 
     const unlock = lockElement(button, "Publishing…");
     expect(words.textContent).toBe("Publishing…");
-    expect(attributes.get("aria-busy")).toBe("true");
     expect(button.textContent).toBe("glyph and words");
 
     unlock();
     expect(words.textContent).toBe("Publish");
-    expect(attributes.has("aria-busy")).toBe(false);
     expect(button.disabled).toBe(false);
   });
 });

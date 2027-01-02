@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0211-content-list-row-actions-may-be-icons-with-a-tooltip.md)
 
-<!-- i18n-source-hash: sha256:ff8edf22a69d11f294b930a3ac49996a21e2539d2ee45c94bd87e5f3137ade01 -->
+<!-- i18n-source-hash: sha256:dd6340098320317791ff96f4cff6ed4557d3c55f30e0c0fc7c4b09ce7d2d13fb -->
 
 # ADR-0211 — Aksi baris daftar konten boleh berupa ikon yang selalu terlihat dengan tooltip
 
@@ -40,7 +40,8 @@ More") bertentangan dengannya, dan ADR-0198 mewajibkan ADR yang mengubah aturan
    Klien yang mengubahnya menjadi ikon, sehingga baris seperti itu tidak punya
    menu maupun pemicu menu.
 8. **Keadaan sibuk** ditulis ke kata-katanya, tidak pernah menimpa anak tombol,
-   dan menandai tombol dengan `aria-busy`.
+   sehingga glyph tetap ada. Pengguna yang melihat mendapati tombol nonaktif dan
+   diredupkan.
 
 ## Alternatif
 

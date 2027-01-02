@@ -188,7 +188,6 @@ test.describe("icon row actions on the post list", () => {
     await publish.click();
     await page.locator("#confirm-dialog-confirm").click();
 
-    await expect(publish).toHaveAttribute("aria-busy", "true");
     await expect(publish).toBeDisabled();
     await expect(publish.locator("svg")).toBeVisible();
     await expect(publish).not.toHaveAccessibleName("Publish");
@@ -196,7 +195,6 @@ test.describe("icon row actions on the post list", () => {
     answer();
     await expect(publish).toBeEnabled();
     await expect(publish).toHaveAccessibleName("Publish");
-    await expect(publish).not.toHaveAttribute("aria-busy");
     await expect(publish.locator("svg")).toBeVisible();
   });
 

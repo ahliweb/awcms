@@ -34,8 +34,8 @@ it, and ADR-0198 requires an ADR amending rule 8 before any icon row appears.
 6. **Targets** are 36 px square, and 44 px below 768 px.
 7. **Without JavaScript** the row is text buttons and links that wrap. The client
    turns it into icons, so there is no menu and no menu trigger in such a row.
-8. **Busy state** writes into the words, never over the button's children, and
-   marks the button `aria-busy`.
+8. **Busy state** writes into the words, never over the button's children, so
+   the glyph stays. A sighted user sees the button disabled and dimmed.
 
 ## Alternatives
 

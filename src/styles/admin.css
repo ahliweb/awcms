@@ -2157,8 +2157,8 @@ html {
 }
 
 /* Icon row actions (ADR-0211). Without the script these are text buttons that
-   wrap; `is-icons` hides the words from sight, which keeps them as the
-   accessible name, and shows one glyph per action. */
+   wrap; `is-icons` shows one glyph per action, and the client gives the words
+   `sr-only`, which keeps them as the accessible name. */
 .row-icons {
   display: flex;
   flex-wrap: wrap;
@@ -2187,27 +2187,11 @@ html {
   flex: none;
   width: 36px;
   height: 36px;
-  min-height: 36px;
   padding: 0;
 }
 
 .row-icons.is-icons .row-action-icon {
   display: block;
-}
-
-.row-icons.is-icons [data-row-label] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-}
-
-.row-action:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
 }
 
 .row-action--danger {
@@ -2217,23 +2201,6 @@ html {
 .row-action--danger:hover:not(:disabled) {
   background: var(--color-danger-soft);
   color: var(--color-danger-on-soft);
-}
-
-.row-action[aria-busy="true"] .row-action-icon {
-  animation: row-action-busy 1s ease-in-out infinite alternate;
-}
-
-@keyframes row-action-busy {
-  to {
-    opacity: 0.25;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .row-action[aria-busy="true"] .row-action-icon {
-    animation: none;
-    opacity: 0.4;
-  }
 }
 
 /* The one tooltip of the icon actions, placed by the client from the button. */

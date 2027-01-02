@@ -52,9 +52,7 @@ function hide(): void {
   keep();
   owner = null;
   if (!tip || tip.hidden) return;
-  if (typeof tip.hidePopover === "function" && tip.matches(":popover-open")) {
-    tip.hidePopover();
-  }
+  tip.hidePopover?.();
   tip.hidden = true;
 }
 
@@ -105,12 +103,9 @@ function show(action: HTMLElement): void {
   owner = action;
   // `textContent`, never `innerHTML`: a label may carry a record's name.
   element.textContent = words;
-  element.hidden = false;
-  if (
-    typeof element.showPopover === "function" &&
-    !element.matches(":popover-open")
-  ) {
-    element.showPopover();
+  if (element.hidden) {
+    element.hidden = false;
+    element.showPopover?.();
   }
   place();
 }
@@ -124,6 +119,10 @@ let ready = false;
 export function initRowIconActions(): void {
   for (const row of document.querySelectorAll(ROW)) {
     row.classList.add("is-icons");
+    // The glyph takes the words' place; they stay as the button's name.
+    for (const words of row.querySelectorAll("[data-row-label]")) {
+      words.classList.add("sr-only");
+    }
   }
   if (ready) return;
   ready = true;

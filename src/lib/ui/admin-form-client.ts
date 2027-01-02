@@ -135,11 +135,7 @@ function release(element: HTMLButtonElement, lock?: ControlLock): void {
   // Only undo OUR disable: if the page changed `disabled` during the flight
   // (dirty tracking, a save bar), its value stands.
   if (element.disabled) element.disabled = held.disabled;
-  if (held.label !== undefined) {
-    const words = labelOf(element);
-    words.textContent = held.label;
-    if (words !== element) element.removeAttribute("aria-busy");
-  }
+  if (held.label !== undefined) labelOf(element).textContent = held.label;
   if (!held.focused) return;
 
   // Lost: nothing has focus, or a button of a dialog that is closed by now.
@@ -175,9 +171,6 @@ export function lockElement(
   if (lock.label === undefined) lock.label = words.textContent;
   lock.page = true;
   words.textContent = busyLabel;
-  // The words of an icon button are hidden from sight, so it also shows that it
-  // is busy.
-  if (words !== element) element.setAttribute("aria-busy", "true");
 
   return () => release(element, lock);
 }
