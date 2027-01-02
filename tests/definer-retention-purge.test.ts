@@ -251,6 +251,8 @@ function fake(
     due?: number;
     restricted?: number;
     linked?: number;
+    /** The linked count once the purge of the table has run. */
+    linkedAfter?: number;
   } = {}
 ): Fake {
   const statements: { text: string; values: unknown[] }[] = [];
@@ -280,7 +282,11 @@ function fake(
         return [{ count: options.restricted ?? 0 }];
       }
       if (fn.endsWith("_linked_count")) {
-        return [{ count: options.linked ?? 0 }];
+        const purged = left.has("awcms_auth_providers_retention_purge");
+
+        return [
+          { count: (purged ? options.linkedAfter : options.linked) ?? 0 }
+        ];
       }
       if (fn.endsWith("_count")) return [{ count: options.due ?? 0 }];
 
@@ -427,6 +433,29 @@ describe("the engine", () => {
     );
 
     expect(plan).not.toHaveProperty("linkedCount");
+  });
+
+  test("the audit event states the deleted links apart from the other rows", async () => {
+    const { sql, statements } = fake({ due: 7, linked: 5, linkedAfter: 1 });
+
+    await run(sql);
+
+    const audits = statements
+      .filter(({ text }) => /INSERT INTO awcms_audit_events/.test(text))
+      .map(({ values }) => JSON.stringify(values));
+    const providers = audits.find((entry) =>
+      entry.includes("identity_access.auth_providers")
+    );
+    const domains = audits.find((entry) =>
+      entry.includes("tenant_domain.tenant_domains")
+    );
+
+    // Seven rows went, four of them links.
+    expect(providers).toContain("purgedLinkedCount");
+    expect(providers).toMatch(/"purgedLinkedCount":4\b/);
+    expect(providers).toContain("4 of them linked row(s)");
+    expect(domains).toBeDefined();
+    expect(domains).not.toContain("purgedLinkedCount");
   });
 
   test("calls each purge function, and counts the global one once per run", async () => {

@@ -79,26 +79,50 @@ function provider(removed: number | null, tenant = TENANT) {
   });
 }
 
-/** A link of a person of their own. `restricted` records an open request. */
+/**
+ * A link of a person of their own. `restriction` records an open request or a
+ * restriction in force. `identityTenant` puts the identity in another tenant,
+ * which the foreign key of the link (`identity_id` alone) allows.
+ */
 async function linkedIdentity(
   providerId: string,
-  { restricted = false, tenant = TENANT } = {}
+  {
+    restriction,
+    tenant = TENANT,
+    identityTenant = tenant
+  }: {
+    restriction?: "requested" | "applied";
+    tenant?: string;
+    identityTenant?: string;
+  } = {}
 ) {
   const profileId = crypto.randomUUID();
   const identityId = await insert("awcms_identities", {
-    tenant_id: text(tenant),
+    tenant_id: text(identityTenant),
     profile_id: text(profileId),
     login_identifier: text(`${unique("person")}@example.test`),
     password_hash: text("unusable")
   });
 
-  if (restricted) {
+  if (restriction) {
+    // A request that has been decided names who, when and why.
+    const decided: Record<string, string> =
+      restriction === "applied"
+        ? {
+            decided_by: uuid,
+            decided_at: "now()",
+            decision_reason: text("Identity checked.")
+          }
+        : {};
+
     await insert("awcms_processing_restrictions", {
       tenant_id: text(tenant),
       profile_id: text(profileId),
+      status: text(restriction),
       received_at: "now()",
       request_note: text("Asked by letter."),
-      recorded_by: uuid
+      recorded_by: uuid,
+      ...decided
     });
   }
 
@@ -257,27 +281,48 @@ suite("definer retention purges (#1397)", () => {
     }
   );
 
+  for (const restriction of ["requested", "applied"] as const) {
+    workerTest(
+      `a person with a restriction ${restriction} keeps their link and its provider; the others go`,
+      async () => {
+        const removed = await provider(181);
+        const held = await linkedIdentity(removed, { restriction });
+        const free = await linkedIdentity(removed);
+
+        expect((await run()).descriptorFailures).toEqual([]);
+
+        expect(await present("awcms_auth_providers", [removed])).toEqual([
+          removed
+        ]);
+        expect(
+          await present("awcms_external_identities", [held, free])
+        ).toEqual([held]);
+      }
+    );
+  }
+
   workerTest(
-    "a restricted person keeps their link and its provider; the others go",
+    "a link whose identity is not in the tenant stays, with its provider",
     async () => {
       const removed = await provider(181);
-      const held = await linkedIdentity(removed, { restricted: true });
-      const free = await linkedIdentity(removed);
+      const stray = await linkedIdentity(removed, {
+        identityTenant: OTHER_TENANT
+      });
 
       expect((await run()).descriptorFailures).toEqual([]);
 
       expect(await present("awcms_auth_providers", [removed])).toEqual([
         removed
       ]);
-      expect(await present("awcms_external_identities", [held, free])).toEqual([
-        held
+      expect(await present("awcms_external_identities", [stray])).toEqual([
+        stray
       ]);
     }
   );
 
   workerTest("the counts name the links and the held rows", async () => {
     const removed = await provider(181);
-    await linkedIdentity(removed, { restricted: true });
+    await linkedIdentity(removed, { restriction: "requested" });
     await linkedIdentity(removed);
     await provider(181);
 

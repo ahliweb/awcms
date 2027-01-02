@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:cc9e989a08f549e4544fb24c991bda87469249816db99f7c283f87af18cece8c -->
+<!-- i18n-source-hash: sha256:254aed70e0a8bbc19841e1608fc59dcd261680347009ca26332921fbde75464a -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -301,6 +301,9 @@ health check modul (90 hari setelah `checked_at`).
   di antaranya, `heldCount` yang ditahan pembatasan atau legal hold. Dry run job
   terjadwal mencatat jumlah yang memenuhi syarat dan yang ditahan, bukan
   `linkedCount`.
+- **Yang dicatat sebuah purge.** Catatan run memuat satu jumlah terhapus,
+  penyedia dan tautan bersama. Audit event tiap batch juga menyebut jumlah tautan
+  yang dihapus (`purgedLinkedCount`).
 - `awcms_app` juga boleh menjalankan fungsi itu: ia melayani API dry-run, dan job
   tersambung sebagai peran itu bila `WORKER_DATABASE_URL` tidak diatur. Peran itu
   juga masih memegang `DELETE`-nya sendiri atas tabel-tabel itu (default privilege
@@ -315,6 +318,20 @@ dicantumkan apa pun, serta setiap health check yang lebih tua dari 90 hari.
 Tautan yang sudah dihapus tidak dapat dipulihkan kecuali dari backup. Legal hold
 tidak dapat menahan health check: salin yang harus disimpan sebelum melanjutkan
 job.
+
+Sebelum melanjutkannya:
+
+- **Periksa legal hold setiap tenant.** Daftarkan hold yang aktif
+  (`GET /api/v1/data-lifecycle/legal-holds?status=active`, atau layar Data
+  Lifecycle) dan lihat setiap hold atas kunci `identity_access.*` atau
+  `profile_identity.*`. Hanya hold atas `identity_access.auth_providers` atau atas
+  seluruh tenant yang menahan tautan ini, walaupun pass retensi akun membaca
+  kunci lain itu sebagai mencakup data identitas. Bila tautannya harus tetap ada,
+  buat hold atas `identity_access.auth_providers`.
+- **Jalankan dulu backfill nama tampilan bila masih tertunda**
+  (`bun run identity-access:sso-jit-display-name:backfill`, lalu `--commit`). Ia
+  menemukan akun dari proses masuk SSO pertama lewat tautannya (lihat
+  [`environments.md`](environments.id.md)).
 
 ### Riwayat append-only
 

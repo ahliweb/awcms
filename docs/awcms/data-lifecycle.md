@@ -294,6 +294,9 @@ module health checks (90 days after `checked_at`).
 - **Dry run.** `eligibleCount` holds providers and links, `linkedCount` the links
   among them, `heldCount` what a restriction or a legal hold keeps. The dry run
   of the scheduled job records the eligible and held counts, not `linkedCount`.
+- **What a purge records.** The run record holds one purged count, providers and
+  links together. The audit event of each batch also states the links deleted
+  (`purgedLinkedCount`).
 - `awcms_app` may run the functions too: it serves the dry-run API, and the job
   connects as it when `WORKER_DATABASE_URL` is not set. It also still holds its
   own `DELETE` on these tables (the default privileges of `sql/019`); the
@@ -307,6 +310,20 @@ every domain removed that long ago that nothing lists, and every health check
 older than 90 days. Deleted links cannot be restored except from a backup. A
 legal hold cannot keep health checks: copy what has to stay before you resume the
 job.
+
+Before you resume it:
+
+- **Check the legal holds of every tenant.** List the active holds
+  (`GET /api/v1/data-lifecycle/legal-holds?status=active`, or the Data Lifecycle
+  screen) and look at each one on an `identity_access.*` or
+  `profile_identity.*` key. Only a hold on `identity_access.auth_providers` or on
+  the whole tenant keeps these links, although the account retention passes read
+  the other keys as covering identity data. Where the links have to stay, create
+  a hold on `identity_access.auth_providers`.
+- **Run the display-name backfill first if it is still pending**
+  (`bun run identity-access:sso-jit-display-name:backfill`, then `--commit`). It
+  finds the accounts of SSO first sign-ins through their links (see
+  [`environments.md`](environments.md)).
 
 ### Append-only histories
 
