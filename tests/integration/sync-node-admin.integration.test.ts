@@ -517,6 +517,8 @@ suite("ADR-0200 slice 3: sync nodes and their keys", () => {
     expect(
       (await patch(world.operator, rows[0]!.id, { status: "active" })).status
     ).toBe(200);
+    expect((await nodeRow("old-node")).auth_scheme).toBe("shared");
+    expect((await withShared("old-node")).status).toBe(200);
   });
 
   test("a node that registered itself can be set back; a created one cannot", async () => {

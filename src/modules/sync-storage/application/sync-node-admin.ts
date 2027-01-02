@@ -220,7 +220,7 @@ export async function activationRefusal(
  * ADR-0200, owner decision 2027-01-02: activating a node that registered itself
  * ends its use of the shared secret in the same UPDATE, so that nobody who
  * holds that secret can speak for the node before its key is first used.
- * Returns whether the scheme was moved.
+ * The move is audited; activating any other node changes the status only.
  */
 export async function activateSyncNode(
   tx: Bun.SQL,
