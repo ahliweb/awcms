@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8ab772d97ed35abbb21b4aa046da2cb37b885867dd099699b4b0b0a9a924e57f -->
+<!-- i18n-source-hash: sha256:c172a456aaf51c0865686d6c266be77d29163725629f80d540cd413170083e5f -->
 
 # `hr_workforce`
 
@@ -91,8 +91,9 @@ Layar tulis kepegawaian, layar pengaturan, dan editor roster masih hanya lewat A
   `defineTenantRoute`. Ia hanya MELEBARKAN `employments.read`; ABAC deny, scope,
   dan SoD tetap berlaku, kredensial mesin tidak pernah membawanya, dan id yang
   tidak ada serta baris milik orang lain adalah 403 yang sama. Penautannya sendiri
-  adalah `employments.assign`: berisiko tinggi, diaudit, dan terikat pada profil
-  karyawannya sendiri (lihat "Postur fase 1 yang diketahui").
+  adalah `employments.assign`: berisiko tinggi, diaudit, mewajibkan faktor MFA
+  terdaftar (ADR-0141 bagian 9), dan terikat pada profil karyawannya sendiri
+  (lihat "Postur fase 1 yang diketahui").
 - **Aksi berisiko tinggi** (`create`, perubahan terms, `assign`, `delete`,
   `restore`, `configure`) mewajibkan `Idempotency-Key` dan diaudit tanpa nama,
   jabatan, nomor, atau alasan; satu-satunya pengenal yang dibawanya adalah UUID
@@ -457,9 +458,10 @@ Postur fase 1 yang diketahui:
   (3) Penautan ulang (mengganti atau menghapus tautan yang ada) diaudit pada
   `critical` (penautan pertama tetap `warning`) dengan UUID login sebelum dan
   sesudah tanpa teks bebas, dan, bila employment sudah punya event kehadiran,
-  memerlukan step-up KONDISIONAL ADR-0141 bagian 4: pemanggil tanpa faktor
-  terdaftar tidak terkunci (baris audit mencatat `stepUp: "not_enrolled"`),
-  pemanggil terdaftar dengan sesi basi mendapat `403 STEP_UP_REQUIRED`. Penolakan
+  memerlukan step-up ADR-0141 bagian 4: pemanggil dengan sesi basi mendapat
+  `403 STEP_UP_REQUIRED`. Setiap penautan dan pelepasan tautan juga mewajibkan
+  faktor TERDAFTAR (ADR-0141 bagian 9): pemegang `employments.assign` tanpanya
+  mendapat `403 MFA_ENROLMENT_REQUIRED`. Penolakan
   tidak disimpan di bawah Idempotency-Key, sehingga key yang sama berhasil setelah
   step-up. Pengerasan lanjutan: ketiga penolakan menulis baris audit
   `account_link_refused` (kode alasan dan UUID saja; penolakan adalah `Response`
