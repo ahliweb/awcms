@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 542   |
+| Migrations                          | 544   |
 | `awcms_*` tables                    | 331   |
 | Tables with `FORCE` RLS             | 308   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1590  |
-| Route files                         | 810   |
+| Test files                          | 1592  |
+| Route files                         | 813   |
 | ADR                                 | 424   |
 
 ### Modules
@@ -606,8 +606,10 @@
 | 538 | `sql/1710_awcms_sync_node_nonces_schema.sql`                              |
 | 539 | `sql/1900_awcms_executed_erasures_telegram.sql`                           |
 | 540 | `sql/1901_awcms_executed_erasures_telegram_backfill.sql`                  |
-| 541 | `sql/2000_awcms_hr_payroll_payslips_schema.sql`                           |
-| 542 | `sql/2001_awcms_hr_payroll_payslip_permissions.sql`                       |
+| 541 | `sql/1910_awcms_sync_node_keys_issue.sql`                                 |
+| 542 | `sql/1911_awcms_sync_node_keys_permissions.sql`                           |
+| 543 | `sql/2000_awcms_hr_payroll_payslips_schema.sql`                           |
+| 544 | `sql/2001_awcms_hr_payroll_payslip_permissions.sql`                       |
 
 ### Tables & Row-Level Security
 
@@ -949,16 +951,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1042       |
+| `(root)`      | 1043       |
 | `e2e`         | 67         |
-| `integration` | 479        |
+| `integration` | 480        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 665   |
+| `/api/v1/**`    | 668   |
 | `/admin/**`     | 113   |
 | publik / anonim | 32    |
 

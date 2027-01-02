@@ -291,3 +291,20 @@ The five routes now share one check (`application/sync-request.ts`). No node has
 **Owner decision, 2027-01-02** (choice dialog in the coordinating session). The rule of section 1, "a node registered this way after this change can be activated only once it has its own key", is not part of slice 2. Nothing can issue a key before slice 3, so applying it now would lock out every new node.
 
 **Obligation of slice 3:** enforce the rule in the same change that can issue a key, with a negative test. Until then an administrator can still activate a newly registered node that has no key, and it uses the shared secret.
+
+**Done in slice 3** (see below).
+
+## Slice 3 as built (Issue #2568)
+
+- **Migrations** `1910_awcms_sync_node_keys_issue.sql` (column `awcms_sync_nodes.registration`, column-level `INSERT` on the key table) and `1911_awcms_sync_node_keys_permissions.sql`.
+- **Routes:** `POST /api/v1/sync/nodes` (`node_management.create`), `GET` and `POST /api/v1/sync/nodes/{id}/keys` (`node_management.read`, `node_keys.create`), `POST .../keys/{keyId}/revoke` (`node_keys.revoke`), `POST /api/v1/sync/nodes/{id}/shared-scheme` (`node_keys.create`).
+- **Issue** needs MFA enrolment and a step-up for a person with a factor, takes no `Idempotency-Key` and answers the key once. **Revoke** needs neither factor nor step-up, and takes an `Idempotency-Key`.
+- **Activation rule:** `registration` is `legacy` for rows that existed before, `self` for a node registered by a request, `admin` for a created one. A `self` node that is not active is activated only with a key that is neither revoked nor past its overlap (`409 SYNC_NODE_HAS_NO_KEY`). A database check keeps an `admin` node off `shared`, and readiness pins the `self` default.
+- **Activation ends the shared secret** (owner decision, 2027-01-02, choice dialog): activating a `self` node that is on `shared` sets `node-v2` in the same update and is audited. Without this, anyone who holds the shared secret, including a party of another tenant of the deployment, could speak for the node until its key was first used. Revoking the unused key therefore does not give the shared secret back.
+- **Prerequisites** (accepted by the owner, 2027-01-02): activating a newly registered node needs the key ring, `AUTH_MFA_ENABLED=true`, an enrolled MFA factor for the person who issues the key, and the permissions backfill. A deployment without them cannot activate a new node.
+- **Set a node back:** this ADR names no permission for it. The slice uses the strictest one, `node_keys.create` with the step-up, and a reason (accepted by the owner, 2027-01-02). A created node is refused (`409 SYNC_NODE_NEVER_SHARED`). Deactivating a set-back `self` node and activating it again moves it to `node-v2` again.
+- **A node code that cannot sign version 3** (outside printable ASCII) can be renamed once to one that can, with `PATCH` and `nodeCode`. Other codes are immutable. A new node takes printable ASCII only.
+- **Expired keys** are revoked and erased when the next key is issued, which frees their place among the two.
+- **A registration that loses the race** to a created node is checked against that node's scheme, not as a shared-secret node.
+- **Readiness** checks that live keys have a ring and decrypt with it.
+- **Left:** setting a node back does not check that a shared secret exists; slice 5 must also refuse it after the end date.

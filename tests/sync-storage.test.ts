@@ -521,7 +521,7 @@ describe("validateUpdateSyncNodeInput", () => {
     if (!result.valid) {
       expect(result.errors).toContainEqual({
         field: "body",
-        message: "Provide at least one of status or nodeName."
+        message: "Provide at least one of status, nodeName or nodeCode."
       });
     }
   });

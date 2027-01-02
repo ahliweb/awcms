@@ -178,7 +178,7 @@ export function isTimestampWithinSkew(
 /**
  * v3 (ADR-0200 section 3): signed with the node's OWN key, and bound to method,
  * path, key id and nonce as well as tenant and node. Nine lines joined with a
- * line feed, no line feed at the end. No route accepts it yet.
+ * line feed, no line feed at the end.
  */
 export const SYNC_SIGNATURE_VERSION_V3 = "3";
 export const SYNC_KEY_ID_HEADER = "X-AWCMS-Key-ID";

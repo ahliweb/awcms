@@ -40,6 +40,23 @@ export const syncStorageModule = defineModule({
       description: "Activate/deactivate or rename a sync node"
     },
     {
+      activityCode: "node_management",
+      action: "create",
+      description: "Create a sync node that signs only with its own key"
+    },
+    {
+      activityCode: "node_keys",
+      action: "create",
+      description:
+        "Issue the signing key of a sync node, shown once, and set a node back to the shared secret — audited, high-risk",
+      requiresMfaEnrolment: true
+    },
+    {
+      activityCode: "node_keys",
+      action: "revoke",
+      description: "Revoke the signing key of a sync node — audited"
+    },
+    {
       activityCode: "conflict_resolution",
       action: "read",
       description: "Read sync conflicts"
@@ -58,6 +75,21 @@ export const syncStorageModule = defineModule({
       activityCode: "object_queue",
       action: "retry",
       description: "Manually retry a failed object sync queue entry"
+    }
+  ],
+  /** Slice 4 of ADR-0200 builds these on `/admin/sync`. */
+  screensPending: [
+    {
+      permission: "sync_storage.node_management.create",
+      reason: "no create-node dialog on /admin/sync yet (ADR-0200 slice 4)"
+    },
+    {
+      permission: "sync_storage.node_keys.create",
+      reason: "no issue-key dialog on /admin/sync yet (ADR-0200 slice 4)"
+    },
+    {
+      permission: "sync_storage.node_keys.revoke",
+      reason: "no revoke dialog on /admin/sync yet (ADR-0200 slice 4)"
     }
   ],
   api: {
@@ -245,6 +277,16 @@ export const syncStorageModule = defineModule({
         "Binary objects queued for upload from a node — an object key, a local path and retry state. Keyed by object, never by uploader."
     }
   ],
+  /** ADR-0200 section 9: the key record stays; there are few of them. */
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_sync_node_keys",
+        reason:
+          "ADR-0200 section 9: at most two keys of a node are live, and the ciphertext of an ended key is erased. The row stays as the record of who had which key and when; keys are issued by hand, so there are few."
+      }
+    ]
+  },
   dataLifecycle: [
     {
       key: OBJECT_SYNC_QUEUE_LIFECYCLE_KEY,

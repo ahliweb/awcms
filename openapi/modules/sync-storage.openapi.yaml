@@ -140,6 +140,79 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: syncCreateNode
+      tags:
+        - Sync Storage
+      summary: Create a sync node that signs only with its own key (audited).
+      description: "ADR-0200 section 1. The node starts active on scheme node-v2 and never uses the shared secret; issue a key for it next. Needs sync_storage.node_management.create."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - nodeCode
+                - nodeName
+              properties:
+                nodeCode:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: Printable ASCII without a space at either end.
+                nodeName:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+      responses:
+        "201":
+          description: The node was created.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  nodeId: 3f6a1c1e-1111-4222-8333-444455556666
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - nodeId
+                    properties:
+                      nodeId:
+                        type: string
+                        format: uuid
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: SYNC_NODE_CODE_TAKEN, or IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "413":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/sync/nodes/{id}:
     patch:
       operationId: syncUpdateNode
@@ -169,6 +242,11 @@ paths:
                 nodeName:
                   type: string
                   minLength: 1
+                nodeCode:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: "Only to repair a code that is not printable ASCII and so cannot sign version 3; the keys of the node stay valid."
       responses:
         "200":
           description: Sync node updated.
@@ -191,8 +269,387 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: SYNC_NODE_HAS_NO_KEY (a node registered by a request after ADR-0200 slice 3 is activated only once it has its own key, and activating it ends its use of the shared secret), SYNC_NODE_CODE_IMMUTABLE or SYNC_NODE_CODE_TAKEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "413":
           $ref: "#/components/responses/BadRequest"
+  /api/v1/sync/nodes/{id}/keys:
+    get:
+      operationId: syncListNodeKeys
+      tags:
+        - Sync Storage
+      summary: List the key metadata of a sync node. No key is ever returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Newest first, at most 100.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  authScheme: node-v2
+                  keys: []
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - authScheme
+                      - keys
+                    properties:
+                      authScheme:
+                        type: string
+                        enum:
+                          - shared
+                          - node-v2
+                          - node-v3
+                      keys:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - keyId
+                            - overlapDays
+                            - createdAt
+                            - createdBy
+                            - firstUsedAt
+                            - lastUsedAt
+                            - retireAt
+                            - revokedAt
+                            - revokedBy
+                            - revokeReason
+                          properties:
+                            keyId:
+                              type: string
+                              format: uuid
+                            overlapDays:
+                              type: integer
+                            createdAt:
+                              type: string
+                              format: date-time
+                            createdBy:
+                              type: string
+                              format: uuid
+                            firstUsedAt:
+                              type:
+                                - string
+                                - "null"
+                              format: date-time
+                            lastUsedAt:
+                              type:
+                                - string
+                                - "null"
+                              format: date-time
+                            retireAt:
+                              type:
+                                - string
+                                - "null"
+                              format: date-time
+                            revokedAt:
+                              type:
+                                - string
+                                - "null"
+                              format: date-time
+                            revokedBy:
+                              type:
+                                - string
+                                - "null"
+                              format: uuid
+                            revokeReason:
+                              type:
+                                - string
+                                - "null"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: syncIssueNodeKey
+      tags:
+        - Sync Storage
+      summary: Issue a sync node key, shown once (step-up, audited, high-risk).
+      description: "ADR-0200 sections 1 and 8. Needs sync_storage.node_keys.create, an enrolled MFA factor and a fresh step-up. The key is in this response and nowhere else (Cache-Control private, no-store). It takes no Idempotency-Key, because a stored replay would have to store the key: a repeated request makes another key, up to two live keys. A key past its overlap is erased first and gives its slot back."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                overlapDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 30
+                  default: 7
+                  description: How long the previous key stays valid after this one is first used.
+      responses:
+        "200":
+          description: The new key. Put it in the node configuration; it cannot be shown again.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  keyId: 3f6a1c1e-1111-4222-8333-444455556666
+                  key: "<shown once>"
+                  overlapDays: 7
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - keyId
+                      - key
+                      - overlapDays
+                    properties:
+                      keyId:
+                        type: string
+                        format: uuid
+                      key:
+                        type: string
+                        description: "awcmsn_<32 hex digits of the key id>_<43 base64url characters>. The whole text is the HMAC key."
+                      overlapDays:
+                        type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: SYNC_NODE_KEY_LIMIT, two live keys already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "413":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
+  /api/v1/sync/nodes/{id}/keys/{keyId}/revoke:
+    post:
+      operationId: syncRevokeNodeKey
+      tags:
+        - Sync Storage
+      summary: Revoke a sync node key (audited).
+      description: "Takes effect at the next request of the node; the stored ciphertext is erased at once. Needs sync_storage.node_keys.revoke, without MFA or step-up (ADR-0200 section 8)."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        "200":
+          description: The key is revoked.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  nodeId: 3f6a1c1e-1111-4222-8333-444455556666
+                  keyId: 5a6b7c8d-1111-4222-8333-444455556666
+                  revoked: true
+                  authScheme: node-v2
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - nodeId
+                      - keyId
+                      - revoked
+                      - authScheme
+                    properties:
+                      authScheme:
+                        type: string
+                        enum:
+                          - shared
+                          - node-v2
+                          - node-v3
+                      nodeId:
+                        type: string
+                        format: uuid
+                      keyId:
+                        type: string
+                        format: uuid
+                      revoked:
+                        type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: SYNC_NODE_KEY_ALREADY_REVOKED, or IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "413":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
+  /api/v1/sync/nodes/{id}/shared-scheme:
+    post:
+      operationId: syncSetNodeSharedScheme
+      tags:
+        - Sync Storage
+      summary: Set a node back to the shared secret (step-up, audited, high-risk).
+      description: "ADR-0200 section 5. Needs the guard of a key issue: sync_storage.node_keys.create and a step-up. A node that an administrator created never uses the shared secret and is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        "200":
+          description: The node accepts the shared secret or its own key again.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  nodeId: 3f6a1c1e-1111-4222-8333-444455556666
+                  authScheme: shared
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - nodeId
+                      - authScheme
+                    properties:
+                      nodeId:
+                        type: string
+                        format: uuid
+                      authScheme:
+                        type: string
+                        enum:
+                          - shared
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: SYNC_NODE_NEVER_SHARED, SYNC_NODE_ALREADY_SHARED, or IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "413":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/sync/object-queue:
     get:
       operationId: syncListObjectQueue

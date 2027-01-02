@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:ca1fe731433993897e05ae923a5fbf37d65227ac98517a74820e6eeafd72c977 -->
+<!-- i18n-source-hash: sha256:8b43bedad32bae4d470fd5ed2be097ba72e47d754e94bb7994a95cdb902a96c7 -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
@@ -293,3 +293,20 @@ Kelima rute kini berbagi satu pemeriksaan (`application/sync-request.ts`). Belum
 **Keputusan pemilik, 2027-01-02** (dialog pilihan di sesi koordinator). Aturan bagian 1, "node yang mendaftar dengan cara ini sesudah perubahan ini baru bisa diaktifkan setelah punya kunci sendiri", tidak termasuk slice 2. Tidak ada yang bisa menerbitkan kunci sebelum slice 3, jadi menerapkannya sekarang mengunci setiap node baru.
 
 **Kewajiban slice 3:** tegakkan aturan itu dalam perubahan yang sama yang bisa menerbitkan kunci, dengan uji negatif. Sampai saat itu administrator masih bisa mengaktifkan node baru yang tidak punya kunci, dan node itu memakai rahasia bersama.
+
+**Selesai di slice 3** (lihat di bawah).
+
+## Slice 3 sebagaimana dibangun (Issue #2568)
+
+- **Migrasi** `1910_awcms_sync_node_keys_issue.sql` (kolom `awcms_sync_nodes.registration`, `INSERT` tingkat kolom pada tabel kunci) dan `1911_awcms_sync_node_keys_permissions.sql`.
+- **Rute:** `POST /api/v1/sync/nodes` (`node_management.create`), `GET` dan `POST /api/v1/sync/nodes/{id}/keys` (`node_management.read`, `node_keys.create`), `POST .../keys/{keyId}/revoke` (`node_keys.revoke`), `POST /api/v1/sync/nodes/{id}/shared-scheme` (`node_keys.create`).
+- **Penerbitan** menuntut pendaftaran MFA dan step-up bagi orang yang punya faktor, tidak menerima `Idempotency-Key`, dan menjawab kuncinya satu kali. **Pencabutan** tidak menuntut faktor maupun step-up, dan menerima `Idempotency-Key`.
+- **Aturan aktivasi:** `registration` bernilai `legacy` untuk baris yang sudah ada, `self` untuk node yang didaftarkan oleh permintaan, `admin` untuk yang dibuat. Node `self` yang belum aktif hanya diaktifkan bila punya kunci yang tidak dicabut dan belum melewati masa tumpang tindih (`409 SYNC_NODE_HAS_NO_KEY`). Check basis data menjaga node `admin` tidak pernah `shared`, dan readiness memaku default `self`.
+- **Aktivasi mengakhiri rahasia bersama** (keputusan pemilik, 2027-01-02, dialog pilihan): mengaktifkan node `self` yang masih `shared` menetapkan `node-v2` dalam pembaruan yang sama dan diaudit. Tanpa ini, siapa pun pemegang rahasia bersama, termasuk pihak dari tenant lain dalam deployment yang sama, dapat berbicara atas nama node itu sampai kuncinya pertama dipakai. Karena itu mencabut kunci yang belum dipakai tidak mengembalikan rahasia bersama.
+- **Prasyarat** (diterima pemilik, 2027-01-02): mengaktifkan node yang baru mendaftar memerlukan ring kunci, `AUTH_MFA_ENABLED=true`, faktor MFA yang terdaftar bagi orang yang menerbitkan kunci, dan backfill izin. Deployment tanpa itu tidak bisa mengaktifkan node baru.
+- **Mengembalikan node:** ADR ini tidak menyebut izinnya. Slice ini memakai yang paling ketat, `node_keys.create` dengan step-up, dan sebuah alasan (diterima pemilik, 2027-01-02). Node yang dibuat administrator ditolak (`409 SYNC_NODE_NEVER_SHARED`). Menonaktifkan lalu mengaktifkan lagi node `self` yang dikembalikan memindahkannya ke `node-v2` lagi.
+- **Kode node yang tidak bisa menandatangani versi 3** (di luar ASCII tercetak) bisa diganti sekali menjadi kode yang bisa, lewat `PATCH` dan `nodeCode`. Kode lain tidak bisa diubah. Node baru hanya menerima ASCII tercetak.
+- **Kunci kedaluwarsa** dicabut dan dihapus isinya saat kunci berikutnya diterbitkan, sehingga tempatnya di antara dua kunci bebas.
+- **Pendaftaran yang kalah balapan** dengan node yang dibuat diperiksa menurut skema node itu, bukan sebagai node rahasia bersama.
+- **Readiness** memeriksa bahwa kunci hidup punya ring dan bisa didekripsi dengannya.
+- **Tersisa:** mengembalikan node tidak memeriksa bahwa rahasia bersama ada; slice 5 juga harus menolaknya sesudah tanggal akhir.

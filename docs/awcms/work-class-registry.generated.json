@@ -2557,9 +2557,24 @@
       "source": "default"
     },
     {
+      "path": "src/pages/api/v1/sync/nodes/[id]/keys/[keyId]/revoke.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/sync/nodes/[id]/keys/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/sync/nodes/[id]/shared-scheme.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/sync/nodes/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/sync/object-queue/[id]/retry.ts",

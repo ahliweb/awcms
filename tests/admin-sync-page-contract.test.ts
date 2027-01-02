@@ -124,7 +124,8 @@ describe("/admin/sync permission gates", () => {
 
   test("and is declared by the module descriptor, so a migration seeds it", async () => {
     const declared = declaredTriples();
-    expect(declared.size).toBe(6);
+    // The three of ADR-0200 are API only until its slice 4 builds the screen.
+    expect(declared.size).toBe(9);
 
     const missing = [...pageTriplesFrom(await readFile(PAGE, "utf8"))].filter(
       (key) => !declared.has(key)
@@ -133,7 +134,7 @@ describe("/admin/sync permission gates", () => {
     expect(missing).toEqual([]);
   });
 
-  test("the page drives all six — a screen for five leaves a surface curl-only", async () => {
+  test("the page drives all six it had before node keys", async () => {
     const pageKeys = pageTriplesFrom(await readFile(PAGE, "utf8"));
 
     // Enumerated rather than compared as sets, so a NEW permission added later
