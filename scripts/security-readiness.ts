@@ -20061,13 +20061,13 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_email_suppression_list",
     trigger: "awcms_email_suppression_list_record_all",
     definition:
-      "CREATE TRIGGER awcms_email_suppression_list_record_all AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN (((new.source = 'operator'::text) AND (new.reason <> 'unsubscribed'::text) AND (new.recipient_hash ~ '^([^,:]+:)?[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_all')"
+      "CREATE TRIGGER awcms_email_suppression_list_record_all AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN (((new.source = 'operator'::text) AND (new.reason <> 'unsubscribed'::text) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_all')"
   },
   {
     table: "awcms_email_suppression_list",
     trigger: "awcms_email_suppression_list_record_except_security",
     definition:
-      "CREATE TRIGGER awcms_email_suppression_list_record_except_security AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN ((((new.source <> 'operator'::text) OR (new.reason = 'unsubscribed'::text)) AND (new.recipient_hash ~ '^([^,:]+:)?[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_except_security')"
+      "CREATE TRIGGER awcms_email_suppression_list_record_except_security AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN ((((new.source <> 'operator'::text) OR (new.reason = 'unsubscribed'::text)) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_except_security')"
   },
   {
     table: "awcms_whatsapp_suppressions",

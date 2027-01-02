@@ -41,7 +41,6 @@ import {
 import {
   emailRecipientHashKeyId,
   emailRecipientHashListParam,
-  isLegacyEmailRecipientHash,
   requireEmailRecipientRing,
   buildEmailRecipientHashes,
   type EmailRecipientForms
@@ -163,6 +162,8 @@ export async function listSuppressions(
   return rows.map(toView);
 }
 
+export type SuppressionMatch = { id: string; reason: SuppressionReason };
+
 export type CreateSuppressionResult =
   | {
       outcome: "created";
@@ -170,7 +171,12 @@ export type CreateSuppressionResult =
       /** Queued messages the cancel-on-suppress guard marked `suppressed` (audit attribute only). */
       cancelledMessages: number;
     }
-  | { outcome: "already_suppressed"; cancelledMessages: number }
+  | {
+      outcome: "already_suppressed";
+      cancelledMessages: number;
+      /** Every row of the address, under any hash form. */
+      matches: SuppressionMatch[];
+    }
   | { outcome: "ring_unavailable" };
 
 /**
@@ -245,6 +251,8 @@ export type SuppressionUpsertResult = {
   id: string;
   /** `true` when a row was inserted; `false` when the address was already listed under some form. */
   created: boolean;
+  /** The rows already listed for the address; empty when one was inserted. */
+  matches: SuppressionMatch[];
   /** `true` when an existing row was rewritten under the active key (upgrade on touch). */
   upgraded: boolean;
   /** Queued messages marked `suppressed` by the cancel-on-suppress guard. */
@@ -316,6 +324,7 @@ export async function upsertSuppressionForAddress(
       return {
         id: raced[0]!.id,
         created: false,
+        matches: [{ id: raced[0]!.id, reason: input.reason }],
         upgraded: false,
         cancelledMessages: await suppressQueuedMessages(tx, tenantId, hashes, [
           { reason: input.reason, source: input.source }
@@ -331,6 +340,7 @@ export async function upsertSuppressionForAddress(
     return {
       id: row.id,
       created: true,
+      matches: [],
       upgraded: false,
       cancelledMessages: await suppressQueuedMessages(tx, tenantId, hashes, [
         { reason: input.reason, source: input.source }
@@ -368,6 +378,7 @@ export async function upsertSuppressionForAddress(
   return {
     id: keep.id,
     created: false,
+    matches: existing.map((row) => ({ id: row.id, reason: row.reason })),
     upgraded,
     cancelledMessages: await suppressQueuedMessages(
       tx,
@@ -410,7 +421,8 @@ export async function createSuppression(
   if (!result.created) {
     return {
       outcome: "already_suppressed",
-      cancelledMessages: result.cancelledMessages
+      cancelledMessages: result.cancelledMessages,
+      matches: result.matches
     };
   }
 
@@ -430,7 +442,7 @@ export async function createSuppression(
 
 /**
  * Puts a suppression back into a restored database (ADR-0210 section 7, Issue
- * #2437), inside the caller's transaction. The list carries the stored hash of
+ * #2437), inside the caller's transaction. The list carries the keyed hash of
  * the address and how far the suppression reaches, never the address or the
  * reason. It only adds or widens: a row that reaches as far already is left as
  * it is, and nothing is removed. The row gets the id and time of the first one.
@@ -449,12 +461,9 @@ export async function replayEmailSuppression(
   const { recipientHash } = entry;
 
   // A hash under a key the application does not hold matches no address.
-  if (!isLegacyEmailRecipientHash(recipientHash)) {
-    const ring = resolveRing();
-    const keyId = emailRecipientHashKeyId(recipientHash);
+  const keyId = emailRecipientHashKeyId(recipientHash);
 
-    if (!ring?.keys.some((key) => key.id === keyId)) return "manual";
-  }
+  if (!resolveRing()?.keys.some((key) => key.id === keyId)) return "manual";
 
   const facts: SuppressionFacts = {
     reason: entry.blocksSecurity ? "manual" : "unsubscribed",

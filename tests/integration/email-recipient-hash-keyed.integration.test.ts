@@ -387,6 +387,29 @@ suite("keyed email recipient hash (Issue #1663, ADR-0179 slice 2b)", () => {
     expect((await announce(tenantA, [bobUser]))?.recipientCount).toBe(0);
   });
 
+  test("an address already listed answers with every matching row", async () => {
+    if (!handlerReady) return;
+
+    const first = await suppress(tenantA, BOB, "unsubscribed");
+    expect(first.outcome).toBe("created");
+    await legacySuppression(tenantA, BOB, "manual");
+
+    const again = await suppress(tenantA, BOB, "manual");
+
+    expect(again.outcome).toBe("already_suppressed");
+    if (again.outcome !== "already_suppressed") return;
+    expect(again.matches.map((match) => match.reason).sort()).toEqual([
+      "manual",
+      "unsubscribed"
+    ]);
+    expect(again.matches.map((match) => match.id).sort()).toEqual(
+      (await suppressions(tenantA)).map((row) => row.id).sort()
+    );
+    // Nothing of the address comes back, and nothing of another tenant.
+    expect(Object.keys(again.matches[0]!).sort()).toEqual(["id", "reason"]);
+    expect((await suppress(tenantB, BOB)).outcome).toBe("created");
+  });
+
   test("cancel-on-suppress: queued messages under the unkeyed, an older-key and the active hash are all marked suppressed, by purpose, inside the tenant", async () => {
     if (!handlerReady) return;
 

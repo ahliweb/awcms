@@ -7,7 +7,7 @@
  * same replay repeats them, and changes of a password or second factor (ADR-0209),
  * so that the old one does not work again. And it lists opt-outs and processing
  * restrictions (ADR-0210), so that nothing is sent or processed again. An entry
- * of a suppression list carries the stored hash of the recipient.
+ * of a suppression list carries the keyed hash of the recipient.
  */
 export const CREDENTIAL_CHANGE_KINDS = [
   "password_changed",
@@ -106,8 +106,6 @@ export class ErasureListError extends Error {}
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const HASHES = /^[^,:]+:[0-9a-f]{64}(,[^,:]+:[0-9a-f]{64})*$/;
 const KEYED_HASH = /^[^,:]+:[0-9a-f]{64}$/;
-/** An e-mail row from before Issue #1663 has the unkeyed form. */
-const EMAIL_HASH = /^([^,:]+:)?[0-9a-f]{64}$/;
 const HEADER_KEYS = [
   "format",
   "source_database",
@@ -164,12 +162,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && UUID.test(value);
 
-/** A suppression has exactly one hash; only an erased number may have none. */
+/** A suppression has exactly one keyed hash; only an erased number may have none. */
 function hashesOk(kind: ErasureKind, value: unknown): boolean {
   if (isSuppressionKind(kind)) {
-    const form = kind.startsWith("email_") ? EMAIL_HASH : KEYED_HASH;
-
-    return typeof value === "string" && form.test(value);
+    return typeof value === "string" && KEYED_HASH.test(value);
   }
   if (value === null) return true;
 

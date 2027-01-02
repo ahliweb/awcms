@@ -370,7 +370,8 @@ pg_class WHERE relrowsecurity` for FORCE.
      request and decide;
 
    - entries of the e-mail and WhatsApp suppression lists added after the backup are on the
-     list too (ADR-0210) and are counted as `stopped`. The replay adds or widens an entry
+     list too (ADR-0210) and are counted as `stopped`, except e-mail entries with an unkeyed
+     hash (from before Issue #1663), which step 8 reviews. The replay adds or widens an entry
      under its stored hash and removes none. Add `EMAIL_RECIPIENT_HASH_KEYS` and
      `WHATSAPP_RECIPIENT_HASH_KEYS` of the application to the environment file: without
      the key of an entry it is counted `manual`. A restored entry shows
@@ -426,8 +427,9 @@ pg_class WHERE relrowsecurity` for FORCE.
    ```
 
    Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents the
-   processing restrictions, and the e-mail and WhatsApp suppressions. The restore still
-   brings back Telegram opt-outs, comment reply unsubscribes, CRM follow-up stops,
+   processing restrictions, and the e-mail and WhatsApp suppressions with a keyed hash. The
+   restore still
+   brings back unkeyed e-mail suppressions, Telegram opt-outs, comment reply unsubscribes, CRM follow-up stops,
    deactivations, removed group memberships and role permissions, other
    revoked access and used MFA recovery codes. The list of step 7 does not hold them. Where the database that is about to be overwritten can still be read, run these
    read-only queries on it BEFORE the restore, with the role the backup uses, and apply the
@@ -452,6 +454,9 @@ pg_class WHERE relrowsecurity` for FORCE.
    SELECT tenant_id, id FROM awcms_email_suppression_list
     WHERE created_at > :since;
    SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
+   -- For every list: an unkeyed e-mail suppression is never listed.
+   SELECT tenant_id, id, reason FROM awcms_email_suppression_list
+    WHERE created_at > :since AND strpos(recipient_hash, ':') = 0;
    SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys

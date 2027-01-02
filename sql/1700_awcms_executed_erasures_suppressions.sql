@@ -10,9 +10,10 @@
 --   whatsapp_suppressed_except_security a stop reply or a manual entry
 --
 -- The row does not exist in the restored database, so the entry cannot only name
--- it: it also carries the stored recipient hash of that row (keyed, or the
--- unkeyed SHA-256 an e-mail row from before Issue #1663 still has), the row id
--- and the time the row was made. No address, number, masked form or reason. The
+-- it: it also carries the keyed recipient hash of that row, the row id and the
+-- time the row was made. No address, number, masked form or reason. An e-mail
+-- row from before Issue #1663 has an unkeyed SHA-256, which can be guessed from
+-- a list of addresses: it is not recorded and stays a manual review. The
 -- kind says how far the suppression reaches, so that a replay neither lets
 -- through nor blocks more than the entry did. Only the addition is recorded,
 -- never a removal from a list. The entry is written in the transaction of the
@@ -40,18 +41,15 @@ ALTER TABLE awcms_executed_erasures
              'whatsapp_suppressed_all',
              'whatsapp_suppressed_except_security')
   ),
-  -- A suppression entry always has exactly one hash. Only an e-mail one may be
-  -- the unkeyed form.
+  -- A suppression entry always has exactly one hash, keyed.
   ADD CONSTRAINT awcms_executed_erasures_hashes_check CHECK (
     CASE
       WHEN kind = 'whatsapp_recipient' THEN
         recipient_hashes IS NULL
         OR recipient_hashes ~ '^[^,:]+:[0-9a-f]{64}(,[^,:]+:[0-9a-f]{64})*$'
       WHEN kind IN ('email_suppressed_all',
-                    'email_suppressed_except_security') THEN
-        recipient_hashes IS NOT NULL
-        AND recipient_hashes ~ '^([^,:]+:)?[0-9a-f]{64}$'
-      WHEN kind IN ('whatsapp_suppressed_all',
+                    'email_suppressed_except_security',
+                    'whatsapp_suppressed_all',
                     'whatsapp_suppressed_except_security') THEN
         recipient_hashes IS NOT NULL
         AND recipient_hashes ~ '^[^,:]+:[0-9a-f]{64}$'
@@ -114,19 +112,19 @@ $function$;
 REVOKE ALL ON FUNCTION awcms_record_suppression() FROM PUBLIC;
 ALTER FUNCTION awcms_record_suppression() OWNER TO awcms_erasure_recorder;
 
--- A value that is no hash matches no recipient, so there is nothing to repeat.
+-- Only a keyed hash is recorded.
 CREATE TRIGGER awcms_email_suppression_list_record_all
   AFTER INSERT ON awcms_email_suppression_list
   FOR EACH ROW
   WHEN (NEW.source = 'operator' AND NEW.reason <> 'unsubscribed'
-        AND NEW.recipient_hash ~ '^([^,:]+:)?[0-9a-f]{64}$')
+        AND NEW.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$')
   EXECUTE FUNCTION awcms_record_suppression('email_suppressed_all');
 
 CREATE TRIGGER awcms_email_suppression_list_record_except_security
   AFTER INSERT ON awcms_email_suppression_list
   FOR EACH ROW
   WHEN ((NEW.source <> 'operator' OR NEW.reason = 'unsubscribed')
-        AND NEW.recipient_hash ~ '^([^,:]+:)?[0-9a-f]{64}$')
+        AND NEW.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$')
   EXECUTE FUNCTION awcms_record_suppression('email_suppressed_except_security');
 
 CREATE TRIGGER awcms_whatsapp_suppressions_record_all

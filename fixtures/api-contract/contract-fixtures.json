@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "11c0f7c6cff6c8a44fcee24307b8d575c37ea93a2ecd8f3df8da4477a75f8c26",
-  "contentSha256": "b15f50604b3bc9165fc19444ee0205c1a64ff04f546c469ebeb9bae55bc3c2e6",
+  "contractSha256": "d23bb42f5d808cbfc3dc041958c7ea612aaf0dbd8782ec8a1f9def9d36264036",
+  "contentSha256": "3482671c2cb4c12e29c8ccfd7f8f42ff94b8e2d5b6bd9587259f39c32ba2f00e",
   "summary": {
     "operations": 856,
     "fixtures": 2242,
@@ -22891,7 +22891,15 @@
           "source": "generated",
           "value": {
             "success": true,
-            "data": {}
+            "data": {
+              "alreadySuppressed": true,
+              "matches": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "reason": "bounced"
+                }
+              ]
+            }
           }
         },
         "400": {
@@ -52673,7 +52681,13 @@
                   "recipientMasked": "example",
                   "reason": "hard_failure",
                   "createdAt": "2026-01-01T00:00:00Z",
-                  "alreadySuppressed": true
+                  "alreadySuppressed": true,
+                  "matches": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000000",
+                      "reason": "hard_failure"
+                    }
+                  ]
                 }
               ],
               "hasMore": true
@@ -52720,7 +52734,13 @@
               "recipientMasked": "example",
               "reason": "hard_failure",
               "createdAt": "2026-01-01T00:00:00Z",
-              "alreadySuppressed": true
+              "alreadySuppressed": true,
+              "matches": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "reason": "hard_failure"
+                }
+              ]
             },
             "meta": {}
           }
@@ -52735,7 +52755,13 @@
               "recipientMasked": "example",
               "reason": "hard_failure",
               "createdAt": "2026-01-01T00:00:00Z",
-              "alreadySuppressed": true
+              "alreadySuppressed": true,
+              "matches": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "reason": "hard_failure"
+                }
+              ]
             },
             "meta": {}
           }

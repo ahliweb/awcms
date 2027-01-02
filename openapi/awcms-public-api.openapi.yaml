@@ -20234,6 +20234,26 @@ paths:
                       - true
                   data:
                     type: object
+                    description: "The new entry, or for an address already listed `alreadySuppressed` and `matches`. Nothing is added or changed in that case: to reach further, remove the entry and add it again."
+                    properties:
+                      alreadySuppressed:
+                        type: boolean
+                      matches:
+                        type: array
+                        description: Id and reason of every entry of the address, under any hash form.
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            reason:
+                              type: string
+                              enum:
+                                - bounced
+                                - complained
+                                - manual
+                                - unsubscribed
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -69350,6 +69370,17 @@ components:
         alreadySuppressed:
           type: boolean
           description: Present and true only when the number was already suppressed.
+        matches:
+          type: array
+          description: Present only with `alreadySuppressed`. Id and reason of every entry of the recipient, under any hash key.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              reason:
+                $ref: "#/components/schemas/WhatsappSuppressionReason"
     WhatsappSuppressionCreateRequest:
       type: object
       additionalProperties: false

@@ -204,7 +204,6 @@ const REPLAYED = [
   mailRow(HASH.blocked, "manual"),
   mailRow(HASH.optedOut, "bounced"),
   mailRow(HASH.reported, "unsubscribed"),
-  mailRow(HASH.unkeyed, "manual"),
   chatRow(HASH.widenedChat, "hard_failure"),
   chatRow(HASH.dead, "hard_failure"),
   chatRow(HASH.manual, "manual")
@@ -302,13 +301,29 @@ suite("erasures:replay puts suppressions back (Issue #2437)", () => {
     expect(text).not.toContain("****");
   });
 
+  test("an unkeyed hash is not listed and the ledger refuses one", async () => {
+    const text = readFileSync(file(/\.erasures\.jsonl$/), "utf8");
+
+    expect(text).not.toContain(HASH.unkeyed);
+    await expect(
+      (async () => {
+        await admin()`
+          INSERT INTO awcms_executed_erasures
+            (tenant_id, kind, target_id, recipient_hashes)
+          VALUES (${world.tenantId}, 'email_suppressed_all',
+                  ${crypto.randomUUID()}, ${HASH.unkeyed})
+        `;
+      })()
+    ).rejects.toThrow("awcms_executed_erasures_hashes_check");
+  });
+
   test("a dry run counts and changes nothing", async () => {
     expect(await state()).toEqual(RESTORED);
 
     const run = replay();
 
     expect(run.output).toContain(
-      "email_suppressed_all: would_stop=3 already=2 no_actor=1 manual=1"
+      "email_suppressed_all: would_stop=2 already=2 no_actor=1 manual=1"
     );
     expect(run.output).toContain(
       "email_suppressed_except_security: would_stop=1 already=2"
@@ -325,7 +340,7 @@ suite("erasures:replay puts suppressions back (Issue #2437)", () => {
     const run = replay("--apply");
 
     expect(run.output).toContain(
-      "email_suppressed_all: stopped=3 already=2 no_actor=1 manual=1"
+      "email_suppressed_all: stopped=2 already=2 no_actor=1 manual=1"
     );
     expect(run.output).toContain("EMAIL_RECIPIENT_HASH_KEYS, set it");
     expect(run.output).toContain("open: 2");
@@ -345,7 +360,7 @@ suite("erasures:replay puts suppressions back (Issue #2437)", () => {
     const run = replay("--apply");
 
     expect(run.output).toContain(
-      "email_suppressed_all: already=5 no_actor=1 manual=1"
+      "email_suppressed_all: already=4 no_actor=1 manual=1"
     );
     expect(run.output).not.toContain("stopped=");
     expect(await state()).toEqual(
@@ -377,7 +392,6 @@ suite("erasures:replay puts suppressions back (Issue #2437)", () => {
         own("email_suppressed_all", HASH.kept),
         own("email_suppressed_all", HASH.widenedMail),
         own("email_suppressed_all", HASH.blocked),
-        own("email_suppressed_all", HASH.unkeyed),
         own("email_suppressed_all", HASH.unknownKey),
         own("email_suppressed_except_security", HASH.optedOut),
         own("email_suppressed_except_security", HASH.reported),

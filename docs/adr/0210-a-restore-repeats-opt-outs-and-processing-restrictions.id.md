@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:feca52a0017c1cb50ed0b989ca7b6b84bb1b5340dfeaf2bc028bd9b9c729a9d0 -->
+<!-- i18n-source-hash: sha256:b1ce7bdb0bf0395877c8a4a5faede44a94e9ec126503c9525c5537a78635db4e -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -52,15 +52,16 @@ lagi.
 6. Baris atau profil yang tidak ada di basis data hasil pemulihan dihitung
    `missing`: ia ditambahkan setelah cadangan, jadi tidak ada yang bisa dikirimi
    atau diproses di sana.
-7. Daftar supresi (ditambahkan bersama bagian kedua #2437; diusulkan sampai pull
-   request yang menambahkannya digabung). Alamat atau nomor yang dimasukkan ke
-   daftar supresi surel atau WhatsApp dicatat oleh `sql/1700` (yang terdaftar
-   sekarang, oleh `sql/1701`) dan dipasang lagi oleh replay. Barisnya hilang
-   setelah pemulihan, jadi ini pengecualian terhadap bagian 1: entri membawa id
-   baris, waktunya, dan hash penerima yang tersimpan, seperti ADR-0202 untuk
-   nomor WhatsApp yang dihapus. Baris surel dari sebelum Issue #1663 memakai
-   SHA-256 tanpa kunci, yang bisa ditebak dari daftar alamat; daftar yang
-   diekspor dienkripsi seperti dump. Tetap tidak ada alamat, nomor, bentuk
+7. Daftar supresi (bagian kedua #2437; diterima pemilik repositori pada
+   2027-01-02, lewat dialog pilihan di sesi orkestrator, dengan hash surel
+   berkunci saja). Alamat atau nomor yang dimasukkan ke daftar supresi surel atau
+   WhatsApp dicatat oleh `sql/1700` (yang terdaftar sekarang, oleh `sql/1701`)
+   dan dipasang lagi oleh replay. Barisnya hilang setelah pemulihan, jadi ini
+   pengecualian terhadap bagian 1: entri membawa id baris, waktunya, dan hash
+   berkunci penerima, seperti ADR-0202 untuk nomor WhatsApp yang dihapus. Baris
+   surel dari sebelum Issue #1663 memakai SHA-256 tanpa kunci, yang bisa ditebak
+   dari daftar alamat: ia tidak dicatat, dan ditinjau dengan tangan (gladi
+   pemulihan, bagian 5, langkah 8). Tetap tidak ada alamat, nomor, bentuk
    tersamar, atau alasan. Jenis entri menyebut seberapa jauh supresi berlaku
    (semua pesan, atau semua kecuali pesan keamanan), sehingga replay tidak
    memblokir "lupa kata sandi" pada bagian 5 gladi pemulihan bila entrinya tidak.
@@ -90,7 +91,12 @@ lagi.
 - Rilis lama menolak seluruh daftar yang memuat jenis baru, jadi jalankan replay
   dengan rilis yang berjalan setelah pemulihan, pada basis data yang sudah
   dimigrasi.
-- Hash penerima yang disupresi tinggal di buku catatan dan daftar yang diekspor
-  sampai 400 hari, juga setelah entrinya dikeluarkan dari daftar supresi.
+- Hash berkunci penerima yang disupresi tinggal di buku catatan juga setelah
+  entrinya dikeluarkan dari daftar supresi: 400 hari bawaan, sampai 1095 bila
+  tenant mengatur retensi `data_lifecycle.executed_erasures` demikian, dan lebih
+  lama di bawah penahanan hukum. Daftar yang diekspor dipangkas bersama cadangan,
+  paling lambat setelah 400 hari; salinan di luar situs harus dikedaluwarsakan di
+  sana.
+- Supresi surel tanpa kunci yang ditambahkan setelah cadangan tidak diulang.
 - Belum diulang, masih ditinjau manual (#2437): opt-out dan binding Telegram, berhenti berlangganan balasan komentar,
   langganan push yang dihapus, dan penghentian tindak lanjut CRM.

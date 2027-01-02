@@ -726,9 +726,16 @@ export async function listSuppressions(
 
 export type CreateSuppressionResult =
   | {
-      outcome: "created" | "already_suppressed";
+      outcome: "created";
       entry: SuppressionEntry;
       cancelledMessages: number;
+    }
+  | {
+      outcome: "already_suppressed";
+      entry: SuppressionEntry;
+      cancelledMessages: number;
+      /** Every row of the recipient, under any ring key. */
+      matches: { id: string; reason: SuppressionReason }[];
     }
   | { outcome: "invalid_phone"; reason: string }
   | { outcome: "invalid_user_id"; reason: string }
@@ -765,14 +772,15 @@ export async function createSuppression(
     FROM awcms_whatsapp_suppressions
     WHERE tenant_id = ${tenantId}
       AND recipient_hash = ANY(string_to_array(${hashListParam(hashes)}, ','))
-    LIMIT 1
+    ORDER BY created_at, id
   `) as SuppressionRow[];
 
   if (existing[0]) {
     return {
       outcome: "already_suppressed",
       entry: toSuppression(existing[0]),
-      cancelledMessages: 0
+      cancelledMessages: 0,
+      matches: existing.map(({ id, reason }) => ({ id, reason }))
     };
   }
 
@@ -796,7 +804,8 @@ export async function createSuppression(
     return {
       outcome: "already_suppressed",
       entry: toSuppression(raced[0]!),
-      cancelledMessages: 0
+      cancelledMessages: 0,
+      matches: [{ id: raced[0]!.id, reason: raced[0]!.reason }]
     };
   }
 

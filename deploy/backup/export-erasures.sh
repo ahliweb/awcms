@@ -9,9 +9,8 @@
 # a dump is (ADR-0123), and copied off-site when OFFSITE_SSH_TARGET is set.
 #
 # The list holds tenant ids, record ids, kinds, times and, for an erased
-# WhatsApp recipient or a suppressed recipient, the stored hashes of the number
-# or address (keyed; an e-mail suppression from before Issue #1663 has an
-# unkeyed SHA-256). Ids and hashes are never printed or
+# WhatsApp recipient or a suppressed recipient, the keyed hashes of the number
+# or address. Ids and hashes are never printed or
 # logged: only counts and file names are.
 #
 # Every run writes the whole list, so the newest file is enough. Older lists are

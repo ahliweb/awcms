@@ -116,7 +116,7 @@ describe("parseErasureList", () => {
     });
     const good = [
       entry("email_suppressed_all", keyed),
-      entry("email_suppressed_except_security", "b".repeat(64)),
+      entry("email_suppressed_except_security", keyed),
       entry("whatsapp_suppressed_all", keyed),
       entry("whatsapp_suppressed_except_security", keyed)
     ];
@@ -131,7 +131,9 @@ describe("parseErasureList", () => {
       entry("email_suppressed_all", null),
       entry("email_suppressed_all", "person@example.test"),
       entry("email_suppressed_all", `${keyed},${keyed}`),
-      // Only an e-mail row has an unkeyed form.
+      // An unkeyed hash can be guessed from a list of addresses.
+      entry("email_suppressed_all", "b".repeat(64)),
+      entry("email_suppressed_except_security", "b".repeat(64)),
       entry("whatsapp_suppressed_all", "b".repeat(64)),
       entry("whatsapp_suppressed_all", "+620000000000"),
       { ...good[0]!, id: null },

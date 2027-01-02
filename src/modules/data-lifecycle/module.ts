@@ -341,7 +341,7 @@ export const dataLifecycleModule = defineModule({
       exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "What was erased, finally revoked, changed (a password or second factor) or stopped (an opt-out, a removal, a suppression or a processing restriction) and when: a record id and kind, the tenant user a data subject request was about, and for an erased WhatsApp recipient or a suppressed recipient the stored hashes of the number or address. Only the request entries are reachable through this column: the other entries name a row, a principal or a profile by id. It is what an operator repeats after restoring a backup, so erasing it would let erased data, revoked access, an old password, mail to somebody who said stop or restricted processing come back."
+        "What was erased, finally revoked, changed (a password or second factor) or stopped (an opt-out, a removal, a suppression or a processing restriction) and when: a record id and kind, the tenant user a data subject request was about, and for an erased WhatsApp recipient or a suppressed recipient the keyed hashes of the number or address. Only the request entries are reachable through this column: the other entries name a row, a principal or a profile by id. It is what an operator repeats after restoring a backup, so erasing it would let erased data, revoked access, an old password, mail to somebody who said stop or restricted processing come back."
     },
     {
       key: "data_lifecycle.processing_restrictions",
@@ -437,7 +437,7 @@ export const dataLifecycleModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "An entry holds ids, keyed hashes, a kind and a time. Past the retention no backup from before it should be left."
+          "An entry holds ids, keyed hashes, a kind and a time. It is kept 400 days by default, a tenant may set up to 1095, and a legal hold keeps it longer. Past that no backup from before it should be left."
       },
       legalHold: { applicable: true, precedence: "overrides_retention" },
       requiredIndexes: [

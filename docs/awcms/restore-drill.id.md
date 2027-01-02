@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:1353fb0ae82ff5c913ea670b077c301263e3af967fc750743cc748971e27c7a4 -->
+<!-- i18n-source-hash: sha256:a87bff10699d14fed5dc49cecbeee0581d0e245ecd763ad28f59e521cedb7b78 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -381,7 +381,8 @@ WHERE relrowsecurity` untuk FORCE.
      putuskan;
 
    - entri daftar supresi surel dan WhatsApp yang ditambahkan sesudah backup juga ada di
-     daftar (ADR-0210) dan dihitung `stopped`. Replay menambah atau memperluas entri di bawah
+     daftar (ADR-0210) dan dihitung `stopped`, kecuali entri surel dengan hash tanpa kunci
+     (dari sebelum Issue #1663), yang ditinjau di langkah 8. Replay menambah atau memperluas entri di bawah
      hash yang tersimpan dan tidak menghapus apa pun. Tambahkan `EMAIL_RECIPIENT_HASH_KEYS`
      dan `WHATSAPP_RECIPIENT_HASH_KEYS` aplikasi ke berkas lingkungan: tanpa kunci suatu
      entri, ia dihitung `manual`. Entri yang dipulihkan menampilkan
@@ -440,8 +441,8 @@ WHERE relrowsecurity` untuk FORCE.
    ```
 
    Langkah 7 mengulang penghentian dan penyingkiran newsletter, persetujuan pemasaran WhatsApp yang ditarik,
-   pembatasan pemrosesan, serta supresi surel dan WhatsApp. Pemulihan masih mengembalikan
-   opt-out Telegram, berhenti berlangganan balasan komentar, penghentian tindak lanjut CRM,
+   pembatasan pemrosesan, serta supresi surel dan WhatsApp yang ber-hash kunci. Pemulihan masih
+   mengembalikan supresi surel tanpa kunci, opt-out Telegram, berhenti berlangganan balasan komentar, penghentian tindak lanjut CRM,
    penonaktifan, keanggotaan grup dan permission peran yang dihapus, akses lain yang
    dicabut, serta kode pemulihan MFA yang sudah dipakai. Daftar
    di langkah 7 tidak memuatnya. Bila basis data yang akan ditimpa masih bisa
@@ -467,6 +468,9 @@ WHERE relrowsecurity` untuk FORCE.
    SELECT tenant_id, id FROM awcms_email_suppression_list
     WHERE created_at > :since;
    SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
+   -- Untuk setiap daftar: supresi surel tanpa kunci tidak pernah didaftar.
+   SELECT tenant_id, id, reason FROM awcms_email_suppression_list
+    WHERE created_at > :since AND strpos(recipient_hash, ':') = 0;
    SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
