@@ -5,6 +5,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
+import { checkRouteRateLimit } from "../../../../../../modules/_shared/route-rate-limit";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import { withTenant } from "../../../../../../lib/database/tenant-context";
 import { resolveAuthInputs } from "../../../../../../modules/identity-access/application/access-guard";
@@ -43,7 +44,14 @@ type ReplayRequestBody = { reason?: unknown };
  * consumer no longer supports the delivery's `event_version` — "cannot
  * replay an incompatible schema silently".
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
+export const POST: APIRoute = async ({
+  request,
+  params,
+  cookies,
+  locals,
+  clientAddress,
+  routePattern
+}) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
   const id = params.id;
 
@@ -99,6 +107,19 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     }
 
     const auth = gate.auth;
+
+    // ADR-0193 step 4: after ALLOW (a refused caller never charges) and before
+    // the idempotency lookup (a replay is still a request).
+    const limited = await checkRouteRateLimit({
+      request,
+      routePattern,
+      clientAddress,
+      tenantId,
+      auth,
+      tx
+    });
+
+    if (limited) return limited;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.

@@ -479,7 +479,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/invitations":
           "#1727 optional q and limit (additive); ADR-0191 step 3b added an `examples` entry on the POST 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/form-drafts":
-          "#1727 optional q, limit and cursor; nextCursor in data (additive)",
+          "#1727 optional q, limit and cursor; nextCursor in data (additive); ADR-0193 step 4 wave 8 added the shared 429 RateLimited on POST (additive)",
         // #1727 (domain events) adds OPTIONAL `q`/`cursor`/`limit` and the
         // nextCursor/prevCursor page pointers to the outbox and delivery lists.
         "/api/v1/domain-events/events":
@@ -577,11 +577,11 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/domain-events/deliveries/{id}":
           "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
         "/api/v1/domain-events/deliveries/{id}/replay":
-          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive); ADR-0193 step 4 wave 8 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/domain-events/consumers/{name}/pause":
-          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive); ADR-0193 step 4 wave 8 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/domain-events/consumers/{name}/resume":
-          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive); ADR-0193 step 4 wave 8 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/profiles/{id}/identifiers":
           "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive); ADR-0193 step 4 wave 5 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/access/assignments":
@@ -699,6 +699,24 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/workflows/tasks/{id}/reassign":
           "ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/tenant/domains":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/tenant/domains/{id}":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/tenant/domains/{id}/set-primary":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/modules/sync":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/media/enforcement":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/media/news-images/upload-sessions":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/media/news-images/upload-sessions/{id}/cancel":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/form-drafts/{id}":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
+        "/api/v1/form-drafts/{id}/submit":
+          "ADR-0193 step 4 wave 8 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/blog/ads/{id}":
           "ADR-0193 step 4 wave 7 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/blog/internal-tag-links/settings":

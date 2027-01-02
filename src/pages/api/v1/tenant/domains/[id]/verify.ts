@@ -5,6 +5,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
+import { checkRouteRateLimit } from "../../../../../../modules/_shared/route-rate-limit";
 import { log } from "../../../../../../lib/logging/logger";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import { withTenant } from "../../../../../../lib/database/tenant-context";
@@ -74,7 +75,14 @@ const VERIFY_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000 };
  * published at the same name gives the same answer — which is why this is the
  * right trade rather than a lock.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
+export const POST: APIRoute = async ({
+  request,
+  params,
+  cookies,
+  locals,
+  clientAddress,
+  routePattern
+}) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
   const domainId = params.id;
 
@@ -111,6 +119,19 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     if (!auth.allowed) {
       return auth.denied;
     }
+
+    // ADR-0193 step 4: after ALLOW (a refused caller never charges) and before
+    // the idempotency lookup (a replay is still a request).
+    const limited = await checkRouteRateLimit({
+      request,
+      routePattern,
+      clientAddress,
+      tenantId,
+      auth,
+      tx
+    });
+
+    if (limited) return limited;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.

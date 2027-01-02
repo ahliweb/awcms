@@ -74,5 +74,25 @@ export const ROUTE_RATE_LIMIT_HELPER_LEDGER: Readonly<
     issue: 1993,
     reason:
       "The guard reads the task row inside the tenant transaction before it decides (the self-approval denial needs the requester id), which defineTenantRoute does not express; the helper charges the sensitive_write budget after the permission decision and before the idempotency lookup."
+  },
+  "src/pages/api/v1/domain-events/consumers/[name]/pause.ts#POST": {
+    issue: 1993,
+    reason:
+      "The guard is authorizeOutboxReader, which fuses the permission decision with the refusal of a business-scope-confined caller (ADR-0183), which defineTenantRoute does not express; the helper charges the write budget after that guard allowed and before any idempotency lookup."
+  },
+  "src/pages/api/v1/domain-events/consumers/[name]/resume.ts#POST": {
+    issue: 1993,
+    reason:
+      "The guard is authorizeOutboxReader, which fuses the permission decision with the refusal of a business-scope-confined caller (ADR-0183), which defineTenantRoute does not express; the helper charges the write budget after that guard allowed and before any idempotency lookup."
+  },
+  "src/pages/api/v1/domain-events/deliveries/[id]/replay.ts#POST": {
+    issue: 1993,
+    reason:
+      "The guard is authorizeOutboxReader, which fuses the permission decision with the refusal of a business-scope-confined caller (ADR-0183), which defineTenantRoute does not express; the helper charges the write budget after that guard allowed and before any idempotency lookup."
+  },
+  "src/pages/api/v1/tenant/domains/[id]/verify.ts#POST": {
+    issue: 1993,
+    reason:
+      "The DNS lookup runs outside any database transaction, between two separate tenant transactions, a shape defineTenantRoute does not express; the helper charges the write budget inside the first transaction, after the permission decision and before the idempotency lookup. The route keeps its own per-principal limit on DNS lookups."
   }
 };

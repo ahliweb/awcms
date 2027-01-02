@@ -1,13 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -45,16 +39,19 @@ type HeldBody =
   | { kind: "refusal"; response: Response }
   | { kind: "input"; value: CreateNewsMediaUploadSessionInput };
 
-type CreateTxResult =
-  | { kind: "response"; response: Response }
-  | {
-      kind: "created";
-      objectId: string;
-      objectKey: string;
-      mimeType: string;
-      visibility: NewsMediaVisibility;
-      createdAt: Date;
-    };
+/** What the wrapper needs to sign, once the row is committed. No credential. */
+type PresignPlan = {
+  objectId: string;
+  objectKey: string;
+  mimeType: string;
+  visibility: NewsMediaVisibility;
+  createdAt: Date;
+};
+
+/** Carried on the request's `locals` under a symbol, never in module state. */
+const PRESIGN_PLAN = Symbol("media-upload-session.presign-plan");
+
+type LocalsWithPlan = Record<symbol, PresignPlan | undefined>;
 
 function privateUnavailable(): Response {
   return fail(
@@ -94,167 +91,159 @@ function privateUnavailable(): Response {
  * row that the reconciliation job expires); `visibility` therefore joins no
  * request fingerprint. See the module README.
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+const route = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const config = resolveNewsMediaR2Config();
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const bodyRead = await readJsonBody(request);
 
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const config = resolveNewsMediaR2Config();
-
-  const bodyRead = await readJsonBody(request);
-
-  // The body-size ceiling is a PROTOCOL limit, not a product answer, so it
-  // stays ahead of everything — refusing it costs nothing and tells nobody
-  // anything they did not already send.
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  /**
-   * Both refusals below are HELD until authorization has answered.
-   *
-   * They used to return immediately, so a tenant user with no
-   * `media_library.media.create` grant learned whether this deployment has R2
-   * configured (`502`) and, if it does, the exact accepted MIME types and size
-   * ceiling (`400` + field errors) — and, because `authorizeInTransaction`
-   * never ran, the refusal left no row in the decision log. Probing was free
-   * and invisible.
-   *
-   * The body is still read and validated OUT HERE, before the transaction
-   * opens, for the reason `defineTenantRoute` documents: `await request.json()`
-   * waits on the CLIENT, and doing that inside `withTenant` would hold a
-   * reserved connection and its work-class slot for as long as a caller chooses
-   * to take. Holding the refusal keeps both properties — no connection is held
-   * on a slow body, and no answer precedes the permission answer.
-   *
-   * This is the shape the hand-written routes in
-   * `tests/e2e/support/authorization-first-ledger.ts` need; it is written out
-   * here rather than abstracted because each of those routes reaches this point
-   * differently.
-   */
-  const held: HeldBody = ((): HeldBody => {
-    if (!config.enabled || findMissingNewsMediaR2Vars().length > 0) {
-      return {
-        kind: "refusal",
-        response: fail(
-          502,
-          "PROVIDER_ERROR",
-          "News media R2 storage is not configured for this deployment."
-        )
-      };
+    // The body-size ceiling is a PROTOCOL limit, not a product answer, so it
+    // stays ahead of everything — refusing it costs nothing and tells nobody
+    // anything they did not already send.
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
 
-    const validation = validateCreateNewsMediaUploadSessionInput(
-      bodyRead.value,
-      config.allowedMimeTypes,
-      config.maxUploadBytes
-    );
-
-    // ADR-0186 section 3: fail closed. Decided from the same one place the
-    // download route uses, so the two cannot disagree about "available".
-    if (validation.valid && validation.value.visibility === "private") {
-      if (resolveReadyPrivateMediaConfig() === null) {
-        return { kind: "refusal", response: privateUnavailable() };
-      }
-    }
-
-    return validation.valid
-      ? { kind: "input", value: validation.value }
-      : {
+    /**
+     * Both refusals below are HELD until authorization has answered.
+     *
+     * They used to return immediately, so a tenant user with no
+     * `media_library.media.create` grant learned whether this deployment has R2
+     * configured (`502`) and, if it does, the exact accepted MIME types and size
+     * ceiling (`400` + field errors) — and, because `authorizeInTransaction`
+     * never ran, the refusal left no row in the decision log. Probing was free
+     * and invisible.
+     *
+     * The body is still read and validated OUT HERE, before the transaction
+     * opens, for the reason `defineTenantRoute` documents: `await request.json()`
+     * waits on the CLIENT, and doing that inside the transaction would hold a
+     * reserved connection and its work-class slot for as long as a caller chooses
+     * to take. Holding the refusal keeps both properties — no connection is held
+     * on a slow body, and no answer precedes the permission answer.
+     *
+     * This is the shape the hand-written routes in
+     * `tests/e2e/support/authorization-first-ledger.ts` need; it is written out
+     * here rather than abstracted because each of those routes reaches this point
+     * differently.
+     */
+    const held: HeldBody = ((): HeldBody => {
+      if (!config.enabled || findMissingNewsMediaR2Vars().length > 0) {
+        return {
           kind: "refusal",
           response: fail(
-            400,
-            "VALIDATION_ERROR",
-            "Upload session request is invalid.",
-            {},
-            validation.errors
+            502,
+            "PROVIDER_ERROR",
+            "News media R2 storage is not configured for this deployment."
           )
         };
-  })();
+      }
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  const txResult = await withTenant<CreateTxResult>(
-    sql,
-    tenantId,
-    async (tx) => {
-      const auth = await authorizeInTransaction(
-        tx,
-        tenantId,
-        tokenHash,
-        now,
-        CREATE_GUARD
+      const validation = validateCreateNewsMediaUploadSessionInput(
+        bodyRead.value,
+        config.allowedMimeTypes,
+        config.maxUploadBytes
       );
 
-      if (!auth.allowed) {
-        return { kind: "response", response: auth.denied };
+      // ADR-0186 section 3: fail closed. Decided from the same one place the
+      // download route uses, so the two cannot disagree about "available".
+      if (validation.valid && validation.value.visibility === "private") {
+        if (resolveReadyPrivateMediaConfig() === null) {
+          return { kind: "refusal", response: privateUnavailable() };
+        }
       }
 
-      // Allowed — so the caller is entitled to hear what is actually wrong,
-      // and the decision log now carries the row saying they were here.
-      if (held.kind === "refusal") {
-        return { kind: "response", response: held.response };
-      }
+      return validation.valid
+        ? { kind: "input", value: validation.value }
+        : {
+            kind: "refusal",
+            response: fail(
+              400,
+              "VALIDATION_ERROR",
+              "Upload session request is invalid.",
+              {},
+              validation.errors
+            )
+          };
+    })();
 
-      const input = held.value;
+    return { config, held };
+  },
+  authorize: CREATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { config, held } = prepared;
+    const correlationId = locals.correlationId;
 
-      // The readiness check above refuses a private session on a deployment with
-      // no private bucket, and `createPendingNewsMediaObject` refuses it again
-      // (`PrivateNewsMediaBucketUnavailableError`). Answered HERE as well, before
-      // any statement, so the 503 never depends on catching an error inside the
-      // transaction (a swallowed failure in an open transaction is what
-      // `db:transaction-swallow:check` exists to refuse) and the deployment
-      // changing between the check and here still ends as the same 503.
-      if (
-        input.visibility === "private" &&
-        config.privateBucket.trim().length === 0
-      ) {
-        return { kind: "response", response: privateUnavailable() };
-      }
-
-      const created = await createPendingNewsMediaObject(
-        tx,
-        tenantId,
-        auth.context.tenantUserId,
-        config,
-        {
-          mimeType: input.mimeType,
-          visibility: input.visibility,
-          originalFilename: input.originalFilename ?? undefined,
-          altText: input.altText ?? undefined,
-          caption: input.caption ?? undefined
-        },
-        correlationId
-      );
-
-      return {
-        kind: "created",
-        objectId: created.id,
-        objectKey: created.objectKey,
-        mimeType: created.mimeType,
-        visibility: created.visibility,
-        createdAt: created.createdAt
-      };
+    // Allowed — so the caller is entitled to hear what is actually wrong,
+    // and the decision log now carries the row saying they were here.
+    if (held.kind === "refusal") {
+      return held.response;
     }
-  );
 
-  // Pool-gate refusal — forwarded as-is (see the note on `withTenant`).
-  if (txResult instanceof Response) {
-    return txResult;
+    const input = held.value;
+
+    // The readiness check above refuses a private session on a deployment with
+    // no private bucket, and `createPendingNewsMediaObject` refuses it again
+    // (`PrivateNewsMediaBucketUnavailableError`). Answered HERE as well, before
+    // any statement, so the 503 never depends on catching an error inside the
+    // transaction (a swallowed failure in an open transaction is what
+    // `db:transaction-swallow:check` exists to refuse) and the deployment
+    // changing between the check and here still ends as the same 503.
+    if (
+      input.visibility === "private" &&
+      config.privateBucket.trim().length === 0
+    ) {
+      return privateUnavailable();
+    }
+
+    const created = await createPendingNewsMediaObject(
+      tx,
+      tenantId,
+      auth.context.tenantUserId,
+      config,
+      {
+        mimeType: input.mimeType,
+        visibility: input.visibility,
+        originalFilename: input.originalFilename ?? undefined,
+        altText: input.altText ?? undefined,
+        caption: input.caption ?? undefined
+      },
+      correlationId
+    );
+
+    (locals as unknown as LocalsWithPlan)[PRESIGN_PLAN] = {
+      objectId: created.id,
+      objectKey: created.objectKey,
+      mimeType: created.mimeType,
+      visibility: created.visibility,
+      createdAt: created.createdAt
+    };
+
+    // A placeholder: the wrapper replaces it once the transaction has committed.
+    return ok({ status: "presign_pending" });
+  }
+});
+
+export const POST: APIRoute = async (context) => {
+  const response = await route(context);
+  const locals = context.locals as unknown as LocalsWithPlan;
+  const plan = locals[PRESIGN_PLAN];
+
+  // A 200 only ever comes from the placeholder, which is returned right after
+  // the plan is set. A 200 with no plan is a defect, never a success.
+  if (response.status === 200 && !plan) {
+    return fail(500, "INTERNAL_ERROR", "An upload URL could not be produced.");
   }
 
-  if (txResult.kind === "response") {
-    return txResult.response;
+  // A refusal, a 429 or a failed commit leaves nothing to sign.
+  if (!plan || response.status !== 200) {
+    return response;
   }
+
+  locals[PRESIGN_PLAN] = undefined;
+
+  const config = resolveNewsMediaR2Config();
 
   // Outside the DB transaction (ADR-0006) — presign is local/synchronous,
   // never a network call, but this discipline is kept uniform regardless
@@ -267,7 +256,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
   // job expires it).
   let r2Client: ReturnType<typeof createNewsMediaR2Client>;
 
-  if (txResult.visibility === "private") {
+  if (plan.visibility === "private") {
     const ready = resolveReadyPrivateMediaConfig();
 
     if (!ready) return privateUnavailable();
@@ -288,20 +277,20 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
   }
 
   const presignedUrl = r2Client.presignUploadUrl({
-    objectKey: txResult.objectKey,
-    mimeType: txResult.mimeType,
+    objectKey: plan.objectKey,
+    mimeType: plan.mimeType,
     ttlSeconds: config.presignedUploadTtlSeconds
   });
 
   const expiresAt = new Date(
-    txResult.createdAt.getTime() + config.presignedUploadTtlSeconds * 1000
+    plan.createdAt.getTime() + config.presignedUploadTtlSeconds * 1000
   );
 
   // Never include raw R2 credentials — only the already-signed URL.
   return ok({
-    objectId: txResult.objectId,
-    objectKey: txResult.objectKey,
-    visibility: txResult.visibility,
+    objectId: plan.objectId,
+    objectKey: plan.objectKey,
+    visibility: plan.visibility,
     presignedUrl,
     expiresAt: expiresAt.toISOString()
   });

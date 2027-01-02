@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import {
   computeRequestHash,
@@ -36,42 +28,24 @@ const IDEMPOTENCY_SCOPE = "tenant_domain_set_primary";
  * `setPrimaryTenantDomain`'s fixed unset-then-set statement order. Only a
  * verified (`active`) domain can become primary. Requires `Idempotency-Key`.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const domainId = params.id;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: ({ request, params }) => {
+    const domainId = params.id;
+    if (!domainId)
+      return fail(400, "VALIDATION_ERROR", "Domain id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    const idempotencyKey = request.headers.get("idempotency-key");
 
-  if (!domainId) {
-    return fail(400, "VALIDATION_ERROR", "Domain id is required.");
-  }
+    const requestHash = computeRequestHash({ domainId, action: "set_primary" });
 
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const requestHash = computeRequestHash({ domainId, action: "set_primary" });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      SET_PRIMARY_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
+    return { domainId, idempotencyKey, requestHash };
+  },
+  authorize: SET_PRIMARY_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { domainId, idempotencyKey, requestHash } = prepared;
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -159,5 +133,5 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

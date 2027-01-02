@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../../../../modules/logging/application/audit-log";
 import {
   fetchNewsMediaObjectById,
@@ -29,39 +21,20 @@ const CANCEL_GUARD = {
  * this repo's existing `verify`/`set_primary` precedent for actions
  * excluded from `HIGH_RISK_ACTIONS` (`identity-access/domain/access-control.ts`).
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const objectId = params.id;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: ({ params }) => {
+    const objectId = params.id;
+    if (!objectId)
+      return fail(400, "VALIDATION_ERROR", "Upload session id is required.");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!objectId) {
-    return fail(400, "VALIDATION_ERROR", "Upload session id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CANCEL_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
+    return { objectId };
+  },
+  authorize: CANCEL_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { objectId } = prepared;
+    const correlationId = locals.correlationId;
 
     const row = await fetchNewsMediaObjectById(tx, tenantId, objectId);
 
@@ -101,5 +74,5 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     });
 
     return ok(cancelled);
-  });
-};
+  }
+});

@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   createTenantDomain,
@@ -34,40 +26,21 @@ const CREATE_GUARD = {
 };
 
 /** `GET /api/v1/tenant/domains` — this tenant's non-deleted domain/subdomain mappings, keyset-paginated newest first (limit 100). */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  prepare: ({ url }) => {
+    const cursorParam = url.searchParams.get("cursor");
+    const cursor = cursorParam ? decodeKeysetCursor(cursorParam) : null;
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const cursorParam = url.searchParams.get("cursor");
-  const cursor = cursorParam ? decodeKeysetCursor(cursorParam) : null;
-
-  if (cursorParam && !cursor) {
-    return fail(400, "VALIDATION_ERROR", "cursor is malformed.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (cursorParam && !cursor) {
+      return fail(400, "VALIDATION_ERROR", "cursor is malformed.");
     }
+
+    return { cursor };
+  },
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, prepared }) => {
+    const { cursor } = prepared;
 
     const { domains, nextCursor } = await listTenantDomains(
       tx,
@@ -76,8 +49,8 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     );
 
     return ok({ domains, nextCursor });
-  });
-};
+  }
+});
 
 /**
  * `POST /api/v1/tenant/domains` — add a domain/subdomain mapping. A second live
@@ -85,42 +58,22 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
  * tenant uses is accepted as an unproven claim, with the same answer as any
  * other: nothing here tells whether somebody else has it (`sql/1040`).
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateCreateTenantDomainInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { validation: validateCreateTenantDomainInput(bodyRead.value) };
+  },
+  authorize: CREATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -165,5 +118,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(domain);
-  });
-};
+  }
+});
