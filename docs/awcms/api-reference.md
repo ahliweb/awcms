@@ -18113,7 +18113,7 @@ An unknown id, another tenant's id and an account the caller is not assigned to 
 - **operationId**: `updateChannelAccount`
 - **Security**: bearerAuth + tenantHeader
 
-`status` may be `disabled` or `pending` only: a re-enabled account stays `pending` until a connector verifies it again. `connected` and `degraded` cannot be set by a person. Disabling is audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
+`status` may be `disabled` or `pending` only: a re-enabled account stays `pending` until a connector verifies it again. `connected` and `degraded` cannot be set by a person. Disabling is audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`. A request that carries `status` stops or reactivates the account, so a person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section 4; Issue #1154), also when a stored response is replayed. A rename alone needs none.
 
 **Parameters**
 
@@ -18125,16 +18125,16 @@ An unknown id, another tenant's id and an account the caller is not assigned to 
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The updated account.                                                                                           | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | `ACCOUNT_STATE_INVALID` or `IDEMPOTENCY_CONFLICT`.                                                             | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The updated account.                                                                                                                                                       | object                                 |
+| 400    | Validation error.                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED`, `INTERACTIVE_SESSION_REQUIRED` for a machine credential, or `STEP_UP_REQUIRED` for a `status` change by a person with an MFA factor and no fresh step-up. | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 409    | `ACCOUNT_STATE_INVALID` or `IDEMPOTENCY_CONFLICT`.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                             | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/channel-accounts/accounts/{id}` — Soft-delete an account.
 

@@ -1422,6 +1422,84 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect(await snapshot()).toBe(before);
     });
 
+    const patch = (
+      id: string,
+      token: string,
+      body: Record<string, unknown>,
+      key?: string
+    ) =>
+      call<Account>(patchAccount, {
+        method: "PATCH",
+        path: `${BASE}/accounts/${id}`,
+        params: { id },
+        token,
+        idempotencyKey: key,
+        body
+      });
+
+    test("disabling and re-enabling need the step-up, a rename does not", async () => {
+      if (!handlerReady) return;
+
+      const live = (await register("stepup-live")).body.data!.id;
+      const off = (await register("stepup-off")).body.data!.id;
+
+      await admin()`
+        UPDATE awcms_channel_accounts SET status = 'disabled' WHERE id = ${off}
+      `;
+
+      const stale = await seedUser(env.tenantId, "su-patch", PERMISSIONS, {
+        enrolled: true,
+        steppedUp: false
+      });
+      const before = await snapshot();
+
+      for (const response of [
+        await patch(live, stale.token, { status: "disabled" }),
+        await patch(off, stale.token, { status: "pending" }),
+        await patch(live, stale.token, {
+          displayName: "Renamed",
+          status: "disabled"
+        })
+      ]) {
+        expect(response.status).toBe(403);
+        expect(response.body.error?.code).toBe("STEP_UP_REQUIRED");
+      }
+
+      expect(await snapshot()).toBe(before);
+      expect(
+        (await patch(live, stale.token, { displayName: "Renamed" })).status
+      ).toBe(200);
+
+      const fresh = await seedUser(env.tenantId, "su-patch-ok", PERMISSIONS, {
+        enrolled: true,
+        steppedUp: true
+      });
+      const key = nextKey();
+
+      expect(
+        (await patch(live, fresh.token, { status: "disabled" }, key)).body.data!
+          .status
+      ).toBe("disabled");
+      expect(
+        (await patch(off, fresh.token, { status: "pending" })).body.data!.status
+      ).toBe("pending");
+
+      await admin()`
+        UPDATE awcms_sessions SET stepped_up_at = now() - interval '1 day'
+        WHERE token_hash = ${hashSessionToken(fresh.token)}
+      `;
+
+      const replay = await patch(
+        live,
+        fresh.token,
+        { status: "disabled" },
+        key
+      );
+
+      expect(replay.status).toBe(403);
+      expect(replay.body.error?.code).toBe("STEP_UP_REQUIRED");
+    });
+
     test("with a fresh step-up they succeed, and a replay after it expired is refused", async () => {
       if (!handlerReady) return;
 
@@ -1446,7 +1524,12 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         WHERE token_hash = ${hashSessionToken(fresh.token)}
       `;
 
-      expect((await disconnect(accountId, fresh.token, key)).status).toBe(403);
+      const replay = await disconnect(accountId, fresh.token, key);
+
+      expect(replay.status).toBe(403);
+      expect((replay.body as { error?: { code: string } }).error?.code).toBe(
+        "STEP_UP_REQUIRED"
+      );
     });
 
     /** A second active connection: disconnecting its last account ended the first. */
@@ -1462,7 +1545,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       return rows[0]!.id;
     }
 
-    test("a machine credential cannot register or disconnect, and nothing is written", async () => {
+    test("a machine credential cannot register, disconnect or change a status, and nothing is written", async () => {
       if (!handlerReady) return;
 
       const id = (await register("stepup-machine")).body.data!.id;
@@ -1484,14 +1567,28 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         )
       `;
 
+      const { connectionId } = await seedConnected();
       const before = await snapshot();
+      const code = (response: { body: unknown }) =>
+        (response.body as { error?: { code: string } }).error?.code;
 
+      // A `create` write reaches the handler, which names the reason.
       for (const response of [
         await register("stepup-by-machine", token),
-        await disconnect(id, token),
-        await remove(id, token)
+        await patch(id, token, { status: "disabled" })
       ]) {
         expect(response.status).toBe(403);
+        expect(code(response)).toBe("INTERACTIVE_SESSION_REQUIRED");
+      }
+
+      // `revoke` is not a machine write class: the guard refuses it first.
+      for (const response of [
+        await disconnect(id, token),
+        await remove(id, token),
+        await revoke(connectionId, token)
+      ]) {
+        expect(response.status).toBe(403);
+        expect(code(response)).toBe("ACCESS_DENIED");
       }
 
       expect(await snapshot()).toBe(before);

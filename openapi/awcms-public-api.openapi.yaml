@@ -10335,7 +10335,7 @@ paths:
       tags:
         - Channel Accounts
       summary: Rename an account, or disable / re-enable it.
-      description: "`status` may be `disabled` or `pending` only: a re-enabled account stays `pending` until a connector verifies it again. `connected` and `degraded` cannot be set by a person. Disabling is audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`."
+      description: "`status` may be `disabled` or `pending` only: a re-enabled account stays `pending` until a connector verifies it again. `connected` and `degraded` cannot be set by a person. Disabling is audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`. A request that carries `status` stops or reactivates the account, so a person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section 4; Issue #1154), also when a stored response is replayed. A rename alone needs none."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -10376,7 +10376,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: "`ACCESS_DENIED`, `INTERACTIVE_SESSION_REQUIRED` for a machine credential, or `STEP_UP_REQUIRED` for a `status` change by a person with an MFA factor and no fresh step-up."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":

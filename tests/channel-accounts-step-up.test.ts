@@ -1,6 +1,6 @@
 /**
- * Issue #1154 (owner decision 2027-01-02): registering an account and every way
- * of disconnecting one require step-up. The behavior is proved against the real
+ * Issue #1154 (owner decision 2027-01-02): registering an account,
+ * disconnecting it and changing its status require step-up. The behavior is proved against the real
  * handlers in `tests/integration/channel-accounts-api.integration.test.ts`;
  * this holds, without a database, that each route keeps the check before it
  * writes and that each screen form can answer it.
@@ -19,6 +19,7 @@ describe("routes", () => {
       '"channel_accounts_account_disconnect"'
     ],
     [`${API}/accounts/[id]/index.ts`, '"channel_accounts_account_delete"'],
+    [`${API}/accounts/[id]/index.ts`, '"channel_accounts_account_update"'],
     [
       `${API}/connections/[id]/revoke.ts`,
       '"channel_accounts_connection_revoke"'

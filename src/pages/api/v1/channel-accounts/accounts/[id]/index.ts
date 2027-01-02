@@ -70,7 +70,9 @@ type PatchPrepared = {
  * account, or `disabled` / re-enable it (`pending`: a re-enabled account stays
  * `pending` until a connector verifies it again, so enabling never skips the
  * check that it still works). `connected` and `degraded` cannot be set by a
- * person; `revoked` and `deleted` have their own endpoints.
+ * person; `revoked` and `deleted` have their own endpoints. A `status` change
+ * needs a fresh step-up from a person with an MFA factor (`403
+ * STEP_UP_REQUIRED`, conditional; Issue #1154); a rename alone does not.
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
@@ -107,6 +109,15 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
     );
 
     if ("denied" in loaded) return loaded.denied;
+
+    // `disabled` stops the account and `pending` puts it back in play, so a
+    // status change is a disconnect or a reactivation (Issue #1154). A rename
+    // changes neither and stays free.
+    if (prepared.input.status !== null) {
+      const stepUp = await requireConditionalStepUp(context);
+
+      if (stepUp) return stepUp;
+    }
 
     return runIdempotent(
       tx,

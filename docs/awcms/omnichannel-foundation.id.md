@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](omnichannel-foundation.md)
 
-<!-- i18n-source-hash: sha256:597e5f6be5bbb6d6ec0d6c5404aff2a4214c57a1adf9eb3d47b3a0e9316f8773 -->
+<!-- i18n-source-hash: sha256:2ebe4a35bcab82acbfc9b941e90adaf71d035cc74d1600a5a39eda83ac865087 -->
 
 # Fondasi omnichannel — paket kesiapan (v1, 24 Oktober 2026)
 
@@ -396,7 +396,7 @@ Didefinisikan oleh tiap issue implementasi dan dijaga sinkron dengan `openapi/` 
 
 _Kolom:_ Area — Garis besar
 
-- **Izin:** `channel_accounts.accounts.read`, `.connect`, `.disconnect`, `.capabilities.grant`, `.credentials.manage` (berisiko tinggi, step-up), `.senders.use`, `.assignments.manage`; `whatsapp_delivery.senders.read`, `.policy.configure`, `.risk.acknowledge`; masing-masing di-seed migrasi pada perubahan yang sama dengan rutenya. Mendaftarkan dan memutus akun (termasuk hapus dan pencabutan koneksi) meminta step-up segar dari orang yang punya faktor MFA (kondisional; #1154)
+- **Izin:** `channel_accounts.accounts.read`, `.connect`, `.disconnect`, `.capabilities.grant`, `.credentials.manage` (berisiko tinggi, step-up), `.senders.use`, `.assignments.manage`; `whatsapp_delivery.senders.read`, `.policy.configure`, `.risk.acknowledge`; masing-masing di-seed migrasi pada perubahan yang sama dengan rutenya. Mendaftarkan dan memutus akun (termasuk hapus, pencabutan koneksi, dan perubahan status) meminta step-up segar dari orang yang punya faktor MFA (kondisional; #1154)
 - **Rute:** Daftar akun, connect (mulai dan callback), disconnect, daftar kapabilitas, kesehatan, assignment; daftar pengirim dan kebijakan; tidak ada rute yang mengembalikan secret
 - **Event:** `channel.account.connected`, `.degraded`, `.revoked`, `.disconnected`; `channel.interaction.received` (envelope teredaksi); `whatsapp.message.*` mendapat id pengirim; payload membawa id dan kode, tidak pernah token, alamat, atau isi
 - **Port:** `ChannelAccountPort` (meresolusi pengirim atau akun yang dapat dipakai untuk suatu tujuan, tanpa secret); `WhatsappDeliveryPort` `senderAccountId` aditif; `SocialPublishingPort` tidak berubah; `SecretStorePort` internal
