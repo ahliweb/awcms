@@ -685,6 +685,16 @@ export const METRIC_DEFINITIONS = {
       "At most 7 — code-defined outcomes (accepted, invalid, refused, rate_limited, rule_refused, challenge_failed, unavailable).",
     privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
+  comments_confirmation_mail_refusals_total: {
+    name: "comments_confirmation_mail_refusals_total",
+    type: "counter",
+    description:
+      "Count of reply-subscription confirmation mails refused by a limit (src/modules/comments/application/confirmation-mail-budget.ts, Issue #2592). A rising tenant or deployment count means real confirmations are being held back.",
+    allowedLabelKeys: ["limit", "cause"],
+    approxCardinality:
+      "Exactly 8 — limit (source, tenant, deployment, mailbox) x cause (exhausted, unavailable).",
+    privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
   comments_abuse_blocks_total: {
     name: "comments_abuse_blocks_total",
     type: "counter",

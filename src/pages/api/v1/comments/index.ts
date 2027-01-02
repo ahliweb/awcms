@@ -41,6 +41,7 @@ import {
   createReplySubscription
 } from "../../../../modules/comments/application/reply-subscription";
 import {
+  refundOnRollback,
   spendConfirmationMailBudget,
   spendConfirmationSourceBudget
 } from "../../../../modules/comments/application/confirmation-mail-budget";
@@ -281,143 +282,151 @@ export const POST: APIRoute = async ({
     : null;
 
   const submitInTenant = () =>
-    withCommentsTenant(sql, request, async (tx, tenant, settings) => {
-      const effectiveLocale =
-        typeof body.locale === "string" && body.locale
-          ? body.locale
-          : tenant.defaultLocale;
-      const resolved = await resolvePublishedCommentableResource(
-        tx,
-        tenant.tenantId,
-        {
-          resourceType:
-            typeof body.resourceType === "string" ? body.resourceType : "",
-          resourceId:
-            typeof body.resourceId === "string" ? body.resourceId : "",
-          locale: effectiveLocale,
-          tenantCode: tenant.tenantCode
-        },
-        getRegisteredCommentableResources()
-      );
-      if (!resolved) return { kind: "neutral" as const };
-
-      const requestHash = computeRequestHash({
-        r: resolved.resourceType,
-        i: resolved.resourceId,
-        l: resolved.locale,
-        b: typeof body.body === "string" ? body.body : "",
-        p: typeof body.parentId === "string" ? body.parentId : null
-      });
-      const existing = await findIdempotencyRecord(
-        tx,
-        tenant.tenantId,
-        "comments_submit",
-        idempotencyKey,
-        ANONYMOUS_IDEMPOTENCY_ACTOR
-      );
-      if (existing) {
-        if (existing.requestHash !== requestHash) {
-          return { kind: "conflict" as const };
-        }
-        return {
-          kind: "replay" as const,
-          status: existing.responseStatus,
-          bodyJson: existing.responseBody
-        };
-      }
-
-      const thread = await getOrCreateThread(
-        tx,
-        tenant.tenantId,
-        resolved,
-        settings
-      );
-      const author = await resolveOptionalRegisteredAuthor(
-        tx,
-        tenant.tenantId,
-        tokenHash,
-        now
-      );
-
-      const timing = verifyTimingToken(body.timingToken, now.getTime());
-      const submit = await submitComment(
-        tx,
-        tenant.tenantId,
-        resolved,
-        thread,
-        settings,
-        {
-          body: typeof body.body === "string" ? body.body : "",
-          parentId: typeof body.parentId === "string" ? body.parentId : null,
-          authorKind: author.authorKind,
-          authorUserId: author.authorUserId,
-          authorDisplayName:
-            typeof body.authorDisplayName === "string"
-              ? body.authorDisplayName.slice(0, 120)
-              : null,
-          authorEmail:
-            typeof body.authorEmail === "string" ? body.authorEmail : null,
-          honeypot: body.website,
-          elapsedMs: timing.valid ? timing.elapsedMs : null,
-          ipHash: hashRequestSignal(tenant.tenantId, clientIp),
-          userAgentHash: hashRequestSignal(tenant.tenantId, userAgent)
-        },
-        { correlationId }
-      );
-
-      recordCounter("comments_submissions_total", {
-        outcome: submit.accepted ? "accepted" : "rejected",
-        policyMode: thread.policyMode
-      });
-      if (!submit.accepted) {
-        if (
-          submit.reason === "honeypot" ||
-          submit.reason === "too_fast" ||
-          submit.reason === "blocked_term" ||
-          submit.reason === "duplicate"
-        ) {
-          recordCounter("comments_abuse_blocks_total", {
-            reason: submit.reason
-          });
-        }
-        return { kind: "rejected" as const };
-      }
-
-      // Opt-in reply subscription: double opt-in, mail through the queue.
-      if (
-        settings.notifyOnReply &&
-        subscriber &&
-        (await fetchTenantModuleEntry(tx, tenant.tenantId, "email"))
-          ?.tenantEnabled
-      ) {
-        const linkFor = (action: "confirm" | "unsubscribe", token: string) =>
-          buildSubscriptionLink(
-            subscriber.linkOrigin,
-            action,
-            tenant.tenantCode,
-            token
-          );
-
-        await createReplySubscription(
+    refundOnRollback((keepMailCharge) =>
+      withCommentsTenant(sql, request, async (tx, tenant, settings) => {
+        const effectiveLocale =
+          typeof body.locale === "string" && body.locale
+            ? body.locale
+            : tenant.defaultLocale;
+        const resolved = await resolvePublishedCommentableResource(
           tx,
           tenant.tenantId,
           {
-            threadId: thread.id,
-            commentId: null,
-            normalizedEmail: subscriber.address
+            resourceType:
+              typeof body.resourceType === "string" ? body.resourceType : "",
+            resourceId:
+              typeof body.resourceId === "string" ? body.resourceId : "",
+            locale: effectiveLocale,
+            tenantCode: tenant.tenantCode
           },
-          async (mail) => {
-            const refund = await spendConfirmationMailBudget(
-              tenant.tenantId,
-              subscriber.mailboxKey
+          getRegisteredCommentableResources()
+        );
+        if (!resolved) return { kind: "neutral" as const };
+
+        const requestHash = computeRequestHash({
+          r: resolved.resourceType,
+          i: resolved.resourceId,
+          l: resolved.locale,
+          b: typeof body.body === "string" ? body.body : "",
+          p: typeof body.parentId === "string" ? body.parentId : null
+        });
+        const existing = await findIdempotencyRecord(
+          tx,
+          tenant.tenantId,
+          "comments_submit",
+          idempotencyKey,
+          ANONYMOUS_IDEMPOTENCY_ACTOR
+        );
+        if (existing) {
+          if (existing.requestHash !== requestHash) {
+            return { kind: "conflict" as const };
+          }
+          return {
+            kind: "replay" as const,
+            status: existing.responseStatus,
+            bodyJson: existing.responseBody
+          };
+        }
+
+        const thread = await getOrCreateThread(
+          tx,
+          tenant.tenantId,
+          resolved,
+          settings
+        );
+        const author = await resolveOptionalRegisteredAuthor(
+          tx,
+          tenant.tenantId,
+          tokenHash,
+          now
+        );
+
+        const timing = verifyTimingToken(body.timingToken, now.getTime());
+        const submit = await submitComment(
+          tx,
+          tenant.tenantId,
+          resolved,
+          thread,
+          settings,
+          {
+            body: typeof body.body === "string" ? body.body : "",
+            parentId: typeof body.parentId === "string" ? body.parentId : null,
+            authorKind: author.authorKind,
+            authorUserId: author.authorUserId,
+            authorDisplayName:
+              typeof body.authorDisplayName === "string"
+                ? body.authorDisplayName.slice(0, 120)
+                : null,
+            authorEmail:
+              typeof body.authorEmail === "string" ? body.authorEmail : null,
+            honeypot: body.website,
+            elapsedMs: timing.valid ? timing.elapsedMs : null,
+            ipHash: hashRequestSignal(tenant.tenantId, clientIp),
+            userAgentHash: hashRequestSignal(tenant.tenantId, userAgent)
+          },
+          { correlationId }
+        );
+
+        recordCounter("comments_submissions_total", {
+          outcome: submit.accepted ? "accepted" : "rejected",
+          policyMode: thread.policyMode
+        });
+        if (!submit.accepted) {
+          if (
+            submit.reason === "honeypot" ||
+            submit.reason === "too_fast" ||
+            submit.reason === "blocked_term" ||
+            submit.reason === "duplicate"
+          ) {
+            recordCounter("comments_abuse_blocks_total", {
+              reason: submit.reason
+            });
+          }
+          return { kind: "rejected" as const };
+        }
+
+        // Opt-in reply subscription: double opt-in, mail through the queue.
+        if (
+          settings.notifyOnReply &&
+          subscriber &&
+          (await fetchTenantModuleEntry(tx, tenant.tenantId, "email"))
+            ?.tenantEnabled
+        ) {
+          const linkFor = (action: "confirm" | "unsubscribe", token: string) =>
+            buildSubscriptionLink(
+              subscriber.linkOrigin,
+              action,
+              tenant.tenantCode,
+              token
             );
 
-            if (!refund) return false;
+          const mailer = createDirectAddressMailAdapter();
 
-            const queued =
-              await createDirectAddressMailAdapter().enqueueDirectAddressMail(
-                tx,
-                {
+          await createReplySubscription(
+            tx,
+            tenant.tenantId,
+            {
+              threadId: thread.id,
+              commentId: null,
+              normalizedEmail: subscriber.address
+            },
+            {
+              cancel: (messageId) =>
+                mailer.cancelQueuedDirectAddressMail(tx, {
+                  tenantId: tenant.tenantId,
+                  templateKey: COMMENT_REPLY_CONFIRMATION_TEMPLATE_KEY,
+                  messageId
+                }),
+              queue: async (mail) => {
+                const refund = await spendConfirmationMailBudget(
+                  tenant.tenantId,
+                  subscriber.mailboxKey
+                );
+
+                if (!refund) return null;
+                keepMailCharge(refund);
+
+                const queued = await mailer.enqueueDirectAddressMail(tx, {
                   tenantId: tenant.tenantId,
                   templateKey: COMMENT_REPLY_CONFIRMATION_TEMPLATE_KEY,
                   recipientAddress: mail.toAddress,
@@ -433,48 +442,50 @@ export const POST: APIRoute = async ({
                   },
                   locale: resolved.locale,
                   correlationId
-                }
-              );
+                });
 
-            if (!queued.enqueued) await refund();
+                if (queued.enqueued) return queued.messageId;
+                await refund();
 
-            return queued.enqueued;
-          }
+                return null;
+              }
+            }
+          );
+        }
+
+        // Oracle-free accept: a held-for-moderation (not publicly visible) comment
+        // returns the SAME neutral body as an anti-abuse block / unresolved
+        // resource, so a caller cannot distinguish accepted-pending from rejected
+        // (no blocked_term / honeypot / timing evasion oracle). Only a
+        // publicly-visible (approved) comment reveals its id + status.
+        const successBody: {
+          success: true;
+          data: Record<string, unknown>;
+          meta: Record<string, unknown>;
+        } = submit.publiclyVisible
+          ? {
+              success: true,
+              data: {
+                status: submit.status,
+                publiclyVisible: true,
+                commentId: submit.commentId
+              },
+              meta: {}
+            }
+          : { success: true, data: { status: "received" }, meta: {} };
+        await saveIdempotencyRecord(
+          tx,
+          tenant.tenantId,
+          "comments_submit",
+          idempotencyKey,
+          ANONYMOUS_IDEMPOTENCY_ACTOR,
+          requestHash,
+          200,
+          successBody
         );
-      }
-
-      // Oracle-free accept: a held-for-moderation (not publicly visible) comment
-      // returns the SAME neutral body as an anti-abuse block / unresolved
-      // resource, so a caller cannot distinguish accepted-pending from rejected
-      // (no blocked_term / honeypot / timing evasion oracle). Only a
-      // publicly-visible (approved) comment reveals its id + status.
-      const successBody: {
-        success: true;
-        data: Record<string, unknown>;
-        meta: Record<string, unknown>;
-      } = submit.publiclyVisible
-        ? {
-            success: true,
-            data: {
-              status: submit.status,
-              publiclyVisible: true,
-              commentId: submit.commentId
-            },
-            meta: {}
-          }
-        : { success: true, data: { status: "received" }, meta: {} };
-      await saveIdempotencyRecord(
-        tx,
-        tenant.tenantId,
-        "comments_submit",
-        idempotencyKey,
-        ANONYMOUS_IDEMPOTENCY_ACTOR,
-        requestHash,
-        200,
-        successBody
-      );
-      return { kind: "accepted" as const, bodyJson: successBody };
-    });
+        return { kind: "accepted" as const, bodyJson: successBody };
+      })
+    );
 
   // Paced outside the transaction, so that the time to answer does not say
   // whether a mail was queued.

@@ -497,8 +497,7 @@ async function replayStop(
         tenantId,
         id,
         entry.executedAt,
-        createDirectAddressMailAdapter(),
-        env
+        createDirectAddressMailAdapter()
       );
       break;
     case "newsletter_unsubscribed":

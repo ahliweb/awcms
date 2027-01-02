@@ -1,15 +1,20 @@
 /**
  * The limits on confirmation mails of reply subscriptions (Issue #2592): they
- * fail closed, and only a queued mail stays charged for tenant, deployment and
- * mailbox.
+ * fail closed, only a queued mail of a committed transaction stays charged for
+ * tenant, deployment and mailbox, and a refusal is counted by limit.
  */
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   CONFIRMATION_MAIL_LIMITS,
+  refundOnRollback,
   spendConfirmationMailBudget,
   spendConfirmationSourceBudget
 } from "../src/modules/comments/application/confirmation-mail-budget";
+import {
+  resetMetricsPortForTests,
+  setMetricsPort
+} from "../src/lib/observability/metrics-port";
 import { resetRateLimitForTests } from "../src/lib/security/rate-limit";
 
 const NOW = 1_800_000_000_000;
@@ -18,6 +23,7 @@ const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
 const LIMITS = CONFIRMATION_MAIL_LIMITS;
 
 beforeEach(() => resetRateLimitForTests());
+afterEach(() => resetMetricsPortForTests());
 
 /** The Redis commands the limiter uses; `failOn` makes matching keys throw. */
 function fakeRedis(failOn?: RegExp) {
@@ -169,4 +175,85 @@ describe("a mail that is not queued is not charged", () => {
       }
     });
   }
+});
+
+describe("a transaction that rolls back is not charged", () => {
+  test("a throw gives the kept charges back and is passed on", async () => {
+    const client = fakeRedis();
+    const deps = { client, now: NOW };
+
+    await expect(
+      refundOnRollback(async (keep) => {
+        keep((await spendConfirmationMailBudget(TENANT, "mailbox", deps))!);
+
+        throw new Error("rolled back");
+      })
+    ).rejects.toThrow("rolled back");
+
+    expect(counted(client, ":tenant:")).toBe(0);
+    expect(counted(client, ":deployment")).toBe(0);
+    expect(counted(client, ":address:")).toBe(0);
+  });
+
+  test("a commit keeps them", async () => {
+    const client = fakeRedis();
+    const deps = { client, now: NOW };
+
+    await refundOnRollback(async (keep) => {
+      keep((await spendConfirmationMailBudget(TENANT, "mailbox", deps))!);
+    });
+
+    expect(counted(client, ":address:")).toBe(1);
+  });
+
+  test("a charge given back twice is given back once", async () => {
+    const client = fakeRedis();
+    const deps = { client, now: NOW };
+    await spendConfirmationMailBudget(TENANT, "mailbox", deps);
+    const refund = await spendConfirmationMailBudget(TENANT, "mailbox", deps);
+
+    await refund!();
+    await refund!();
+
+    expect(counted(client, ":address:")).toBe(1);
+  });
+});
+
+describe("a refusal is counted", () => {
+  const recorded: { name: string; labels: Record<string, string> }[] = [];
+
+  beforeEach(() => {
+    recorded.length = 0;
+    setMetricsPort({
+      incrementCounter: (name, labels) => recorded.push({ name, labels }),
+      observeHistogram: () => undefined,
+      setGauge: () => undefined
+    });
+  });
+
+  test("by the limit that refused, with no address and no tenant", async () => {
+    const deps = { client: fakeRedis(), now: NOW };
+
+    for (let mail = 0; mail <= LIMITS.mailbox.maxAttempts; mail++) {
+      await spendConfirmationMailBudget(TENANT, "mailbox", deps);
+    }
+
+    expect(recorded).toEqual([
+      {
+        name: "comments_confirmation_mail_refusals_total",
+        labels: { limit: "mailbox", cause: "exhausted" }
+      }
+    ]);
+  });
+
+  test("and as unavailable when the counter cannot be consulted", async () => {
+    await spendConfirmationSourceBudget("192.0.2.1", {
+      client: fakeRedis(/./),
+      now: NOW
+    });
+
+    expect(recorded.map((entry) => entry.labels)).toEqual([
+      { limit: "source", cause: "unavailable" }
+    ]);
+  });
 });

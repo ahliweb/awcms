@@ -6,8 +6,8 @@ import { createDirectAddressMailAdapter } from "../../../../../modules/email/app
 
 /**
  * `POST /api/v1/comments/subscriptions/unsubscribe` (Issue #2592) — anonymous.
- * Ends the subscription of the token, removes its address and cancels the
- * confirmation mails that still wait for it.
+ * Ends the subscription of the token, removes its address and cancels its
+ * confirmation mail when that still waits.
  */
 export const POST: APIRoute = (context) =>
   handleSubscriptionLinkAction(context, {

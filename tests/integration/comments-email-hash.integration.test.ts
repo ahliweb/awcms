@@ -165,7 +165,7 @@ function subscribe(
       tenantId,
       { threadId, commentId, normalizedEmail: ADDRESS },
       // No mail queue in this suite: the confirmation counts as queued.
-      async () => true,
+      { queue: async () => crypto.randomUUID(), cancel: async () => false },
       env
     )
   );

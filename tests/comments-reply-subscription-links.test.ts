@@ -306,13 +306,11 @@ describe("the replay list", () => {
 });
 
 describe("the send rule", () => {
-  // No code sends a reply notification. The confirmation mail uses the typed
-  // address. The stored one is read only when a subscription ends, to cancel
-  // the mail that still waits for it. Any other reader must be a sender, and a
-  // sender may mail only a row with `confirmed = true AND ended_at IS NULL`.
-  const END = "src/modules/comments/application/reply-subscription-end.ts";
-
-  test("only the end of a subscription reads its stored address", () => {
+  // No code sends a reply notification. The address of a subscriber is read
+  // only to queue the confirmation mail, and that uses the typed address. A
+  // change that reads the stored address must be a sender, and a sender may
+  // mail only a row with `confirmed = true AND ended_at IS NULL`.
+  test("no code reads the stored address of a subscription", () => {
     const readers: string[] = [];
 
     for (const pattern of ["src/**/*.{ts,astro}", "scripts/**/*.ts"]) {
@@ -328,16 +326,8 @@ describe("the send rule", () => {
       }
     }
 
-    expect(readers.sort()).toEqual([
-      END,
+    expect(readers).toEqual([
       "src/modules/comments/domain/subscriber-crypto.ts"
     ]);
-  });
-
-  test("that reader cancels mail and cannot queue it", () => {
-    const source = stripComments(read(END));
-
-    expect(source).toContain("cancelQueuedDirectAddressMail(");
-    expect(source).not.toMatch(/enqueue/i);
   });
 });

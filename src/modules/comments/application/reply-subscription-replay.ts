@@ -12,8 +12,7 @@ export async function replayReplySubscriptionEnd(
   tenantId: string,
   subscriptionId: string,
   endedAt: string,
-  mailQueue: Pick<DirectAddressMailPort, "cancelQueuedDirectAddressMail">,
-  env: NodeJS.ProcessEnv = process.env
+  mailQueue: Pick<DirectAddressMailPort, "cancelQueuedDirectAddressMail">
 ): Promise<"stopped" | "already" | "missing"> {
   const [row] = (await tx`
     SELECT ended_at IS NOT NULL AS ended
@@ -31,8 +30,7 @@ export async function replayReplySubscriptionEnd(
     tenantId,
     subscriptionId,
     endedAt,
-    mailQueue,
-    env
+    mailQueue
   );
 
   return "stopped";

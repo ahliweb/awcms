@@ -7,8 +7,10 @@
  * Redis the counters are per instance, like every shared limit here.
  *
  * The source is charged for every attempt. The other three are charged only
- * when a mail is about to be queued, and given back when none is, so that a
- * refused or pointless attempt cannot use up the budget of a mailbox or tenant.
+ * when a mail is about to be queued, and given back when none is or when the
+ * transaction rolls back, so that a refused or pointless attempt cannot use up
+ * the budget of a mailbox or tenant. A refusal is counted by limit, with no
+ * address and no tenant.
  */
 import {
   checkSharedRateLimit,
@@ -16,6 +18,7 @@ import {
   refundSharedRateLimit,
   type RateLimitConfig
 } from "../../../lib/security/rate-limit";
+import { recordCounter } from "../../../lib/observability/metrics-port";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -28,6 +31,11 @@ export const CONFIRMATION_MAIL_LIMITS = {
 
 const PREFIX = "comments:confirm-mail";
 
+type Limit = keyof typeof CONFIRMATION_MAIL_LIMITS;
+
+/** Gives the charges of one mail back; a second call does nothing. */
+export type Refund = () => Promise<void>;
+
 export type BudgetDeps = {
   /** The Redis client; `null` counts in process. Default: the configured one. */
   client?: { send(command: string, args: string[]): Promise<unknown> } | null;
@@ -35,14 +43,23 @@ export type BudgetDeps = {
 };
 
 async function charge(
+  limit: Limit,
   bucket: string,
-  config: RateLimitConfig,
   deps: Required<Pick<BudgetDeps, "now">> & BudgetDeps
 ): Promise<boolean> {
-  const result = await checkSharedRateLimit(bucket, config, deps.now, {
-    client: deps.client,
-    onBackendError: "deny"
-  });
+  const result = await checkSharedRateLimit(
+    bucket,
+    CONFIRMATION_MAIL_LIMITS[limit],
+    deps.now,
+    { client: deps.client, onBackendError: "deny" }
+  );
+
+  if (!result.allowed) {
+    recordCounter("comments_confirmation_mail_refusals_total", {
+      limit,
+      cause: result.unavailable ? "unavailable" : "exhausted"
+    });
+  }
 
   return result.allowed;
 }
@@ -52,11 +69,10 @@ export function spendConfirmationSourceBudget(
   clientIp: string,
   deps: BudgetDeps = {}
 ): Promise<boolean> {
-  return charge(
-    `${PREFIX}:source:${rateLimitKeyForIp(clientIp)}`,
-    CONFIRMATION_MAIL_LIMITS.source,
-    { ...deps, now: deps.now ?? Date.now() }
-  );
+  return charge("source", `${PREFIX}:source:${rateLimitKeyForIp(clientIp)}`, {
+    ...deps,
+    now: deps.now ?? Date.now()
+  });
 }
 
 /**
@@ -70,32 +86,53 @@ export async function spendConfirmationMailBudget(
   tenantId: string,
   mailboxKey: string,
   deps: BudgetDeps = {}
-): Promise<(() => Promise<void>) | null> {
+): Promise<Refund | null> {
   const timed = { ...deps, now: deps.now ?? Date.now() };
   // The mailbox last: it is the smallest budget and belongs to a third party.
   const charges = [
-    [`${PREFIX}:tenant:${tenantId}`, CONFIRMATION_MAIL_LIMITS.tenant],
-    [`${PREFIX}:deployment`, CONFIRMATION_MAIL_LIMITS.deployment],
-    [`${PREFIX}:address:${mailboxKey}`, CONFIRMATION_MAIL_LIMITS.mailbox]
+    ["tenant", `${PREFIX}:tenant:${tenantId}`],
+    ["deployment", `${PREFIX}:deployment`],
+    ["mailbox", `${PREFIX}:address:${mailboxKey}`]
   ] as const;
-  const spent: (readonly [string, RateLimitConfig])[] = [];
+  const spent: (readonly [Limit, string])[] = [];
   const refund = async (): Promise<void> => {
-    for (const [bucket, config] of spent.splice(0)) {
-      await refundSharedRateLimit(bucket, config, timed.now, {
-        client: timed.client
-      });
+    for (const [limit, bucket] of spent.splice(0)) {
+      await refundSharedRateLimit(
+        bucket,
+        CONFIRMATION_MAIL_LIMITS[limit],
+        timed.now,
+        { client: timed.client }
+      );
     }
   };
 
-  for (const [bucket, config] of charges) {
-    if (!(await charge(bucket, config, timed))) {
+  for (const [limit, bucket] of charges) {
+    if (!(await charge(limit, bucket, timed))) {
       await refund();
 
       return null;
     }
 
-    spent.push([bucket, config]);
+    spent.push([limit, bucket]);
   }
 
   return refund;
+}
+
+/**
+ * Runs a transaction that may keep mail charges, and gives them back when it
+ * throws: it was rolled back, so no mail was queued.
+ */
+export async function refundOnRollback<T>(
+  transaction: (keep: (refund: Refund) => void) => Promise<T>
+): Promise<T> {
+  const kept: Refund[] = [];
+
+  try {
+    return await transaction((refund) => kept.push(refund));
+  } catch (error) {
+    for (const refund of kept) await refund();
+
+    throw error;
+  }
 }

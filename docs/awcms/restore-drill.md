@@ -385,7 +385,8 @@ pg_class WHERE relrowsecurity` for FORCE.
      again;
 
    - ended comment reply subscriptions (Issue #2592) are on the list too and are counted as
-     `stopped`: the replay ends the subscription again and removes its address;
+     `stopped`: the replay ends the subscription again, removes its address and cancels its
+     restored confirmation mail when that still waits, without any key;
 
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not

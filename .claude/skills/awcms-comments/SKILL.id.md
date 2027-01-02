@@ -5,7 +5,7 @@ description: Modul comments SUDAH di-port ke repo ini (dari awcms-micro Issue #2
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:afc948df855b93c60c5e3f50fcbe3f30d4f765dbe9dcbf07ebed12887e288ff2 -->
+<!-- i18n-source-hash: sha256:46bb8ad2308e15947b028832cf0fb25899382c59dff82ea45455f421b63ea63c -->
 
 # AWCMS — Comments (moderation-first)
 
@@ -69,6 +69,7 @@ tempat yang boleh memanggil `listModules()`. Semua isi `domain/` dan
    hash ber-salt tenant. **Jangan pernah** menambahkan kolom yang menyimpan
    alamat mentah.
 6. **RLS.** Ketujuh tabel `ENABLE` **dan** `FORCE`. Tabel baru wajib keduanya.
+7. **Baris yang boleh dikirimi.** Kirim surel hanya ke baris dengan `confirmed = true` dan `ended_at IS NULL`.
 
 ## Jebakan yang sudah ditemukan (jangan diulang)
 
@@ -108,8 +109,7 @@ bun run comments:retention         # sweep anonymize + purge langganan belum-ter
 
 - **Konfirmasi dan berhenti berlangganan sudah ada (Issue #2592)**, berupa
   surel konfirmasi dan dua rute bertoken; baca README modul §Langganan balasan
-  sebelum menulis pengirim apa pun. Hanya baris dengan `confirmed = true` dan
-  `ended_at IS NULL` yang boleh dikirimi.
+  sebelum menulis pengirim apa pun (§Tulang punggung keamanan, butir 7).
 - **Dispatcher notifikasi balasan.** Event terbit
   (`awcms.comments.reply.created`, `awcms.comments.comment.approved`);
   consumer email yang me-resolve penerima terenkripsi dan mengirim **belum

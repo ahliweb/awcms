@@ -20,6 +20,12 @@
  * hash, so the public form cannot start mail to the same address for the same
  * thread or comment again. The lifecycle purge by age removes it.
  *
+ * ## One waiting confirmation mail per row
+ *
+ * The row names the queue row of its latest confirmation mail. A renewal cancels
+ * the earlier one, and an end cancels the latest one, both by id: no address or
+ * key is needed, and mail of other rows stays.
+ *
  * ## Every link of an older mail still unsubscribes
  *
  * Asking again after an expired link sends new tokens. The hashes of the earlier
@@ -95,10 +101,13 @@ export type ConfirmationMail = {
   unsubscribeToken: string;
 };
 
-/** Puts the confirmation mail in the queue inside `tx`. `false`: nothing queued. */
-export type QueueConfirmationMail = (
-  mail: ConfirmationMail
-) => Promise<boolean>;
+/** The mail queue, as a subscription needs it, bound to one transaction. */
+export type ConfirmationMailQueue = {
+  /** Queues the mail and returns the id of its queue row; `null`: nothing queued. */
+  queue: (mail: ConfirmationMail) => Promise<string | null>;
+  /** Cancels an earlier confirmation mail, when it still waits. */
+  cancel: (mailId: string) => Promise<unknown>;
+};
 
 export type ReplySubscriptionResult = {
   subscriptionId: string;
@@ -150,6 +159,7 @@ type ExistingRow = {
   confirmed: boolean;
   ended: boolean;
   pending: boolean;
+  mailId: string | null;
 };
 
 /**
@@ -165,7 +175,7 @@ export async function createReplySubscription(
   tx: Bun.SQL,
   tenantId: string,
   input: CreateReplySubscriptionInput,
-  queueMail: QueueConfirmationMail,
+  mailQueue: ConfirmationMailQueue,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<ReplySubscriptionResult | null> {
   const hashes = subscriberEmailHashesFor(tenantId, input.normalizedEmail, env);
@@ -185,7 +195,8 @@ export async function createReplySubscription(
 
   const [existing] = (await tx`
     SELECT id, confirmed, ended_at IS NOT NULL AS ended,
-           coalesce(confirmation_expires_at > now(), false) AS pending
+           coalesce(confirmation_expires_at > now(), false) AS pending,
+           confirmation_mail_id AS "mailId"
     FROM awcms_comments_reply_subscriptions
     WHERE tenant_id = ${tenantId}
       AND thread_id = ${input.threadId}
@@ -202,25 +213,28 @@ export async function createReplySubscription(
   const unsubscribeToken = randomBytes(32).toString("base64url");
 
   // The mail first: a row whose link was never sent cannot be confirmed.
-  const mailQueued = await queueMail({
+  const mailId = await mailQueue.queue({
     toAddress: input.normalizedEmail,
     confirmToken,
     unsubscribeToken
   });
 
-  if (!mailQueued) {
-    return existing ? { subscriptionId: existing.id, mailQueued } : null;
+  if (mailId === null) {
+    return existing ? { subscriptionId: existing.id, mailQueued: false } : null;
   }
+
+  // The earlier mail, if it still waits, holds a confirm link that expired.
+  if (existing?.mailId) await mailQueue.cancel(existing.mailId);
 
   const rows = (await tx`
     INSERT INTO awcms_comments_reply_subscriptions
       (tenant_id, thread_id, comment_id, subscriber_email_hash,
        subscriber_email_encrypted, unsubscribe_token_hash,
-       confirmation_token_hash, confirmation_expires_at)
+       confirmation_token_hash, confirmation_expires_at, confirmation_mail_id)
     VALUES (
       ${tenantId}, ${input.threadId}, ${input.commentId}, ${hashes.primary},
       ${encrypted}, ${sha256(unsubscribeToken)}, ${sha256(confirmToken)},
-      now() + make_interval(secs => ${CONFIRMATION_TTL_SECONDS})
+      now() + make_interval(secs => ${CONFIRMATION_TTL_SECONDS}), ${mailId}
     )
     ON CONFLICT (tenant_id, thread_id, coalesce(comment_id, '00000000-0000-0000-0000-000000000000'::uuid), subscriber_email_hash)
     DO UPDATE SET
@@ -232,12 +246,13 @@ export async function createReplySubscription(
       unsubscribe_token_hash = EXCLUDED.unsubscribe_token_hash,
       confirmation_token_hash = EXCLUDED.confirmation_token_hash,
       confirmation_expires_at = EXCLUDED.confirmation_expires_at,
+      confirmation_mail_id = EXCLUDED.confirmation_mail_id,
       -- The age the unconfirmed purge counts starts with the new link.
       created_at = now()
     RETURNING id
   `) as { id: string }[];
 
-  return { subscriptionId: rows[0]!.id, mailQueued };
+  return { subscriptionId: rows[0]!.id, mailQueued: true };
 }
 
 /**
@@ -280,39 +295,60 @@ export async function confirmReplySubscription(
 }
 
 /**
+ * The row a link token ends: the current hash first, which the unique index
+ * answers, then the hashes of older mails. In that order a renewal that commits
+ * in between is still found.
+ */
+async function lockByUnsubscribeToken(
+  tx: Bun.SQL,
+  tenantId: string,
+  token: string
+): Promise<string | null> {
+  const hash = sha256(token);
+  const [current] = (await tx`
+    SELECT id FROM awcms_comments_reply_subscriptions
+    WHERE tenant_id = ${tenantId}
+      AND unsubscribe_token_hash = ${hash}
+      AND ended_at IS NULL
+    FOR UPDATE
+  `) as { id: string }[];
+
+  if (current) return current.id;
+
+  const [older] = (await tx`
+    SELECT id FROM awcms_comments_reply_subscriptions
+    WHERE tenant_id = ${tenantId}
+      AND ${hash} = ANY(previous_unsubscribe_token_hashes)
+      AND ended_at IS NULL
+    FOR UPDATE
+  `) as { id: string }[];
+
+  return older?.id ?? null;
+}
+
+/**
  * Ends the subscription of a link token, current or from an older mail: the
- * address is removed, waiting confirmation mails are cancelled, and the database
- * records the row for the replay after a restore (ADR-0210, `sql/2100`).
+ * address is removed, its waiting confirmation mail is cancelled, and the
+ * database records the row for the replay after a restore (ADR-0210,
+ * `sql/2100`). The audit event says what became of the mail.
  */
 export async function endReplySubscription(
   tx: Bun.SQL,
   tenantId: string,
   token: string,
   mailQueue: Pick<DirectAddressMailPort, "cancelQueuedDirectAddressMail">,
-  correlationId?: string,
-  env: NodeJS.ProcessEnv = process.env
+  correlationId?: string
 ): Promise<boolean> {
-  const hash = sha256(token);
-  const [row] = (await tx`
-    SELECT id FROM awcms_comments_reply_subscriptions
-    WHERE tenant_id = ${tenantId}
-      AND ended_at IS NULL
-      AND (
-        unsubscribe_token_hash = ${hash}
-        OR previous_unsubscribe_token_hashes @> ARRAY[${hash}]::text[]
-      )
-    FOR UPDATE
-  `) as { id: string }[];
+  const subscriptionId = await lockByUnsubscribeToken(tx, tenantId, token);
 
-  if (!row) return false;
+  if (subscriptionId === null) return false;
 
-  const cancelledMails = await endReplySubscriptionRow(
+  const confirmationMail = await endReplySubscriptionRow(
     tx,
     tenantId,
-    row.id,
+    subscriptionId,
     null,
-    mailQueue,
-    env
+    mailQueue
   );
 
   await recordAuditEvent(tx, {
@@ -320,10 +356,10 @@ export async function endReplySubscription(
     moduleKey: AUDIT_MODULE_KEY,
     action: "comments.reply_subscription.ended",
     resourceType: AUDIT_RESOURCE_TYPE,
-    resourceId: row.id,
+    resourceId: subscriptionId,
     severity: "info",
     message: "Reply subscription ended by its link.",
-    attributes: { cancelledMails },
+    attributes: { confirmationMail },
     correlationId
   });
 

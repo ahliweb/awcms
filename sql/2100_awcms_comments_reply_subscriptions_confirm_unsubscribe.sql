@@ -22,6 +22,9 @@ ALTER TABLE awcms_comments_reply_subscriptions
   ADD COLUMN IF NOT EXISTS confirmation_token_hash text,
   ADD COLUMN IF NOT EXISTS confirmation_expires_at timestamptz,
   ADD COLUMN IF NOT EXISTS ended_at timestamptz,
+  -- The mail queue row of the latest confirmation mail, to cancel it by id when
+  -- the subscription ends. No foreign key: the queue purge removes the row.
+  ADD COLUMN IF NOT EXISTS confirmation_mail_id uuid,
   -- The unsubscribe hashes of earlier mails: asking again after an expired link
   -- makes new tokens, and the older mail must still unsubscribe.
   ADD COLUMN IF NOT EXISTS previous_unsubscribe_token_hashes text[]
@@ -34,7 +37,7 @@ ALTER TABLE awcms_comments_reply_subscriptions
     (confirmation_token_hash IS NULL) = (confirmation_expires_at IS NULL)
   );
 
--- An ended row is not confirmed, has no open link and holds no address.
+-- An ended row is not confirmed, has no open or older link and holds no address.
 ALTER TABLE awcms_comments_reply_subscriptions
   DROP CONSTRAINT IF EXISTS awcms_comments_reply_subscriptions_ended_check;
 ALTER TABLE awcms_comments_reply_subscriptions
@@ -43,6 +46,7 @@ ALTER TABLE awcms_comments_reply_subscriptions
       NOT confirmed
       AND confirmation_token_hash IS NULL
       AND subscriber_email_encrypted = 'unresolvable'
+      AND previous_unsubscribe_token_hashes = '{}'
     )
   );
 
@@ -53,9 +57,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS awcms_comments_reply_subscriptions_confirm_key
 CREATE UNIQUE INDEX IF NOT EXISTS awcms_comments_reply_subscriptions_unsubscribe_key
   ON awcms_comments_reply_subscriptions (tenant_id, unsubscribe_token_hash);
 
-CREATE INDEX IF NOT EXISTS awcms_comments_reply_subscriptions_old_unsubscribe_idx
-  ON awcms_comments_reply_subscriptions
-  USING gin (previous_unsubscribe_token_hashes);
+-- No index on the older hashes: a GIN index is not used under FORCE RLS,
+-- because array containment is not leakproof. The lookup asks for the current
+-- hash first (the unique index above) and reads the tenant's rows on a miss.
 
 -- The retention job skips an ended row, so it reads the column.
 GRANT SELECT (ended_at) ON awcms_comments_reply_subscriptions TO awcms_worker;

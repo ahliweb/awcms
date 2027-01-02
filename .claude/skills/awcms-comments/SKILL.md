@@ -68,6 +68,7 @@ place allowed to call `listModules()`. Everything in `domain/` and
    a tenant-salted hash. **Never** add a column that stores the raw
    address.
 6. **RLS.** All seven tables are `ENABLE` **and** `FORCE`. A new table must have both.
+7. **Mailable rows.** Mail only a row with `confirmed = true` and `ended_at IS NULL`.
 
 ## Traps already found (do not repeat them)
 
@@ -107,8 +108,7 @@ bun run comments:retention         # anonymize sweep + purge of unconfirmed subs
 
 - **Confirm and unsubscribe exist (Issue #2592)**, as a confirmation mail and
   two token routes; read the module README §Reply subscriptions before writing
-  any sender. Only a row with `confirmed = true` and `ended_at IS NULL` may be
-  mailed.
+  any sender (§Security spine, item 7).
 - **The reply-notification dispatcher.** The events are published
   (`awcms.comments.reply.created`, `awcms.comments.comment.approved`); the email
   consumer that resolves the encrypted recipient and sends **has not been

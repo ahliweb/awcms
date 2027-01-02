@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:57a6608d5aed02ff687a66911ca7e8bc63c06bfc0dced818458a81822ca76e97 -->
+<!-- i18n-source-hash: sha256:e4647308c798bb293377927ac2c96b3e8376882974e69c0f96ba278ba5e170e8 -->
 
 # comments
 
@@ -115,18 +115,25 @@ ada adalah persetujuannya:
   dalam satu jam. Per tenant 100 surel dalam satu jam, per deployment 500 dalam
   satu jam, per kotak surat (`+tag` diabaikan) 3 dalam 24 jam untuk semua
   tenant. Tiga yang terakhir dibebankan hanya saat surel akan diantrekan, dan
-  dikembalikan bila ternyata tidak ada yang diantrekan. Semuanya menolak bila
-  gagal: saat Redis dikonfigurasi dan tidak terjangkau, tidak ada surel yang
-  dikirim. Tanpa Redis setiap instance menghitung sendiri. Jawaban publik sama
-  baik surel terkirim maupun tidak, dan ditahan pada kelipatan 500 ms.
+  dikembalikan bila ternyata tidak ada yang diantrekan atau transaksinya
+  dibatalkan. Semuanya menolak bila gagal: saat Redis dikonfigurasi dan tidak
+  terjangkau, tidak ada surel yang dikirim. Jawaban publik sama baik surel
+  terkirim maupun tidak, dan ditahan pada kelipatan 500 ms. Setiap penolakan
+  dihitung di `comments_confirmation_mail_refusals_total` (label `limit` dan
+  `cause`).
+- **Batasan yang diterima.** Orang dengan banyak alamat sumber dapat
+  menghabiskan plafon tenant atau deployment dan menahan konfirmasi yang sah
+  sampai satu jam; penghitung di atas memperlihatkannya. Tanpa Redis setiap
+  instance menghitung sendiri. Ketiga anggaran surel dihitung saat transaksi
+  masih terbuka.
 - **Surel di antrean.** Baris surel di modul `email` memuat alamat dan kedua
   tautan dalam teks terang sampai pembersihan siklus hidup
   `email.email_messages` (bawaan 90 hari) menghapusnya, juga setelah terkirim.
-  Mengakhiri langganan membatalkan surel konfirmasi milik tenant yang masih
-  menunggu untuk alamat itu, juga yang untuk utas lain; meminta lagi mengirim
-  yang baru. Surel yang sedang dikirim tetap berjalan, dan pembatalan
-  memerlukan kunci enkripsi pelanggan; tanpa kunci itu surel tetap berangkat
-  dengan tautan yang tidak lagi mengonfirmasi.
+  Langganan mencatat baris surel konfirmasi terakhirnya. Mengakhiri langganan,
+  atau meminta lagi setelah tautan kedaluwarsa, membatalkan surel itu menurut
+  id bila masih menunggu; tidak diperlukan kunci, dan surel utas atau tenant
+  lain tetap. Surel yang sedang dikirim atau sudah terkirim tidak dapat
+  dibatalkan: peristiwa audit pengakhiran menyebut `not_waiting`.
 - **Aturan bagi pengirim.** Kirim hanya ke baris dengan `confirmed = true` dan
   `ended_at IS NULL`. Berhenti berlangganan menghapus alamat, dan dicatat di
   `awcms_executed_erasures` sehingga `erasures:replay` mengulangnya setelah

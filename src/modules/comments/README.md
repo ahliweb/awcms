@@ -108,16 +108,23 @@ What exists is the consent:
   in an hour. Per tenant 100 mails in an hour, per deployment 500 in an hour,
   per mailbox (`+tag` ignored) 3 in 24 hours over all tenants. The last three
   are charged only when a mail is about to be queued, and given back when none
-  is. All fail closed: when Redis is configured and cannot be reached, no mail
-  goes out. Without Redis each instance counts for itself. The public answer is
-  the same whether a mail went out or not, and is held to 500 ms steps.
+  is or when the transaction rolls back. All fail closed: when Redis is
+  configured and cannot be reached, no mail goes out. The public answer is the
+  same whether a mail went out or not, and is held to 500 ms steps. Each
+  refusal counts in `comments_confirmation_mail_refusals_total` (labels
+  `limit` and `cause`).
+- **Accepted limits.** Somebody with many source addresses can use up the
+  tenant or deployment ceiling and hold back real confirmations for up to an
+  hour; the counter above shows it. Without Redis each instance counts for
+  itself. The three mail budgets are counted while the transaction is open.
 - **Queued mail.** The mail row of the `email` module holds the address and
   both links in clear text until the lifecycle purge of `email.email_messages`
-  (90 days by default) removes it, also after it was sent. Ending a
-  subscription cancels the confirmation mails of the tenant that still wait for
-  that address, also one for another thread; asking again sends a new one. A
-  mail being sent stays, and a cancellation needs the subscriber encryption
-  key, without which the mail leaves with links that no longer confirm.
+  (90 days by default) removes it, also after it was sent. The subscription
+  names the row of its latest confirmation mail. Ending the subscription, or
+  asking again after the link expired, cancels that mail by id when it still
+  waits; no key is needed, and mail of other threads or tenants stays. A mail
+  that is being sent, or was sent, cannot be cancelled: the audit event of the
+  end says `not_waiting`.
 - **Rules for a sender.** Mail only a row with `confirmed = true` and
   `ended_at IS NULL`. An end removes the address, and is recorded in
   `awcms_executed_erasures` so `erasures:replay` repeats it after a restore

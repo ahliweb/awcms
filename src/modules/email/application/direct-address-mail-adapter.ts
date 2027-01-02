@@ -7,7 +7,7 @@
 import type { DirectAddressMailPort } from "../../_shared/ports/direct-address-mail-port";
 import { isEmailRecipientRingAvailable } from "../domain/email-recipient-hash";
 import {
-  cancelQueuedDirectAddressEmail,
+  cancelQueuedDirectAddressEmailById,
   enqueueDirectAddressEmail
 } from "./direct-address-notification";
 import { logRecipientRingUnavailable } from "./recipient-ring-guard";
@@ -33,11 +33,11 @@ export function createDirectAddressMailAdapter(): DirectAddressMailPort {
       );
     },
     cancelQueuedDirectAddressMail(tx, cancellation) {
-      return cancelQueuedDirectAddressEmail(
+      return cancelQueuedDirectAddressEmailById(
         tx,
         cancellation.tenantId,
         cancellation.templateKey,
-        cancellation.recipientAddress
+        cancellation.messageId
       );
     }
   };

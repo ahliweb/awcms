@@ -94,8 +94,23 @@ function tokenOf(url: string): string {
   return new URLSearchParams(new URL(url).hash.slice(1)).get("token")!;
 }
 
+/** A published post; each has its own comment thread. */
+async function seedPost(slug: string): Promise<string> {
+  const id = crypto.randomUUID();
+  await admin()`
+    INSERT INTO awcms_blog_posts
+      (id, tenant_id, author_tenant_user_id, title, slug, content_json,
+       content_text, status, visibility, locale, published_at)
+    VALUES (${id}, ${tenantId}, ${crypto.randomUUID()}, 'Post', ${slug},
+            '{}'::jsonb, 'body', 'published', 'public', 'en',
+            now() - interval '1 hour')
+  `;
+
+  return id;
+}
+
 /** A comment through the public route, with the subscribe box ticked. */
-async function subscribe(address = ADDRESS) {
+async function subscribe(address = ADDRESS, resourceId = postId) {
   comments += 1;
 
   return invoke<{ data: Record<string, unknown> }>(postComment, {
@@ -110,7 +125,7 @@ async function subscribe(address = ADDRESS) {
     locals: { correlationId: crypto.randomUUID() },
     body: {
       resourceType: "blog_post",
-      resourceId: postId,
+      resourceId,
       locale: "en",
       body: `Comment number ${comments}`,
       authorEmail: address,
@@ -200,15 +215,7 @@ suite(
         (tenant_id, notify_on_reply, min_submit_seconds)
       VALUES (${tenantId}, true, 0)
     `;
-      postId = crypto.randomUUID();
-      await admin()`
-      INSERT INTO awcms_blog_posts
-        (id, tenant_id, author_tenant_user_id, title, slug, content_json,
-         content_text, status, visibility, locale, published_at)
-      VALUES (${postId}, ${tenantId}, ${crypto.randomUUID()}, 'Post', 'post',
-              '{}'::jsonb, 'body', 'published', 'public', 'en',
-              now() - interval '1 hour')
-    `;
+      postId = await seedPost("post");
       await seedTemplate();
     }, 60000);
 
@@ -274,7 +281,8 @@ suite(
 
       await subscribe();
       const sent = await mails();
-      expect(sent).toHaveLength(2);
+      // The renewal cancels the older mail that still waited.
+      expect(sent.map((mail) => mail.status)).toEqual(["cancelled", "queued"]);
 
       await act(postConfirm, tokenOf(sent[1]!.variables.confirmUrl!));
       expect(await rows()).toMatchObject([{ confirmed: true }]);
@@ -317,18 +325,27 @@ suite(
       expect(purged.purgedCount).toBe(0);
     });
 
-    test("a replay ends the subscription again after a restore", async () => {
+    test("a replay ends the subscription again and cancels its mail after a restore", async () => {
       await subscribe();
       const sent = (await mails())[0]!;
+      const [before] = (await admin()`
+        SELECT confirmation_mail_id AS "mailId"
+        FROM awcms_comments_reply_subscriptions
+      `) as { mailId: string }[];
       await act(postUnsubscribe, tokenOf(sent.variables.unsubscribeUrl!));
       const [row] = await rows();
 
-      // As a backup taken before the click holds it.
+      // As a backup taken before the click holds both: the row, and the mail.
       await admin()`
-      UPDATE awcms_comments_reply_subscriptions
-      SET ended_at = NULL, confirmed = true, confirmed_at = now(),
-          subscriber_email_encrypted = 'ciphertext'
-    `;
+        UPDATE awcms_comments_reply_subscriptions
+        SET ended_at = NULL, confirmed = true, confirmed_at = now(),
+            subscriber_email_encrypted = 'ciphertext',
+            confirmation_mail_id = ${before!.mailId}
+      `;
+      await admin()`
+        UPDATE awcms_email_messages SET status = 'queued'
+        WHERE id = ${before!.mailId}
+      `;
 
       const replay = (id: string) =>
         withTenantOrThrow(getHandlerDatabaseClient(), tenantId, (tx) =>
@@ -342,11 +359,57 @@ suite(
         );
 
       expect(await replay(row!.id)).toBe("stopped");
+      expect((await mails()).map((mail) => mail.status)).toEqual(["cancelled"]);
       expect(await replay(row!.id)).toBe("already");
       expect(await replay(crypto.randomUUID())).toBe("missing");
       expect(await rows()).toMatchObject([
         { confirmed: false, ended: true, address: "unresolvable" }
       ]);
+    });
+
+    test("ending one subscription cancels its mail only, without the encryption key", async () => {
+      await subscribe();
+      await subscribe(ADDRESS, await seedPost("second-post"));
+      const [first, second] = await mails();
+      expect(second!.to_address).toBe(first!.to_address);
+
+      // Another tenant's waiting mail to the same address.
+      const otherTenant = crypto.randomUUID();
+      await admin()`
+        INSERT INTO awcms_tenants
+          (id, tenant_code, tenant_name, legal_name, status, default_locale, default_theme)
+        VALUES (${otherTenant}, ${OTHER_TENANT_CODE}, 'Other', 'Other',
+                'active', 'en', 'light')
+      `;
+      await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject)
+        VALUES (${otherTenant}, ${COMMENT_REPLY_CONFIRMATION_TEMPLATE_KEY},
+                ${COMMENT_REPLY_CONFIRMATION_TEMPLATE_KEY}, ${ADDRESS}, 'h', 'm', 's')
+      `;
+
+      delete process.env.COMMENTS_SUBSCRIBER_ENCRYPTION_KEY;
+
+      try {
+        await act(postUnsubscribe, tokenOf(first!.variables.unsubscribeUrl!));
+      } finally {
+        process.env.COMMENTS_SUBSCRIBER_ENCRYPTION_KEY =
+          ENV.COMMENTS_SUBSCRIBER_ENCRYPTION_KEY;
+      }
+
+      expect((await mails()).map((mail) => mail.status)).toEqual([
+        "cancelled",
+        "queued"
+      ]);
+      expect(
+        [
+          ...((await admin()`
+            SELECT status FROM awcms_email_messages
+            WHERE tenant_id = ${otherTenant}
+          `) as { status: string }[])
+        ].map((mail) => mail.status)
+      ).toEqual(["queued"]);
     });
 
     test("a token of one tenant does nothing under another tenant's code", async () => {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:2bdde25e90886fc8d92f0a8ae899249819fe5242fc2a3f69a9dfbe73d247e0cb -->
+<!-- i18n-source-hash: sha256:b1c24c04757c57c7e41da7eda4289755b864f18e136f02b8ed091893837c56d3 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -396,7 +396,8 @@ WHERE relrowsecurity` untuk FORCE.
      lagi;
 
    - langganan balasan komentar yang diakhiri (Issue #2592) juga ada di daftar dan dihitung
-     `stopped`: replay mengakhiri langganannya lagi dan menghapus alamatnya;
+     `stopped`: replay mengakhiri langganannya lagi, menghapus alamatnya, dan membatalkan
+     surel konfirmasi hasil pemulihan yang masih menunggu, tanpa kunci apa pun;
 
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
      `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil

@@ -23,7 +23,8 @@ export type DirectAddressMailRequest = {
 export type DirectAddressMailCancellation = {
   tenantId: string;
   templateKey: string;
-  recipientAddress: string;
+  /** The `messageId` that `enqueueDirectAddressMail` returned. */
+  messageId: string;
 };
 
 export type DirectAddressMailPort = {
@@ -34,13 +35,13 @@ export type DirectAddressMailPort = {
   enqueueDirectAddressMail(
     tx: Bun.SQL,
     request: DirectAddressMailRequest
-  ): Promise<{ enqueued: boolean }>;
+  ): Promise<{ enqueued: true; messageId: string } | { enqueued: false }>;
   /**
-   * Cancels the mails of one template to one address that still wait, and
-   * returns how many. A mail being sent, or already sent, stays.
+   * Cancels one mail that still waits. `false`: it is being sent, was sent, or
+   * is gone.
    */
   cancelQueuedDirectAddressMail(
     tx: Bun.SQL,
     cancellation: DirectAddressMailCancellation
-  ): Promise<number>;
+  ): Promise<boolean>;
 };
