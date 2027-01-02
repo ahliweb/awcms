@@ -55644,7 +55644,7 @@ components:
             - definer
         definerPurge:
           type: object
-          description: Present when executionMode is definer. The two SECURITY DEFINER functions that count and delete the due rows of a table the job role holds no right on.
+          description: Present when executionMode is definer. The SECURITY DEFINER functions that count and delete the due rows of a table the job role holds no right on.
           required:
             - countFunction
             - purgeFunction
@@ -55655,6 +55655,12 @@ components:
               type: string
             purgeFunction:
               type: string
+            heldCountFunction:
+              type: string
+              description: Counts the due rows that the purge keeps for a reason of its own.
+            linkedCountFunction:
+              type: string
+              description: Counts the due rows that belong to a linked table.
             reason:
               type: string
         purgeableRows:
@@ -55720,6 +55726,9 @@ components:
           items:
             type: string
             format: uuid
+        linkedCount:
+          type: integer
+          description: Of eligibleCount, the rows of a linked table that the purge deletes with the rows of the descriptor (the external identity links of removed SSO providers). Present only for a descriptor that counts them.
     DataLifecycleDryRunRequest:
       type: object
       required:

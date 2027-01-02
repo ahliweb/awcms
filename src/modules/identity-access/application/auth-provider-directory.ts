@@ -309,8 +309,9 @@ async function fetchRawById(
 /**
  * Removing a provider destroys its stored client secret in the same statement
  * (owner decision of 31 December 2026, Issue #1397). The row itself stays for
- * 180 days, and longer while a linked identity or a sign-in request refers to it
- * (`identity_access.auth_providers`, sql/1610).
+ * 180 days and is then deleted with its external identity links, except while a
+ * sign-in request refers to it or a link is held by a processing restriction
+ * (`identity_access.auth_providers`, sql/1610 and sql/1620).
  */
 export async function softDeleteAuthProvider(
   tx: Bun.SQL,

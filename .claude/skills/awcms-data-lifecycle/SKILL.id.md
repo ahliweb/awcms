@@ -5,7 +5,7 @@ description: Modul data_lifecycle SUDAH di-port ke repo ini (ADR-0037, dari awcm
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:46184f900aae2df6a3c4a3dc4ed9bacfb76121eb84c4c6b30258a674adf73a49 -->
+<!-- i18n-source-hash: sha256:e0f3badf61d5186a37d13c0bd596f5401fba06d8134348b8d74438ae860f1947 -->
 
 # AWCMS — Data Lifecycle (Registry, Legal Hold, Dry-Run, Archive/Purge)
 
@@ -132,7 +132,9 @@ ownership matrix — "no shared-table write").
      konfigurasi, atau katalog global)? → `"definer"` (Issue #1397): sebut satu
      fungsi hitung dan satu fungsi purge `SECURITY DEFINER` di `definerPurge`.
      Fungsi itu yang memutuskan baris mana yang boleh dihapus dan memegang batas
-     umur; `sql/1610` adalah polanya, dan
+     umur; `sql/1610` adalah polanya (`sql/1620` menambah baris tertaut dan
+     penahanan per orang, dengan hitungan opsional `heldCountFunction` dan
+     `linkedCountFunction`), dan
      `scripts/lib/definer-purge-readiness.ts` mem-pin fungsi dan peran
      pemiliknya.
 

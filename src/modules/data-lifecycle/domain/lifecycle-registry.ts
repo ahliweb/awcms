@@ -66,9 +66,13 @@ export const DEFINER_COUNT_FUNCTION_PATTERN =
   /^awcms_[a-z][a-z0-9_]*_retention_count$/;
 export const DEFINER_PURGE_FUNCTION_PATTERN =
   /^awcms_[a-z][a-z0-9_]*_retention_purge$/;
+export const DEFINER_HELD_COUNT_FUNCTION_PATTERN =
+  /^awcms_[a-z][a-z0-9_]*_retention_held_count$/;
+export const DEFINER_LINKED_COUNT_FUNCTION_PATTERN =
+  /^awcms_[a-z][a-z0-9_]*_retention_linked_count$/;
 
 /**
- * What a `definer` descriptor must say, and what it must not: everything its two
+ * What a `definer` descriptor must say, and what it must not: everything its
  * functions would silently not honor is refused.
  */
 function definerPurgeProblems(descriptor: LifecycleDescriptorShape): string[] {
@@ -87,6 +91,22 @@ function definerPurgeProblems(descriptor: LifecycleDescriptorShape): string[] {
   if (!DEFINER_PURGE_FUNCTION_PATTERN.test(declared.purgeFunction)) {
     problems.push(
       `definerPurge.purgeFunction must match awcms_..._retention_purge (got ${JSON.stringify(declared.purgeFunction)}).`
+    );
+  }
+  if (
+    declared.heldCountFunction !== undefined &&
+    !DEFINER_HELD_COUNT_FUNCTION_PATTERN.test(declared.heldCountFunction)
+  ) {
+    problems.push(
+      `definerPurge.heldCountFunction must match awcms_..._retention_held_count (got ${JSON.stringify(declared.heldCountFunction)}).`
+    );
+  }
+  if (
+    declared.linkedCountFunction !== undefined &&
+    !DEFINER_LINKED_COUNT_FUNCTION_PATTERN.test(declared.linkedCountFunction)
+  ) {
+    problems.push(
+      `definerPurge.linkedCountFunction must match awcms_..._retention_linked_count (got ${JSON.stringify(declared.linkedCountFunction)}).`
     );
   }
   if (!declared.reason?.trim()) {

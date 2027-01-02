@@ -97,6 +97,8 @@ export function softDeletedDefinerLifecycle(input: {
   indexName: string;
   /** What the functions keep. */
   kept: string;
+  /** The held and linked counts, for functions that have them. */
+  extraCounts?: boolean;
 }): HighVolumeTableDescriptor {
   const { purgeableRows: _statement, ...base } = softDeletedRowLifecycle(input);
 
@@ -106,6 +108,12 @@ export function softDeletedDefinerLifecycle(input: {
     definerPurge: {
       countFunction: `${input.tableName}_retention_count`,
       purgeFunction: `${input.tableName}_retention_purge`,
+      ...(input.extraCounts
+        ? {
+            heldCountFunction: `${input.tableName}_retention_held_count`,
+            linkedCountFunction: `${input.tableName}_retention_linked_count`
+          }
+        : {}),
       reason: `Only a soft-deleted row has a deleted_at, so a live row never goes. ${input.kept}`
     }
   };

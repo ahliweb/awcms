@@ -1,7 +1,7 @@
 /**
  * `security:readiness` pins of the retention purges that go through SECURITY
- * DEFINER functions (Issue #1397, sql/1610): for each table its owner role, the
- * exact rights of that role and the two functions. The check itself is
+ * DEFINER functions (Issue #1397, sql/1610 and sql/1620): for each table its
+ * owner role, the exact rights of that role and its functions. The check is
  * `findDefinerRetentionPurgeFindings` of `scripts/security-readiness.ts`.
  *
  * What the worker holds on these tables is not repeated here: the central
@@ -13,11 +13,19 @@ export const AUTH_PROVIDER_PURGER_ROLE = "awcms_auth_provider_purger";
 export const TENANT_DOMAIN_PURGER_ROLE = "awcms_tenant_domain_purger";
 export const MODULE_HEALTH_PURGER_ROLE = "awcms_module_health_purger";
 
-/** sql/1610: every column the two provider functions read. */
+/** sql/1610 and sql/1620: every column the provider functions read. */
 export const AUTH_PROVIDER_PURGER_COLUMN_GRANTS = {
   awcms_auth_providers: { SELECT: ["deleted_at", "id", "tenant_id"] },
-  awcms_external_identities: { SELECT: ["provider_id", "tenant_id"] },
+  awcms_external_identities: {
+    SELECT: ["id", "identity_id", "provider_id", "tenant_id"]
+  },
   awcms_oidc_auth_requests: { SELECT: ["provider_id", "tenant_id"] },
+  // Who a link belongs to, and whether that person is restricted. No address,
+  // no subject, no note.
+  awcms_identities: { SELECT: ["id", "profile_id", "tenant_id"] },
+  awcms_processing_restrictions: {
+    SELECT: ["profile_id", "status", "tenant_id"]
+  },
   awcms_data_lifecycle_legal_holds: {
     SELECT: ["descriptor_key", "status", "tenant_id"]
   }
@@ -40,11 +48,13 @@ export const MODULE_HEALTH_PURGER_COLUMN_GRANTS = {
 } as const;
 
 export type DefinerPurgeBoundary = {
-  /** The one table the role may delete from. */
+  /** The table of the descriptor. */
   table: string;
   role: string;
   grants: Readonly<Record<string, { SELECT: readonly string[] }>>;
-  /** The count function, then the purge function. */
+  /** Every table the role may delete from. */
+  deletes: readonly string[];
+  /** The count function, the purge function, then the extra counts. */
   functions: readonly DigestPinnedDefinerFunction[];
 };
 
@@ -55,27 +65,37 @@ function functions(
   role: string,
   table: string,
   tenantArguments: string,
-  digests: { count: string; purge: string }
+  digests: {
+    count: string;
+    purge: string;
+    heldCount?: string;
+    linkedCount?: string;
+  }
 ): readonly DigestPinnedDefinerFunction[] {
   const cutoff = `${tenantArguments}timestamp with time zone`;
+  const pin = (
+    suffix: string,
+    argumentTypes: string,
+    volatility: "s" | "v",
+    sha256: string
+  ): DigestPinnedDefinerFunction => ({
+    signature: `${table}_retention_${suffix}(${argumentTypes})`,
+    owner: role,
+    executors: EXECUTORS,
+    volatility,
+    returns: "integer",
+    body: { sha256 }
+  });
 
   return [
-    {
-      signature: `${table}_retention_count(${cutoff})`,
-      owner: role,
-      executors: EXECUTORS,
-      volatility: "s",
-      returns: "integer",
-      body: { sha256: digests.count }
-    },
-    {
-      signature: `${table}_retention_purge(${cutoff},integer)`,
-      owner: role,
-      executors: EXECUTORS,
-      volatility: "v",
-      returns: "integer",
-      body: { sha256: digests.purge }
-    }
+    pin("count", cutoff, "s", digests.count),
+    pin("purge", `${cutoff},integer`, "v", digests.purge),
+    ...(digests.heldCount
+      ? [pin("held_count", cutoff, "s", digests.heldCount)]
+      : []),
+    ...(digests.linkedCount
+      ? [pin("linked_count", cutoff, "s", digests.linkedCount)]
+      : [])
   ];
 }
 
@@ -84,15 +104,20 @@ export const DEFINER_PURGE_BOUNDARIES: readonly DefinerPurgeBoundary[] = [
     table: "awcms_auth_providers",
     role: AUTH_PROVIDER_PURGER_ROLE,
     grants: AUTH_PROVIDER_PURGER_COLUMN_GRANTS,
+    deletes: ["awcms_auth_providers", "awcms_external_identities"],
     functions: functions(
       AUTH_PROVIDER_PURGER_ROLE,
       "awcms_auth_providers",
       "uuid,",
       {
         count:
-          "1eaa01d5605a40bbabad38c227fb415eb2f1cf3679e521d9a59b2d299ae2a0d3",
+          "75cdacb09eb77efe0629dbdcf0ae3a3953b855c6aa668bfd40df16110b30f67c",
         purge:
-          "8da0db937d313bed2d7bd4583d2a26061a017bcaa8a1451825d574e19c33dbbe"
+          "47828e451a04ddbd89165061c87c37f67c5b74e625177478d29b562f9230f199",
+        heldCount:
+          "dc6250e4452b9377401fd12c45d0cd1b0bb68a756335e9675a11bdad07df66b5",
+        linkedCount:
+          "7f985a3a03c237a2b481d4ccae236a06e4c4410c81568490ce87f03cc158c3bc"
       }
     )
   },
@@ -100,6 +125,7 @@ export const DEFINER_PURGE_BOUNDARIES: readonly DefinerPurgeBoundary[] = [
     table: "awcms_tenant_domains",
     role: TENANT_DOMAIN_PURGER_ROLE,
     grants: TENANT_DOMAIN_PURGER_COLUMN_GRANTS,
+    deletes: ["awcms_tenant_domains"],
     functions: functions(
       TENANT_DOMAIN_PURGER_ROLE,
       "awcms_tenant_domains",
@@ -116,6 +142,7 @@ export const DEFINER_PURGE_BOUNDARIES: readonly DefinerPurgeBoundary[] = [
     table: "awcms_module_health_checks",
     role: MODULE_HEALTH_PURGER_ROLE,
     grants: MODULE_HEALTH_PURGER_COLUMN_GRANTS,
+    deletes: ["awcms_module_health_checks"],
     functions: functions(
       MODULE_HEALTH_PURGER_ROLE,
       "awcms_module_health_checks",

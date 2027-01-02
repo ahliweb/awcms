@@ -208,7 +208,7 @@ the tenant stops the purge.
 | `seo_distribution.redirects`                 |                                                 |
 | `email.templates`                            |                                                 |
 | `reporting.scheduled_exports`                | while one of its export runs exists             |
-| `identity_access.auth_providers`             | while a linked identity or a sign-in refers     |
+| `identity_access.auth_providers`             | while a sign-in or a restricted link refers     |
 | `tenant_domain.tenant_domains`               | while a website source lists it                 |
 
 The last two are definer purges (see below).
@@ -252,45 +252,78 @@ Two limits to plan for:
 
 ### Definer purges (Issue #1397)
 
-The rows of three tables are deleted through functions, not with a right of the
-job role (`sql/1610`): removed SSO providers and removed tenant domains (180 days
-after `deleted_at`) and module health checks (90 days after `checked_at`).
+The rows of these tables are deleted through functions, not with a right of the
+job role (`sql/1610`, `sql/1620`): removed SSO providers with their external
+identity links and removed tenant domains (180 days after `deleted_at`) and
+module health checks (90 days after `checked_at`).
 
-| Table                        | Functions                                            | Owner role                   |
-| ---------------------------- | ---------------------------------------------------- | ---------------------------- |
-| `awcms_auth_providers`       | `awcms_auth_providers_retention_{count,purge}`       | `awcms_auth_provider_purger` |
-| `awcms_tenant_domains`       | `awcms_tenant_domains_retention_{count,purge}`       | `awcms_tenant_domain_purger` |
-| `awcms_module_health_checks` | `awcms_module_health_checks_retention_{count,purge}` | `awcms_module_health_purger` |
+| Table                        | Functions                                                              | Owner role                   |
+| ---------------------------- | ---------------------------------------------------------------------- | ---------------------------- |
+| `awcms_auth_providers`       | `awcms_auth_providers_retention_{count,purge,held_count,linked_count}` | `awcms_auth_provider_purger` |
+| `awcms_tenant_domains`       | `awcms_tenant_domains_retention_{count,purge}`                         | `awcms_tenant_domain_purger` |
+| `awcms_module_health_checks` | `awcms_module_health_checks_retention_{count,purge}`                   | `awcms_module_health_purger` |
 
-- **No new right for the job role.** `awcms_worker` gets `EXECUTE` on the six
-  functions and nothing on the three tables. Each owner role cannot log in, reads
-  only the columns its functions compare, and deletes from its one table.
+- **No new right for the job role.** `awcms_worker` gets `EXECUTE` on the
+  functions and nothing on the tables. Each owner role cannot log in and reads
+  only the columns its functions compare. It deletes from its one table; the
+  provider role also deletes from `awcms_external_identities`.
   `security:readiness` pins the functions and the roles.
 - **The database holds the floor.** A function lowers any cutoff to at least 180
-  or 90 days before now, takes at most 1,000 rows per call, and the two tenant
+  or 90 days before now, deletes at most 1,000 rows per call, and the tenant
   functions refuse a call whose tenant is not the tenant of the session.
-- **What stays.** A removed SSO provider stays while a linked external identity
-  or a sign-in request refers to it. Removing a provider does not remove the
-  linked identities, so a provider that a person ever linked stays. A removed
-  domain stays while a website source lists it.
+- **External identity links** (owner decision of 2 January 2027, `sql/1620`).
+  The links of a removed provider are deleted with it, 180 days after the
+  removal, measured on the provider. A link of a live provider or of another
+  tenant cannot be deleted by these functions. A link to a removed provider
+  could no longer sign anyone in: a removed provider cannot be restored, and a
+  new one has a new id. One batch takes links first, then providers without a
+  link.
+- **What stays.** A removed SSO provider and its links stay while a sign-in
+  request refers to the provider. A removed domain stays while a website source
+  lists it.
 - **Holds.** A legal hold on the descriptor or on the tenant stops the two tenant
-  purges. It is asked twice: by the engine under the tenant's retention lock, and
-  by the purge function itself, so a direct call deletes nothing of a held
-  tenant. The count functions do not ask, so a dry run reports held rows as held.
-  A request to restrict processing is not asked: these rows name a person
+  purges; for providers, `identity_access.auth_providers` also covers the links.
+  It is asked twice: by the engine under the tenant's retention lock, and by the
+  purge function itself, so a direct call deletes nothing of a held tenant. A
+  link of a person whose processing is restricted, or who asked for it, also
+  stays ([ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)),
+  and so does its provider; the other links still go. A link whose identity is
+  not found in the tenant stays. The other rows of these tables name a person
   only as the administrator who acted, and ADR-0203 holds for an actor only in
   the three archived histories.
+- **Dry run.** `eligibleCount` holds providers and links, `linkedCount` the links
+  among them, `heldCount` what a restriction or a legal hold keeps. The dry run
+  of the scheduled job records the eligible and held counts, not `linkedCount`.
+- **What a purge records.** The run record holds one purged count, providers and
+  links together. The audit event of each batch also states the links deleted
+  (`purgedLinkedCount`).
 - `awcms_app` may run the functions too: it serves the dry-run API, and the job
   connects as it when `WORKER_DATABASE_URL` is not set. It also still holds its
-  own `DELETE` on these three tables (the default privileges of `sql/019`); the
+  own `DELETE` on these tables (the default privileges of `sql/019`); the
   functions, their floors and their holds do not constrain that.
 - A `NULL` cutoff is refused.
 
-**Deploy step for `sql/1610`: hold the purge until you have looked,** with the
-same five steps as for `sql/1430` above. The first run deletes every provider and
-domain removed more than 180 days ago that nothing refers to, and every health
-check older than 90 days. A legal hold cannot keep health checks: copy what has
-to stay before you resume the job.
+**Deploy step for `sql/1610` and `sql/1620`: hold the purge until you have
+looked,** with the same five steps as for `sql/1430` above. The first run deletes
+every provider removed more than 180 days ago with its external identity links,
+every domain removed that long ago that nothing lists, and every health check
+older than 90 days. Deleted links cannot be restored except from a backup. A
+legal hold cannot keep health checks: copy what has to stay before you resume the
+job.
+
+Before you resume it:
+
+- **Check the legal holds of every tenant.** List the active holds
+  (`GET /api/v1/data-lifecycle/legal-holds?status=active`, or the Data Lifecycle
+  screen) and look at each one on an `identity_access.*` or
+  `profile_identity.*` key. Only a hold on `identity_access.auth_providers` or on
+  the whole tenant keeps these links, although the account retention passes read
+  the other keys as covering identity data. Where the links have to stay, create
+  a hold on `identity_access.auth_providers`.
+- **Run the display-name backfill first if it is still pending**
+  (`bun run identity-access:sso-jit-display-name:backfill`, then `--commit`). It
+  finds the accounts of SSO first sign-ins through their links (see
+  [`environments.md`](environments.md)).
 
 ### Append-only histories
 

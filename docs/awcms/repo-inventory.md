@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 533   |
+| Migrations                          | 534   |
 | `awcms_*` tables                    | 328   |
 | Tables with `FORCE` RLS             | 305   |
 | RLS-free tables (global, by design) | 23    |
@@ -599,6 +599,7 @@
 | 531 | `sql/1590_awcms_append_only_history_archive.sql`                          |
 | 532 | `sql/1600_awcms_hr_payroll_retired_payout_account_purge.sql`              |
 | 533 | `sql/1610_awcms_definer_retention_purges.sql`                             |
+| 534 | `sql/1620_awcms_external_identity_retention_purge.sql`                    |
 
 ### Tables & Row-Level Security
 
