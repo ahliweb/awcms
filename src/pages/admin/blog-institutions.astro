@@ -33,7 +33,8 @@
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
-import RowActions from "../../components/RowActions.astro";
+import RowIconAction from "../../components/RowIconAction.astro";
+import RowIconActions from "../../components/RowIconActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -324,7 +325,10 @@ const hasFilter = branchFilter !== undefined;
               institutions.map((entry) => (
                 <tr data-institution-row={entry.id}>
                   <td data-label={t("Name")}>
-                    <span set:text={entry.name} />
+                    <span
+                      id={`institution-name-${entry.id}`}
+                      set:text={entry.name}
+                    />
                     <span class="cell-muted">
                       {" "}
                       · <span class="cell-code">{entry.slug}</span>
@@ -369,58 +373,50 @@ const hasFilter = branchFilter !== undefined;
                   </td>
                   {showsRowActions && (
                     <td data-label={t("Actions")}>
-                      <RowActions
-                        menuId={`institution-menu-${entry.id}`}
-                        label={t("More actions for {name}", {
-                          name: entry.name
-                        })}
-                        menu={showDeleted ? canPurge : canDelete}
-                      >
-                        <Fragment slot="primary">
-                          {showDeleted
-                            ? canRestore && (
-                                <button
-                                  type="button"
-                                  class="btn-secondary admin-row-primary institution-restore-btn"
-                                  data-institution-id={entry.id}
-                                  data-institution-name={entry.name}
-                                >
-                                  {t("Restore")}
-                                </button>
-                              )
-                            : canUpdate && (
-                                <a
-                                  class="btn btn-secondary admin-row-primary"
-                                  href={linkWith({ edit: entry.id })}
-                                >
-                                  {t("Edit")}
-                                </a>
-                              )}
-                        </Fragment>
-                        {showDeleted
-                          ? canPurge && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                class="admin-row-menu-item admin-row-menu-item--danger institution-purge-btn"
-                                data-institution-id={entry.id}
-                                data-institution-name={entry.name}
-                              >
-                                {t("Purge")}
-                              </button>
-                            )
-                          : canDelete && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                class="admin-row-menu-item admin-row-menu-item--danger institution-delete-btn"
-                                data-institution-id={entry.id}
-                                data-institution-name={entry.name}
-                              >
-                                {t("Delete")}
-                              </button>
-                            )}
-                      </RowActions>
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the name cell, so its row is announced. */}
+                      <RowIconActions>
+                        {showDeleted && canRestore && (
+                          <RowIconAction
+                            icon="restore"
+                            label={t("Restore")}
+                            aria-describedby={`institution-name-${entry.id}`}
+                            class="institution-restore-btn"
+                            data-institution-id={entry.id}
+                            data-institution-name={entry.name}
+                          />
+                        )}
+                        {!showDeleted && canUpdate && (
+                          <RowIconAction
+                            icon="edit"
+                            label={t("Edit")}
+                            aria-describedby={`institution-name-${entry.id}`}
+                            href={linkWith({ edit: entry.id })}
+                          />
+                        )}
+                        {!showDeleted && canDelete && (
+                          <RowIconAction
+                            icon="delete"
+                            danger
+                            label={t("Delete")}
+                            aria-describedby={`institution-name-${entry.id}`}
+                            class="institution-delete-btn"
+                            data-institution-id={entry.id}
+                            data-institution-name={entry.name}
+                          />
+                        )}
+                        {showDeleted && canPurge && (
+                          <RowIconAction
+                            icon="purge"
+                            danger
+                            label={t("Purge")}
+                            aria-describedby={`institution-name-${entry.id}`}
+                            class="institution-purge-btn"
+                            data-institution-id={entry.id}
+                            data-institution-name={entry.name}
+                          />
+                        )}
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>

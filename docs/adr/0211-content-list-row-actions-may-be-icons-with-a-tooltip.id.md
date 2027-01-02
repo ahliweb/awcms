@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0211-content-list-row-actions-may-be-icons-with-a-tooltip.md)
 
-<!-- i18n-source-hash: sha256:a50bb31cef0bf21b63c831d830569d6a82f991fbb3edd7ed7391e0ee29183b77 -->
+<!-- i18n-source-hash: sha256:3bcb9c1087f74276769d8d46cde96ffece6069c506e5c2626ec200a7b8ef4318 -->
 
 # ADR-0211 — Aksi baris daftar konten boleh berupa ikon yang selalu terlihat dengan tooltip
 
@@ -53,9 +53,11 @@ More") bertentangan dengannya, dan ADR-0198 mewajibkan ADR yang mengubah aturan
 
 ## Konsekuensi
 
-- Hanya daftar pos (`/admin/blog`) yang dianotasi. Daftar konten lain berpindah
-  satu layar sekali, masing-masing dengan ujinya (slice S3 sampai S7 dari #2208).
-  Ini **bukan** klaim kepatuhan terhadap standar.
+- Daftar pos (`/admin/blog`) dianotasi lebih dulu, lalu daftar halaman dan
+  lembaga (`/admin/blog-pages`, `/admin/blog-institutions`, slice S3,
+  2027-01-02). Daftar konten lain berpindah satu layar sekali, masing-masing
+  dengan ujinya (slice S4 sampai S7 dari #2208). Ini **bukan** klaim kepatuhan
+  terhadap standar.
 - Baris pos draf menampilkan tujuh glyph. Pengguna yang melihat dan tidak
   mengenal sebuah glyph harus mengarahkan penunjuk atau memfokuskannya. Layar
   sentuh tidak punya keduanya, sehingga di sana glyph sendiri yang membawa arti.
