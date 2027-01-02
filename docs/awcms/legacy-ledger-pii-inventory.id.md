@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legacy-ledger-pii-inventory.md)
 
-<!-- i18n-source-hash: sha256:f117aa2bd55db4717b7e4ef901832e1bbd90e5fd3d6f16d1df8e45e43ea746fe -->
+<!-- i18n-source-hash: sha256:ad980d8f6ae6dc2d93f57085395858162d8aeece7838e30a997b3eca391b9734 -->
 
 # Inventaris PII dan usulan retensi untuk tabel ledger warisan
 
@@ -139,7 +139,7 @@ Isu #1397, keputusan pemilik 31 Desember 2026. Barisnya kini dihapus menurut umu
 | `awcms_theming_preview_sessions`      | 7 hari setelah kedaluwarsa          | `data-lifecycle:archive-purge` |
 | `awcms_visitor_daily_rollups`         | 730 hari (perilaku yang sudah ada)  | `analytics:purge`              |
 
-Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-lifecycle.id.md)): konten dan konfigurasi yang dihapus (180 hari), 50 revisi terbaru tiap post, dan secret penyedia SSO yang dihapus. Disimpan selamanya menurut keputusan pemilik 1 Januari 2027: tiga riwayat hanya-tambah (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`), kantor dan role yang dihapus, serta semua revisi page. Dibangun sesudahnya (`sql/1610`), sehingga ketiganya sudah keluar dari ledger: purge penyedia SSO dan domain tenant yang dihapus (180 hari) dan `awcms_module_health_checks` (90 hari), masing-masing lewat fungsi `SECURITY DEFINER` sehingga worker tidak mendapat hak tabel apa pun. Penyedia yang dihapus tetap ada selama masih dirujuk permintaan masuk, dan domain yang dihapus selama masih dicantumkan sumber website. Sejak `sql/1620` (keputusan pemilik 2 Januari 2027) tautan identitas eksternal milik penyedia yang dihapus ikut dihapus; tautan milik orang yang pemrosesannya dibatasi tetap ada, dan menahan penyedianya.
+Dibangun di irisan berikutnya (`sql/1450`, lihat [`data-lifecycle.md`](data-lifecycle.id.md)): konten dan konfigurasi yang dihapus (180 hari), 50 revisi terbaru tiap post, dan secret penyedia SSO yang dihapus. Disimpan selamanya menurut keputusan pemilik 1 Januari 2027: tiga riwayat hanya-tambah (`awcms_business_scope_assignment_events`, `awcms_tenant_status_transitions`, `awcms_domain_event_replays`), kantor dan role yang dihapus, serta semua revisi page. Dibangun sesudahnya (`sql/1610`), sehingga ketiganya sudah keluar dari ledger: purge penyedia SSO dan domain tenant yang dihapus (180 hari) dan `awcms_module_health_checks` (90 hari), masing-masing lewat fungsi `SECURITY DEFINER` sehingga worker tidak mendapat hak tabel apa pun. Penyedia yang dihapus tetap ada selama masih dirujuk permintaan masuk, dan domain yang dihapus selama masih dicantumkan sumber website. Sejak `sql/1620` (keputusan pemilik 2 Januari 2027) tautan identitas eksternal milik penyedia yang dihapus ikut dihapus; tautan milik orang yang pemrosesannya dibatasi tetap ada, dan menahan penyedianya. Sejak `sql/1630` legal hold aktif apa pun atas data identitas juga menahan tautan itu.
 
 ### Usulan bounded yang tetap di ledger
 

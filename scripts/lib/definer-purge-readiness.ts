@@ -1,6 +1,6 @@
 /**
  * `security:readiness` pins of the retention purges that go through SECURITY
- * DEFINER functions (Issue #1397, sql/1610 and sql/1620): for each table its
+ * DEFINER functions (Issue #1397, sql/1610, sql/1620 and sql/1630): for each table its
  * owner role, the exact rights of that role and its functions. The check is
  * `findDefinerRetentionPurgeFindings` of `scripts/security-readiness.ts`.
  *
@@ -13,7 +13,7 @@ export const AUTH_PROVIDER_PURGER_ROLE = "awcms_auth_provider_purger";
 export const TENANT_DOMAIN_PURGER_ROLE = "awcms_tenant_domain_purger";
 export const MODULE_HEALTH_PURGER_ROLE = "awcms_module_health_purger";
 
-/** sql/1610 and sql/1620: every column the provider functions read. */
+/** sql/1610, sql/1620 and sql/1630: every column the provider functions read. */
 export const AUTH_PROVIDER_PURGER_COLUMN_GRANTS = {
   awcms_auth_providers: { SELECT: ["deleted_at", "id", "tenant_id"] },
   awcms_external_identities: {
@@ -113,9 +113,9 @@ export const DEFINER_PURGE_BOUNDARIES: readonly DefinerPurgeBoundary[] = [
         count:
           "75cdacb09eb77efe0629dbdcf0ae3a3953b855c6aa668bfd40df16110b30f67c",
         purge:
-          "47828e451a04ddbd89165061c87c37f67c5b74e625177478d29b562f9230f199",
+          "e075831e1794853dcc4427fecc8e61c191ac9c9e5ae00464d1de9998e39a4d5f",
         heldCount:
-          "dc6250e4452b9377401fd12c45d0cd1b0bb68a756335e9675a11bdad07df66b5",
+          "5463fb40cc7f1eafbe0e5d0f6492604b6355f3b8e0f457232f661234ef78fa73",
         linkedCount:
           "7f985a3a03c237a2b481d4ccae236a06e4c4410c81568490ce87f03cc158c3bc"
       }

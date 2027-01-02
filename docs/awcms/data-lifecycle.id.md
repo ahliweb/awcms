@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:254aed70e0a8bbc19841e1608fc59dcd261680347009ca26332921fbde75464a -->
+<!-- i18n-source-hash: sha256:c5d41cce63e263ef84be2d8177dd925ee64ea43feba7270dc05186ffe8b2c6b9 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -257,7 +257,7 @@ Dua batas yang perlu direncanakan:
 ### Purge definer (Isu #1397)
 
 Baris tabel-tabel ini dihapus lewat fungsi, bukan dengan hak peran job
-(`sql/1610`, `sql/1620`): penyedia SSO yang dihapus beserta tautan identitas
+(`sql/1610`, `sql/1620`, `sql/1630`): penyedia SSO yang dihapus beserta tautan identitas
 eksternalnya dan domain tenant yang dihapus (180 hari setelah `deleted_at`), serta
 health check modul (90 hari setelah `checked_at`).
 
@@ -287,11 +287,18 @@ health check modul (90 hari setelah `checked_at`).
   selama ada permintaan masuk yang merujuk penyedia itu. Domain yang dihapus
   tetap ada selama masih dicantumkan sumber website.
 - **Hold.** Legal hold atas deskriptor atau tenant menghentikan kedua purge
-  tenant; untuk penyedia, `identity_access.auth_providers` juga mencakup
-  tautannya. Hold ditanyakan dua kali: oleh engine di bawah kunci retensi tenant,
-  dan oleh fungsi purge itu sendiri, sehingga panggilan langsung tidak menghapus
-  apa pun milik tenant yang ditahan. Tautan milik orang yang pemrosesannya
-  dibatasi, atau yang memintanya, juga tetap ada
+  tenant; untuk penyedia, itu mencakup tautannya juga. Hold ditanyakan dua kali:
+  oleh engine di bawah kunci retensi tenant, dan oleh fungsi purge itu sendiri,
+  sehingga panggilan langsung tidak menghapus apa pun milik tenant yang ditahan.
+- **Hold atas data identitas** (keputusan pemilik 2 Januari 2027, `sql/1630`).
+  Tautan adalah data identitas, jadi hold aktif apa pun atas kunci
+  `identity_access.*` atau `profile_identity.*` menahannya, sama seperti pada
+  penghapusan akun. Tautan yang ditahan mempertahankan penyedianya. Penyedia
+  tanpa tautan tetap hanya menunggu hold atas `identity_access.auth_providers`
+  atau atas tenant. Hold seperti itu diterapkan oleh fungsinya: purge membiarkan
+  tautannya, dan dry run menghitung tautan beserta penyedianya sebagai ditahan.
+- Tautan milik orang yang pemrosesannya dibatasi, atau yang memintanya, juga
+  tetap ada
   ([ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)),
   demikian pula penyedianya; tautan lain tetap dihapus. Tautan yang identitasnya
   tidak ditemukan di tenant itu tetap ada. Baris lain tabel-tabel ini hanya
@@ -310,7 +317,7 @@ health check modul (90 hari setelah `checked_at`).
   `sql/019`); fungsi, batas umur, dan hold-nya tidak membatasi hak itu.
 - Cutoff `NULL` ditolak.
 
-**Langkah deploy untuk `sql/1610` dan `sql/1620`: tahan purge sampai Anda melihat
+**Langkah deploy untuk `sql/1610`, `sql/1620`, dan `sql/1630`: tahan purge sampai Anda melihat
 hasilnya,** dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run
 pertama menghapus setiap penyedia yang dihapus lebih dari 180 hari lalu beserta
 tautan identitas eksternalnya, setiap domain yang dihapus selama itu dan tidak
@@ -323,11 +330,9 @@ Sebelum melanjutkannya:
 
 - **Periksa legal hold setiap tenant.** Daftarkan hold yang aktif
   (`GET /api/v1/data-lifecycle/legal-holds?status=active`, atau layar Data
-  Lifecycle) dan lihat setiap hold atas kunci `identity_access.*` atau
-  `profile_identity.*`. Hanya hold atas `identity_access.auth_providers` atau atas
-  seluruh tenant yang menahan tautan ini, walaupun pass retensi akun membaca
-  kunci lain itu sebagai mencakup data identitas. Bila tautannya harus tetap ada,
-  buat hold atas `identity_access.auth_providers`.
+  Lifecycle). Setelah `sql/1630` diterapkan, hold atas seluruh tenant atau atas
+  kunci `identity_access.*` atau `profile_identity.*` menahan tautan ini, jadi
+  tidak perlu hold tambahan untuknya.
 - **Jalankan dulu backfill nama tampilan bila masih tertunda**
   (`bun run identity-access:sso-jit-display-name:backfill`, lalu `--commit`). Ia
   menemukan akun dari proses masuk SSO pertama lewat tautannya (lihat

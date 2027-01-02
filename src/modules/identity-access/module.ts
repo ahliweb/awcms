@@ -1601,7 +1601,7 @@ export const identityAccessModule = defineModule({
       {
         table: "awcms_external_identities",
         reason:
-          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per (tenant, provider, identity) and one per (tenant, provider, issuer, subject) by unique indexes, so bounded by identities times configured providers, written only by an SSO first sign-in or an explicit link. Basis: operational, the row is what lets a returning person sign in through the same provider. Policy: kept while the linked account is active and removed with it; an explicit unlink DELETEs the row (unlinkProviderAccount in tenant-sso.ts), the approved 90-day anonymisation of the account (Issue #1834, same proposal and checker approval as awcms_identities) hard-deletes the account's rows through the ADR-0094 erasure, and the links of a removed provider are deleted with it 180 days after its removal (owner decision of 2027-01-02, sql/1620, the identity_access.auth_providers descriptor), except those of a person whose processing is restricted."
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per (tenant, provider, identity) and one per (tenant, provider, issuer, subject) by unique indexes, so bounded by identities times configured providers, written only by an SSO first sign-in or an explicit link. Basis: operational, the row is what lets a returning person sign in through the same provider. Policy: kept while the linked account is active and removed with it; an explicit unlink DELETEs the row (unlinkProviderAccount in tenant-sso.ts), the approved 90-day anonymisation of the account (Issue #1834, same proposal and checker approval as awcms_identities) hard-deletes the account's rows through the ADR-0094 erasure, and the links of a removed provider are deleted with it 180 days after its removal (owner decision of 2027-01-02, sql/1620, the identity_access.auth_providers descriptor), except those of a person whose processing is restricted, and except while an active legal hold covers the whole tenant or an identity_access.* or profile_identity.* descriptor (sql/1630)."
       },
       {
         table: "awcms_tenant_auth_policies",
@@ -1647,7 +1647,7 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_auth_providers",
       ownerModuleKey: "identity_access",
       indexName: "awcms_auth_providers_tenant_deleted_idx (sql/1610).",
-      kept: "Its external identity links are deleted with it (sql/1620), except those of a person whose processing is restricted, which also keep the provider. A provider and its links stay while a sign-in request still refers to it.",
+      kept: "Its external identity links are deleted with it (sql/1620), except those of a person whose processing is restricted, and except while any active legal hold covers identity data (the whole tenant, identity_access.* or profile_identity.*, sql/1630); a kept link also keeps its provider. A provider and its links stay while a sign-in request still refers to it.",
       extraCounts: true
     }),
     archivedHistoryLifecycle({
