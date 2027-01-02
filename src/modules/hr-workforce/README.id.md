@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c172a456aaf51c0865686d6c266be77d29163725629f80d540cd413170083e5f -->
+<!-- i18n-source-hash: sha256:e6da302068343eb693b6b9c94b5f2c4a0451ca1366cb588338d115c67c45dbda -->
 
 # `hr_workforce`
 
@@ -457,8 +457,10 @@ Postur fase 1 yang diketahui:
   profil, menautkan login sendiri ke employment sendiri tetap berfungsi.
   (3) Penautan ulang (mengganti atau menghapus tautan yang ada) diaudit pada
   `critical` (penautan pertama tetap `warning`) dengan UUID login sebelum dan
-  sesudah tanpa teks bebas, dan, bila employment sudah punya event kehadiran,
-  memerlukan step-up ADR-0141 bagian 4: pemanggil dengan sesi basi mendapat
+  sesudah tanpa teks bebas. Setiap perubahan, termasuk penautan pertama, pada
+  employment yang sudah punya riwayat (event kehadiran, slip gaji baik sudah
+  maupun belum dirilis, atau akrual komisi yang belum selesai) memerlukan step-up
+  BERSYARAT ADR-0141 bagian 4: pemanggil dengan sesi basi mendapat
   `403 STEP_UP_REQUIRED`. Setiap penautan dan pelepasan tautan juga mewajibkan
   faktor TERDAFTAR (ADR-0141 bagian 9): pemegang `employments.assign` tanpanya
   mendapat `403 MFA_ENROLMENT_REQUIRED`. Penolakan
@@ -472,8 +474,8 @@ Postur fase 1 yang diketahui:
   setelah unlink; trigger `awcms_hr_employments_link_guard` menolak login yang
   tidak cocok di database; dan peringatan `security:readiness` "Employment account
   links belong to the employment's person" mendaftar tautan yang dibuat sebelum
-  perbaikan. Masih terbuka untuk #961: "slip gaji yang sudah dirilis" bergabung ke
-  uji riwayat, dan pemilik lama dicabut dari slip gaji di sana.
+  perbaikan. Kepemilikan slip gaji mengikuti tautan saat ini
+  (#961), sehingga login lama kehilangan akses.
 - **`employments.read` berlaku se-tenant.** Tidak ada business scope `office`
   yang membatasinya di fase 1; pembacaan per kantor dan per atasan (skenario S4
   dan S6 paket desain) butuh adapter scope dan alasan kepemilikan `manager_of`,

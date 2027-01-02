@@ -485,8 +485,10 @@ suite("payout account database invariants (Issue #959)", () => {
       }),
       /never paid anybody is deleted/
     );
+    // With CASCADE: a payslip refers to an account (Issue #961), so a plain
+    // TRUNCATE would stop at the foreign key before any trigger is asked.
     await assertRejected(
-      getOwnerSql()`TRUNCATE awcms_hr_payout_accounts`,
+      getOwnerSql()`TRUNCATE awcms_hr_payout_accounts CASCADE`,
       /never deleted/
     );
     expect(await rowOf(id)).toMatchObject({ id });

@@ -319,7 +319,7 @@
     {
       "key": "hr_payroll",
       "name": "HR Payroll",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "status": "experimental",
       "type": "domain",
       "dependencies": ["tenant_admin", "identity_access", "hr_workforce"],
@@ -331,7 +331,7 @@
           "optional": false
         }
       ],
-      "permissionCount": 28,
+      "permissionCount": 32,
       "navigationCount": 0,
       "jobCount": 1,
       "hasHealthCheck": false,

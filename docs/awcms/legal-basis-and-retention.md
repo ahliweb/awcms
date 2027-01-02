@@ -402,7 +402,7 @@ This section gives the reasons. A legal hold always stops a purge.
   rincian Upah yang diterima oleh Pekerja/Buruh pada saat Upah dibayarkan".
 - **Answer:** the payslip is available **when the wage is paid**, not after a later
   release step, with every component and deduction. Showing the rule is optional.
-- **Status:** answered. Not built (#961).
+- **Status:** answered. Built (#961), backend only.
 
 #### C2-payslip. An unchangeable payslip and the right to correction
 
@@ -412,7 +412,7 @@ This section gives the reasons. A legal hold always stops a purge.
   tambahan".
 - **Answer:** the payslip stays. The additional note is the correction and is attached
   within that time; the corrected run follows.
-- **Status:** answered. Not built (#961).
+- **Status:** answered. The note is built (#961); the time limit is not enforced by code.
 
 #### C3. Taking back an overpayment
 

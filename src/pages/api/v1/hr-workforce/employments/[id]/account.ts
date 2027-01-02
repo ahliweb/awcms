@@ -138,7 +138,7 @@ export const PUT = defineTenantRoute<Prepared>({
             return fail(
               403,
               "STEP_UP_REQUIRED",
-              "Re-linking an employment that has history requires recent multi-factor verification. Complete a step-up and retry."
+              "Changing the login of an employment that has history requires recent multi-factor verification. Complete a step-up and retry."
             );
           case "account_in_use":
             return fail(

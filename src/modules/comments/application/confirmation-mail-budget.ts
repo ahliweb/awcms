@@ -95,13 +95,16 @@ export async function spendConfirmationMailBudget(
     ["mailbox", `${PREFIX}:address:${mailboxKey}`]
   ] as const;
   const spent: (readonly [Limit, string])[] = [];
+  // The window is part of the key: a refund uses the instant of the charge.
+  const chargedAt = timed.now;
+  const REFUND_DEPS = { client: timed.client };
   const refund = async (): Promise<void> => {
     for (const [limit, bucket] of spent.splice(0)) {
       await refundSharedRateLimit(
         bucket,
         CONFIRMATION_MAIL_LIMITS[limit],
-        timed.now,
-        { client: timed.client }
+        chargedAt,
+        REFUND_DEPS
       );
     }
   };

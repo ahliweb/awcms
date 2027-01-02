@@ -71,9 +71,8 @@ describe("PENDING_PAYROLL_READS", () => {
     expect(result.pendingProblems).toEqual([]);
     expect(result.deadEntries).toEqual([]);
     expect(result.valid).toBe(true);
-    expect(Object.keys(PENDING_PAYROLL_READS).sort()).toEqual([
-      "hr_payroll.payslips.read"
-    ]);
+    // Issue #961 declared the last one, `payslips.read`.
+    expect(Object.keys(PENDING_PAYROLL_READS)).toEqual([]);
 
     for (const [key, entry] of Object.entries(PENDING_PAYROLL_READS)) {
       expect(key).toMatch(/^hr_payroll\./);
@@ -82,14 +81,14 @@ describe("PENDING_PAYROLL_READS", () => {
     }
   });
 
-  test("without the list the live registry still fails: the default stays strict", () => {
-    const { files, sources } = collectSensitiveReadSources();
-    const result = evaluateSensitiveReadCoverage(listModules(), sources, files);
+  test("without the list a registry entry nothing declares still fails: the default stays strict", () => {
+    const result = evaluatePending(
+      [moduleWith("hr_payroll", [["compensation", "read"]])],
+      {}
+    );
 
     expect(result.valid).toBe(false);
-    expect(result.deadEntries.length).toBe(
-      Object.keys(PENDING_PAYROLL_READS).length
-    );
+    expect(result.deadEntries.join("\n")).toContain("hr_payroll.payslips.read");
   });
 
   test("an entry silences its own key and no other", () => {
