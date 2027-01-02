@@ -395,14 +395,11 @@ export const BOUNDED_BY_DESIGN: readonly {
  * What it does is make the next table unable to skip the question.
  */
 export const TABLES_PREDATING_THE_RULE: readonly string[] = [
-  "awcms_auth_providers",
   "awcms_comments_moderation_events",
   "awcms_comments_threads",
   "awcms_data_lifecycle_archive_manifests",
-  "awcms_module_health_checks",
   "awcms_sync_aggregate_versions",
   "awcms_sync_nodes",
-  "awcms_tenant_domains",
   "awcms_theming_config_versions",
   "awcms_workflow_decisions",
   "awcms_workflow_definitions",

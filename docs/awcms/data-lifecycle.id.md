@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:575ec25f384f8fb1afe96c367d98ae1570c05f40e7385713ff8442015722f1dd -->
+<!-- i18n-source-hash: sha256:44e65ad7834c257bc8ae79900b14df61b71511687ace8ffe8972c6dd3b199f32 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -55,7 +55,9 @@ Setiap modul pemilik mendeklarasikan `HighVolumeTableDescriptor` di
 tenant/cursor, kelas retensi + batas aman, kelayakan partisi, kebijakan
 arsip, perilaku deletion, keberlakuan legal hold, index wajib, batas
 batch, dan mode eksekusi (`"delegated"` — adopter mekanisme yang sudah
-ada; atau `"generic"` — dieksekusi langsung oleh mesin ini). Descriptor
+ada; `"generic"` — dieksekusi langsung oleh mesin ini; atau `"definer"` —
+dieksekusi mesin ini lewat dua fungsi `SECURITY DEFINER`, untuk tabel yang tidak
+memberi peran job hak apa pun). Descriptor
 `"generic"` juga menyatakan **baris lama mana yang boleh dihapus**
 (`purgeableRows`: semua, sebagian, atau tidak ada), karena umur tidak memberi tahu
 apakah sebuah baris masih berlaku (Issue #2434; aturannya di
@@ -209,13 +211,17 @@ sudah dipurge tidak dapat dipulihkan.
 | `seo_distribution.redirects`                 |                                                |
 | `email.templates`                            |                                                |
 | `reporting.scheduled_exports`                | selama salah satu run ekspornya masih ada      |
+| `identity_access.auth_providers`             | selama ada identitas tertaut atau proses masuk |
+| `tenant_domain.tenant_domains`               | selama ada sumber website yang mencantumkannya |
+
+Dua yang terakhir adalah purge definer (lihat di bawah).
 
 - **Baris lain.** `blog_content.blog_revisions` menyimpan 50 revisi terbaru tiap
   post; yang lebih lama dihapus setelah berumur satu hari juga. Semua revisi page
   tetap ada.
 - **Secret penyedia SSO yang dihapus** dikosongkan dalam pernyataan yang sama
   dengan penghapusannya. `sql/1450` juga mengosongkannya untuk penyedia yang
-  dihapus sebelumnya. Barisnya tetap ada.
+  dihapus sebelumnya. Barisnya tetap ada sampai 180 hari di atas terlewati.
 - **Tiga riwayat append-only diarsipkan lalu dihapus** (keputusan pemilik
   2 Januari 2027; menggantikan keputusan 1 Januari 2027 untuk menyimpannya
   selamanya). Lihat "Riwayat append-only" di bawah.
@@ -224,12 +230,12 @@ sudah dipurge tidak dapat dipulihkan.
   dihapus (`tenant_admin.offices`), yang masih disebut catatan lain; menu yang
   dihapus tetapi masih punya item dan iklan yang dihapus tetapi masih punya
   penempatan. Semua revisi page disimpan.
-- **Belum dibangun di sini:** purge penyedia SSO dan domain tenant yang dihapus
-  (keduanya diputuskan 180 hari; pemeriksaan yang dibutuhkan akan memperluas apa
-  yang dapat dibaca `awcms_worker`) dan health check modul (diputuskan 90 hari;
-  worker tidak diberi akses ke katalog global itu). Riwayat workflow tidak
-  dipurge mesin ini: ia punya job sendiri, dan `sql/1480` menetapkan periodenya
-  1.825 hari (lihat "Catatan persetujuan workflow").
+- **Health check modul, 90 hari** setelah `checked_at`
+  (`module_management.module_health_checks`, purge definer). Ini satu tabel
+  global tanpa kolom tenant, sehingga berjalan sekali per run job. Tidak ada
+  legal hold yang menjangkaunya (lihat "Legal hold").
+- Riwayat workflow tidak dipurge mesin ini: ia punya job sendiri, dan `sql/1480`
+  menetapkan periodenya 1.825 hari (lihat "Catatan persetujuan workflow").
 
 **Langkah deploy untuk `sql/1450`: tahan purge sampai Anda melihat hasilnya,**
 dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run pertama
@@ -247,6 +253,51 @@ Dua batas yang perlu direncanakan:
   berubah; luncurkan kode baru lalu hapus lagi.
 - Legal hold atas `blog_content.blog_posts` tidak mencakup revisi. Untuk
   menyimpannya, tahan juga `blog_content.blog_revisions`, atau seluruh tenant.
+
+### Purge definer (Isu #1397)
+
+Baris tiga tabel dihapus lewat fungsi, bukan dengan hak peran job (`sql/1610`):
+penyedia SSO dan domain tenant yang dihapus (180 hari setelah `deleted_at`) dan
+health check modul (90 hari setelah `checked_at`).
+
+| Tabel                        | Fungsi                                               | Peran pemilik                |
+| ---------------------------- | ---------------------------------------------------- | ---------------------------- |
+| `awcms_auth_providers`       | `awcms_auth_providers_retention_{count,purge}`       | `awcms_auth_provider_purger` |
+| `awcms_tenant_domains`       | `awcms_tenant_domains_retention_{count,purge}`       | `awcms_tenant_domain_purger` |
+| `awcms_module_health_checks` | `awcms_module_health_checks_retention_{count,purge}` | `awcms_module_health_purger` |
+
+- **Tidak ada hak baru untuk peran job.** `awcms_worker` mendapat `EXECUTE` atas
+  enam fungsi itu dan tidak mendapat apa pun atas ketiga tabel. Tiap peran pemilik
+  tidak bisa login, hanya membaca kolom yang dibandingkan fungsinya, dan hanya
+  menghapus dari satu tabelnya. `security:readiness` mem-pin fungsi dan peran itu.
+- **Database memegang batas umur.** Fungsi menurunkan cutoff apa pun menjadi
+  paling lambat 180 atau 90 hari sebelum sekarang, mengambil paling banyak 1.000
+  baris per panggilan, dan dua fungsi tenant menolak panggilan yang tenantnya
+  bukan tenant sesi.
+- **Yang tetap tinggal.** Penyedia SSO yang dihapus tetap ada selama masih dirujuk
+  identitas eksternal tertaut atau permintaan masuk. Menghapus penyedia tidak
+  menghapus identitas tertaut, sehingga penyedia yang pernah ditautkan seseorang
+  tetap ada. Domain yang dihapus tetap ada selama masih dicantumkan sumber
+  website.
+- **Hold.** Legal hold atas deskriptor atau tenant menghentikan kedua purge
+  tenant. Hold ditanyakan dua kali: oleh engine di bawah kunci retensi tenant, dan
+  oleh fungsi purge itu sendiri, sehingga panggilan langsung tidak menghapus apa
+  pun milik tenant yang ditahan. Fungsi hitung tidak menanyakannya, sehingga dry
+  run melaporkan baris yang ditahan sebagai ditahan. Permintaan pembatasan pemrosesan tidak ditanyakan: baris-baris ini hanya
+  menyebut orang sebagai administrator yang bertindak, dan ADR-0203 menahan untuk
+  pelaku hanya pada tiga riwayat yang diarsipkan.
+- `awcms_app` juga boleh menjalankan fungsi itu: ia melayani API dry-run, dan job
+  tersambung sebagai peran itu bila `WORKER_DATABASE_URL` tidak diatur. Peran itu
+  juga masih memegang `DELETE`-nya sendiri atas ketiga tabel (default privilege
+  `sql/019`); fungsi, batas umur, dan hold-nya tidak membatasi hak itu.
+- Cutoff `NULL` ditolak.
+
+**Langkah deploy untuk `sql/1610`: tahan purge sampai Anda melihat hasilnya,**
+dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run pertama
+menghapus setiap penyedia dan domain yang dihapus lebih dari 180 hari lalu dan
+tidak dirujuk apa pun, serta setiap health check yang lebih tua dari 90 hari.
+Legal hold tidak dapat menahan health check: salin yang harus disimpan sebelum
+melanjutkan job.
 
 ### Riwayat append-only
 
@@ -397,7 +448,7 @@ Hanya disebut di kebijakan privasi:
 
 Tanpa pemberitahuan, karena tidak ada data tentang orang yang dihapus otomatis:
 
-- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180 (ketiga yang terakhir sesudah disalin ke arsip)
+- **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `identity_access.auth_providers` 180, `tenant_domain.tenant_domains` 180, `module_management.module_health_checks` 90, `blog_content.blog_revisions` 1, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180 (ketiga yang terakhir sesudah disalin ke arsip)
 - **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.run_calculations` 4018, `hr_payroll.run_findings` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.roles` 180, `tenant_admin.offices` 180 (disimpan selamanya, apa pun angkanya)
 
 Pengenal yang dihapus sendiri, tanpa profilnya, juga dihapus permanen setelah 90 hari.
@@ -690,6 +741,14 @@ legal hold ini adalah mekanisme yang relevan saat ada audit pajak atau
 sengketa ketenagakerjaan yang mewajibkan preservasi data melebihi
 retensi rutin.
 
+**Tabel global berada di luar hold.** Sebuah hold milik satu tenant, sedangkan
+tabel `scope: "global"` tidak punya tenant. Hold baru yang menyebut deskriptor
+global dengan `legalHold.applicable: false`
+(`module_management.module_health_checks`,
+`identity_access.public_form_challenge_burns`) ditolak dengan `400`, dan layar
+tidak menawarkannya. Hold seluruh tenant pun tidak menjangkau tabel semacam itu:
+salin yang harus disimpan.
+
 **Default-deny release**: `data_lifecycle.legal_hold.create` dan
 `data_lifecycle.legal_hold.release` adalah permission TERPISAH — role
 yang bisa membuat hold tidak otomatis bisa melepasnya. Release wajib
@@ -806,6 +865,10 @@ menunggu invocation berikutnya).
   `purgeableRows` dan keduanya bounded
   (`batchLimit` per pass, `maxPasses` safety bound). Hanya
   `deletion.mode === "hard_delete"` yang dieksekusi.
+- Descriptor `"definer"`: fungsi purge, satu batch per panggilan, dengan batas
+  `maxPasses` yang sama; hitungannya dari fungsi hitung. Yang global berjalan
+  sekali per run job, tidak terikat tenant mana pun, dan dilaporkan di log
+  (`data_lifecycle.global_descriptor_pass`), bukan di riwayat run per tenant.
 - Descriptor `"delegated"` (audit/finance/payroll/integration): snapshot
   dry-run saja, TIDAK PERNAH mutasi — purge asli tetap lewat job masing-
   masing yang sudah ada (atau akan dibangun bersamaan modul pemiliknya).
@@ -1124,9 +1187,9 @@ backup database rutin).
 - **Descriptor ERP di atas hanyalah contoh ilustratif** — belum ada
   modul finance/inventory/HR-payroll/integration nyata untuk didaftarkan;
   daftar aktual akan ditentukan saat modul-modul tersebut dibangun.
-- **`scope: "global"` descriptor** perlu diterima registry validator
-  (forward-compatible) tapi dilewati (bukan salah eksekusi) oleh dry-run
-  planner dan archive/purge engine begitu diimplementasikan.
+- **`scope: "global"` descriptor** dieksekusi hanya sebagai descriptor
+  `"definer"`. Descriptor global bermode lain diterima registry validator dan
+  dilewati, bukan salah dieksekusi.
 - **Tidak ada admin UI screen khusus** direncanakan sebagai bagian
   acceptance criteria awal — API dulu, layar `/admin/data-lifecycle`
   adalah follow-up yang masuk akal.

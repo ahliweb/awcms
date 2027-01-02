@@ -41,7 +41,10 @@ import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { listModules } from "../../modules";
 import { collectHighVolumeTableDescriptors } from "../../modules/data-lifecycle/domain/lifecycle-registry";
-import { INFRASTRUCTURE_LIFECYCLE_DESCRIPTORS } from "../../modules/data-lifecycle/domain/infrastructure-lifecycle-registry";
+import {
+  collectHoldableLifecycleDescriptorKeys,
+  INFRASTRUCTURE_LIFECYCLE_DESCRIPTORS
+} from "../../modules/data-lifecycle/domain/infrastructure-lifecycle-registry";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
   listLegalHolds,
@@ -93,8 +96,9 @@ const tenantDescriptors = registryRows.filter(
 );
 // Legal holds may target either registry, so the picker must offer both — an
 // infrastructure descriptor declaring `legalHold.applicable: true` that the
-// console cannot name would be enforcement nobody can reach.
-const holdTargetKeys = registryRows.map((row) => row.descriptor.key);
+// console cannot name would be enforcement nobody can reach. A global table that
+// takes no hold is left out: the service refuses it (Issue #1397).
+const holdTargetKeys = collectHoldableLifecycleDescriptorKeys(listModules());
 
 // Issue #450 — the entry decision and the reads share ONE transaction, and the
 // decision is the chokepoint's.

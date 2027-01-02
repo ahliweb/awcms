@@ -76,7 +76,7 @@ ownership matrix — "no shared-table write").
        key: "your_module.your_table", // unique, "<ownerModuleKey>.<tableShortName>"
        tableName: "awcms_your_table",
        ownerModuleKey: "your_module", // MUST equal module.ts's own key
-       scope: "tenant", // scope: "global" is not yet executed end-to-end, see Limitations
+       scope: "tenant", // "global" is executed only as executionMode "definer", see Limitations
        cursorColumn: "created_at", // timestamptz column for batching/ordering
        retentionClass: "operational_queue", // | audit_security | analytics_telemetry | financial_tax | communication_log | system_event
        retentionMinDays: 7,
@@ -91,7 +91,7 @@ ownership matrix — "no shared-table write").
        ],
        batchLimit: 5000, // <= 50,000 (MAX_LIFECYCLE_BATCH_LIMIT)
        backupRestoreNotes: "...",
-       executionMode: "delegated", // OR "generic" — see the choice below
+       executionMode: "delegated", // OR "generic" OR "definer" — see the choice below
        existingAdopter: {
          // MANDATORY when executionMode is "delegated", FORBIDDEN when "generic"
          jobCommand: "bun run <modul>:purge", // replace with the REAL target in package.json
@@ -124,6 +124,11 @@ ownership matrix — "no shared-table write").
      `noRowIn`), `CASCADE` deletes a child that may have a longer period. Grant
      `awcms_worker` SELECT on each column a condition reads. A table with data of a
      person uses `personVia`, so that rows of a restricted person stay (Issue #2403).
+   - The job role must get no right on the table (a configuration table, or the
+     global catalog)? → `"definer"` (Issue #1397): name a count and a purge
+     `SECURITY DEFINER` function in `definerPurge`. The functions decide which
+     rows may go and hold the age floor; `sql/1610` is the pattern, and
+     `scripts/lib/definer-purge-readiness.ts` pins them and their owner roles.
 
 3. `bun run data-lifecycle:registry:check` — fix the errors it
    reports (they name the exact field and reason).

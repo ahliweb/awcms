@@ -359,6 +359,55 @@ export function grantsPrivilege(
   });
 }
 
+/**
+ * A `definer` descriptor gives the worker no table privilege, so what it needs
+ * is EXECUTE on its two functions. Judged on the comment-stripped migrations:
+ * each function is SECURITY DEFINER, revoked from PUBLIC, granted to the worker
+ * and owned by another role. `security:readiness` compares the live catalog.
+ */
+export function findDefinerPurgeGrantProblems(
+  modules: ReturnType<typeof listModules>,
+  migrationSql: string
+): string[] {
+  const sql = stripSqlComments(migrationSql);
+  const args = String.raw`\s*\([^)]*\)`;
+  const problems: string[] = [];
+
+  for (const module of modules) {
+    for (const descriptor of module.dataLifecycle ?? []) {
+      const declared = descriptor.definerPurge;
+
+      if (descriptor.executionMode !== "definer" || !declared) continue;
+
+      for (const fn of [declared.countFunction, declared.purgeFunction]) {
+        const has = (pattern: string) => new RegExp(pattern, "i").test(sql);
+        const missing = [
+          !has(
+            String.raw`CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${fn}${args}(?:(?!\bAS\b)[\s\S])*?\bSECURITY\s+DEFINER\b`
+          ) && "a SECURITY DEFINER definition",
+          !has(
+            String.raw`REVOKE\s+ALL\s+ON\s+FUNCTION\s+${fn}${args}\s+FROM\s+PUBLIC\s*;`
+          ) && "REVOKE ALL FROM PUBLIC",
+          !has(
+            String.raw`GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+${fn}${args}\s+TO\s+${WORKER_ROLE}\s*;`
+          ) && `GRANT EXECUTE TO ${WORKER_ROLE}`,
+          !has(
+            String.raw`ALTER\s+FUNCTION\s+${fn}${args}\s+OWNER\s+TO\s+(?!${WORKER_ROLE}\b)\w+\s*;`
+          ) && "an owner other than the worker"
+        ].filter(Boolean);
+
+        if (missing.length > 0) {
+          problems.push(
+            `${fn} (${descriptor.key}) is missing ${missing.join(", ")}`
+          );
+        }
+      }
+    }
+  }
+
+  return problems;
+}
+
 function loadMigrationText(): string {
   return loadMigrations()
     .map((migration) => migration.sql)
@@ -391,6 +440,16 @@ if (import.meta.main) {
         "  declares a retention the engine cannot enforce is not retention — it is a\n" +
         "  claim. Add the GRANT in a new `sql/NNN` migration."
     );
+    process.exit(1);
+  }
+
+  const definerProblems = findDefinerPurgeGrantProblems(listModules(), sql);
+
+  if (definerProblems.length > 0) {
+    console.error(
+      "data-lifecycle:worker-grants:check FAILED — definer purge functions (Issue #1397):"
+    );
+    for (const problem of definerProblems) console.error(`  - ${problem}`);
     process.exit(1);
   }
 

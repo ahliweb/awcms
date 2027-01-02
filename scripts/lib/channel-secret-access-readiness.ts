@@ -145,6 +145,11 @@ export type NarrowRoleRule = {
   ownedFunctions: readonly string[];
   /** The rekey role logs in once an operator activates it; the owner never does. */
   mayLogIn: boolean;
+  /**
+   * The tables whose rows the role deletes. DELETE has no column form, so it is
+   * the one table-level privilege a rule may name; it is required, not allowed.
+   */
+  tableDeletes?: readonly string[];
 };
 
 const ROLE_RULES: readonly NarrowRoleRule[] = [
@@ -210,7 +215,23 @@ export async function findNarrowRoleFindings(
     ORDER BY 1, 2
   `) as { table_name: string; privilege_type: string }[];
 
+  const deletes = new Set(rule.tableDeletes ?? []);
+
+  for (const table of deletes) {
+    if (
+      !tableLevel.some(
+        (grant) =>
+          grant.table_name === table && grant.privilege_type === "DELETE"
+      )
+    ) {
+      findings.push(`${role} lost the reviewed privilege DELETE on ${table}`);
+    }
+  }
+
   for (const grant of tableLevel) {
+    if (grant.privilege_type === "DELETE" && deletes.has(grant.table_name)) {
+      continue;
+    }
     findings.push(
       `${role} holds ${grant.privilege_type} on ${grant.table_name} at table level; it may hold only the reviewed column privileges`
     );

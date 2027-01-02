@@ -34,6 +34,7 @@ import {
 } from "../domain/known-unreadable-delegated";
 import { purgeCandidates } from "../domain/purgeable-rows";
 import { findArchivedThroughCursor } from "./manifest-store";
+import { countDefinerEligible } from "./definer-purge";
 import { releasedForeignAccounts } from "./restriction-hold-accounts";
 
 function clampRetentionDays(
@@ -84,6 +85,29 @@ export async function planLifecycleDryRun(
 
   const retentionDays = clampRetentionDays(descriptor, retentionDaysOverride);
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
+
+  // Only a function may read these rows: it counts them, and holds nothing back
+  // but what it would not delete either.
+  if (descriptor.executionMode === "definer") {
+    const eligible = await countDefinerEligible(
+      tx,
+      descriptor,
+      tenantId,
+      cutoff
+    );
+    const hold = evaluateLegalHoldForDescriptor(activeHolds, descriptor.key);
+
+    return {
+      descriptorKey: descriptor.key,
+      cutoffAt: cutoff,
+      eligibleCount: eligible,
+      heldCount: hold.held ? eligible : 0,
+      archivedCount: 0,
+      purgeableCount: hold.held ? 0 : eligible,
+      blockedCount: 0,
+      matchedHoldIds: hold.held ? hold.matchedHoldIds : []
+    };
+  }
 
   // Read-only, so no retention lock (see `legal-hold-service.ts`).
   const released = await releasedForeignAccounts(
