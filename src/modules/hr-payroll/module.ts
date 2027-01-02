@@ -329,6 +329,7 @@ export const hrPayrollModule = defineModule({
     {
       activityCode: "payslips",
       action: "export",
+      requiresMfaEnrolment: true,
       description:
         "Export the payslip totals of a payroll run — audited, high-risk"
     },

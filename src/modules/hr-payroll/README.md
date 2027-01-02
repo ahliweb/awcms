@@ -66,7 +66,7 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                            |
 | `GET /payslips?mine=true`, `GET /payslips/{id}` (own)            | none: ownership of a released payslip                     |
 | `GET /payslips?runId=`, `/payslips/{id}` (others)                | `payslips.read` (totals and notes, audited)               |
-| `GET /payslips/export?runId=`                                    | `payslips.export` (audited, step-up)                      |
+| `GET /payslips/export?runId=`                                    | `payslips.export` (audited, enrolled factor, step-up)     |
 | `POST /payslips/{id}/acknowledge`                                | `payslip_acknowledgements.create`                         |
 | `POST /payslips/{id}/notes`                                      | `payslip_notes.create`                                    |
 

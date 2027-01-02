@@ -1798,7 +1798,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       await reject(plain.token, proposal),
       await setPolicy(plain.token, "strict"),
       await approveAccount(plain.token, (await seedAccount()).id),
-      await revealAccount(plain.token, (await seedAccount()).id)
+      await revealAccount(plain.token, (await seedAccount()).id),
+      await call(exportPayslipsRoute, "GET", "payslips/export", plain.token, {
+        query: `runId=${crypto.randomUUID()}`
+      })
     ]) {
       expect(answer.status).toBe(403);
       expect(answer.body.error?.code).toBe("MFA_ENROLMENT_REQUIRED");
@@ -2498,6 +2501,23 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       await advanceRun(paid, "finalized");
       expect((await payRun(payer.token, paid)).status).toBe(200);
 
+      // Issue #961: the note on the payslip that payment released.
+      const [slip] = (await admin()`
+        SELECT id FROM awcms_hr_payslips WHERE run_id = ${paid}
+      `) as { id: string }[];
+      const noted = await call(
+        payslipNoteRoute,
+        "POST",
+        `payslips/${slip!.id}/notes`,
+        hr.token,
+        {
+          id: slip!.id,
+          body: { note: "Invented Quillfeather correction of an allowance." }
+        }
+      );
+
+      expect(noted.status).toBe(201);
+
       const rows = (await admin()`
         SELECT request_scope, response_body, row_to_json(k)::text AS text
         FROM awcms_idempotency_keys k
@@ -2651,6 +2671,18 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await runs(hr.token);
         await oneRun(hr.token, runId);
         await runLines(hr.token, runId);
+        // Issue #961: the export reads every payslip of the run, and records it.
+        expect(
+          (
+            await call(
+              exportPayslipsRoute,
+              "GET",
+              "payslips/export",
+              hr.token,
+              { query: `runId=${runId}` }
+            )
+          ).status
+        ).toBe(200);
       } finally {
         restore();
         if (priorLevel === undefined) delete process.env.LOG_LEVEL;
@@ -2687,7 +2719,9 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(holding).toEqual([
         "awcms_hr_compensation",
         "awcms_hr_payroll_run_lines",
-        "awcms_hr_payroll_runs"
+        "awcms_hr_payroll_runs",
+        // Issue #961: the totals the database derived from the lines.
+        "awcms_hr_payslips"
       ]);
     });
   });

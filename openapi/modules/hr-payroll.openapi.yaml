@@ -3798,7 +3798,7 @@ paths:
       tags:
         - "HR Payroll"
       summary: "Export the payslip totals of a payroll run"
-      description: "Gated by `hr_payroll.payslips.export` (high-risk). The totals of every payslip of one run in one answer, without names, accounts or lines. A person with an enrolled factor needs a recent step-up (403 `STEP_UP_REQUIRED`); enrolment itself is not required. Every export is recorded as a sensitive read at `warning` and is never coalesced: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.payslips.export` (high-risk). The totals of every payslip of one run in one answer, without names, accounts or lines. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Every export is recorded as a sensitive read at `warning` and is never coalesced: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: "runId"
           in: "query"
@@ -3813,7 +3813,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: "Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED or STEP_UP_REQUIRED."
+          description: "Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED."
           content:
             application/json:
               schema:

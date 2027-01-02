@@ -18,6 +18,7 @@ import {
   readMine
 } from "../src/modules/hr-payroll/application/hr-payroll-payslip-route-support";
 import { validatePayslipNote } from "../src/modules/hr-payroll/domain/hr-payroll-validation";
+import { hrPayrollModule } from "../src/modules/hr-payroll/module";
 
 const route = (file: string) =>
   readFileSync(
@@ -172,19 +173,30 @@ describe("what a route does before it answers", () => {
     expect(source).toContain(`permission: "${permission}",`);
   });
 
-  test("the export and the note ask a person with a factor for a recent step-up first", () => {
-    const gate =
-      "if (mfa.enabled) { const stepUp = await requireStepUp(tx, tenantId, tokenHash, now); if (!stepUp.ok) return stepUp.denied; }";
+  const STEP_UP =
+    "const stepUp = await requireStepUp(tx, tenantId, tokenHash, now); if (!stepUp.ok) return stepUp.denied;";
 
-    for (const [file, next] of [
-      ["payslips/export.ts", "await exportRunPayslips("],
-      ["payslips/[id]/notes.ts", "return runIdempotent("]
-    ] as const) {
-      const source = route(file);
-      const at = source.indexOf(gate);
+  test("the export asks for a recent step-up first, whoever calls: its permission needs an enrolled factor", () => {
+    const source = route("payslips/export.ts");
+    const at = source.indexOf(STEP_UP);
 
-      expect(at, file).toBeGreaterThan(0);
-      expect(at, file).toBeLessThan(source.indexOf(next));
-    }
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(source.indexOf("await exportRunPayslips("));
+    expect(source).not.toContain("mfa.enabled");
+    expect(
+      hrPayrollModule.permissions?.find(
+        (permission) =>
+          permission.activityCode === "payslips" &&
+          permission.action === "export"
+      )?.requiresMfaEnrolment
+    ).toBe(true);
+  });
+
+  test("a note asks a person with a factor for a recent step-up first", () => {
+    const source = route("payslips/[id]/notes.ts");
+    const at = source.indexOf(`if (mfa.enabled) { ${STEP_UP} }`);
+
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(source.indexOf("return runIdempotent("));
   });
 });

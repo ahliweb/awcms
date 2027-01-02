@@ -4,16 +4,15 @@ import { readRunId } from "../../../../../modules/hr-payroll/application/hr-payr
 import { exportRunPayslips } from "../../../../../modules/hr-payroll/application/hr-payroll-payslip-store";
 import { refuseScopeConfinedCaller } from "../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
-import { getMfaStatus } from "../../../../../modules/identity-access/application/mfa";
 import { requireStepUp } from "../../../../../modules/identity-access/application/mfa-session-assurance";
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 
 /**
  * `GET /api/v1/hr-payroll/payslips/export?runId=` — the totals of every payslip of one
- * run, in one answer. High-risk: its own permission, and a person with an enrolled
- * factor needs a recent step-up (ADR-0141 section 4). Every export is recorded at
- * `warning`, never coalesced; if that fails, nothing is returned. No name, account or
- * line is in it.
+ * run, in one answer. High-risk: its own permission, which requires an enrolled
+ * factor (`requiresMfaEnrolment`, owner decision of 2027-01-02), and a recent
+ * step-up. Every export is recorded at `warning`, never coalesced; if that fails,
+ * nothing is returned. No name, account or line is in it.
  */
 export const GET = defineTenantRoute<{ runId: string }>({
   workClass: "interactive",
@@ -33,13 +32,9 @@ export const GET = defineTenantRoute<{ runId: string }>({
 
     if (refused) return refused;
 
-    const mfa = await getMfaStatus(tx, tenantId, auth.context.identityId);
+    const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
 
-    if (mfa.enabled) {
-      const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
-
-      if (!stepUp.ok) return stepUp.denied;
-    }
+    if (!stepUp.ok) return stepUp.denied;
 
     const result = await exportRunPayslips(tx, tenantId, prepared.runId);
 

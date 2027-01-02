@@ -1328,6 +1328,64 @@ suite("hr_workforce HTTP surface (Issue #945)", () => {
     });
   });
 
+  describe("payslips count for the account-link step-up (Issue #961)", () => {
+    // A row written with triggers and FKs off: this file is about the account
+    // link, not about how a payslip is derived.
+    async function seedUnreleasedPayslip(employmentId: string) {
+      await admin().begin(async (tx) => {
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`
+          INSERT INTO awcms_hr_payslips
+            (tenant_id, run_id, employment_id, currency_code, gross_total,
+             deduction_total, withholding_total, employer_total,
+             recovery_total, net_total)
+          VALUES (${env.tenantId}, gen_random_uuid(), ${employmentId}, 'XTS',
+                  1, 0, 0, 0, 0, 1)
+        `;
+      });
+    }
+
+    test("a FIRST link of an employment with an unreleased payslip needs the step-up, and so does a re-link", async () => {
+      if (!handlerReady) return;
+      const person = await seedUser(env.tenantId, "slip-a", []);
+      const next = await seedUser(env.tenantId, "slip-b", [], person.profileId);
+      const employment = await hire("slip-hist", {}, person.profileId);
+      const enrolled = await seedUser(env.tenantId, "slip-mfa", [
+        "hr_workforce.employments.assign"
+      ]);
+      await enrol(enrolled);
+      await seedUnreleasedPayslip(employment.id);
+
+      for (const target of [person, next]) {
+        await admin()`
+          UPDATE awcms_sessions
+          SET assurance_level = 'aal1', stepped_up_at = NULL,
+              stepped_up_method = NULL
+          WHERE identity_id = ${enrolled.identityId}`;
+        const stale = await link(
+          employment.id,
+          target.tenantUserId,
+          enrolled.token
+        );
+        expect([stale.status, stale.body.error?.code]).toEqual([
+          403,
+          "STEP_UP_REQUIRED"
+        ]);
+
+        await freshStepUp(enrolled);
+        expect(
+          (await link(employment.id, target.tenantUserId, enrolled.token))
+            .status
+        ).toBe(200);
+        expect((await lastAudit(employment.id)).attributes).toMatchObject({
+          relink: target === next,
+          hadHistory: true,
+          stepUp: "satisfied"
+        });
+      }
+    });
+  });
+
   // --- delete / restore --------------------------------------------------------------------
 
   describe("soft delete and restore", () => {

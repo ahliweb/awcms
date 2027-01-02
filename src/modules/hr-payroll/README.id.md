@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:01da2f522574c27deccfcc77e15a39700c5d743fd3e590a3b401e5d57c882fa4 -->
+<!-- i18n-source-hash: sha256:c63fead4c00592b1da0ffc0e62ae529c0f18bf2c7a08fcd53a8451c2a1f1361f -->
 
 # `hr_payroll`
 
@@ -68,7 +68,7 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                              |
 | `GET /payslips?mine=true`, `GET /payslips/{id}` (milik sendiri)  | tanpa izin: kepemilikan slip yang dirilis                   |
 | `GET /payslips?runId=`, `/payslips/{id}` (orang lain)            | `payslips.read` (total dan catatan, diaudit)                |
-| `GET /payslips/export?runId=`                                    | `payslips.export` (diaudit, step-up)                        |
+| `GET /payslips/export?runId=`                                    | `payslips.export` (diaudit, faktor terdaftar, step-up)      |
 | `POST /payslips/{id}/acknowledge`                                | `payslip_acknowledgements.create`                           |
 | `POST /payslips/{id}/notes`                                      | `payslip_notes.create`                                      |
 

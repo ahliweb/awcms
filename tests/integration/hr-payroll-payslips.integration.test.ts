@@ -131,9 +131,13 @@ const firstId = async (rows: Promise<unknown>) =>
 
 async function seedPerson(
   permissions: readonly string[] = [],
-  options: { profileId?: string; steppedUp?: boolean } = {}
+  options: {
+    profileId?: string;
+    enrolled?: boolean;
+    steppedUp?: boolean;
+  } = {}
 ): Promise<Person> {
-  const { steppedUp = true } = options;
+  const { enrolled = true, steppedUp = true } = options;
   const sql = admin();
   const tag = `payslip-person-${(counter += 1)}`;
   const profileId =
@@ -154,11 +158,14 @@ async function seedPerson(
     `${tag}@example.com`
   );
 
-  await sql`
-    INSERT INTO awcms_principal_mfa_factors
-      (principal_id, factor_type, secret_ciphertext, status, last_used_step,
-       activated_at)
-    VALUES (${principalId}, 'totp', 'ciphertext-not-read', 'active', -1, now())`;
+  if (enrolled) {
+    await sql`
+      INSERT INTO awcms_principal_mfa_factors
+        (principal_id, factor_type, secret_ciphertext, status, last_used_step,
+         activated_at)
+      VALUES (${principalId}, 'totp', 'ciphertext-not-read', 'active', -1,
+              now())`;
+  }
   await sql`
     INSERT INTO awcms_sessions
       (tenant_id, identity_id, token_hash, expires_at, assurance_level,
@@ -542,7 +549,6 @@ suite("payslips (Issue #961)", () => {
       ["UPDATE awcms_hr_payslips SET released_at = NULL", /released once/],
       ["UPDATE awcms_hr_payslips SET acknowledged_at = now()", /only the/],
       ["DELETE FROM awcms_hr_payslips", /never deleted/],
-      ["TRUNCATE awcms_hr_payslips, awcms_hr_payslip_notes", /never deleted/],
       [
         "UPDATE awcms_hr_payslip_notes SET correction_note = 'rewritten'",
         /never changed or removed/
@@ -560,6 +566,20 @@ suite("payslips (Issue #961)", () => {
         })
       ).rejects.toThrow(refusal);
     }
+
+    // The TRUNCATE guard lets a superuser through (an operator act), and the
+    // fixtures connect as one: ask as the runtime role, given the privilege
+    // it does not hold for this one transaction, which rolls back.
+    await expect(
+      asPayrollActor(actor, async (tx) => {
+        await tx.unsafe(
+          "GRANT TRUNCATE ON awcms_hr_payslips, awcms_hr_payslip_notes TO awcms_app"
+        );
+        await tx.unsafe("SET LOCAL ROLE awcms_app");
+        await tx.unsafe("TRUNCATE awcms_hr_payslips, awcms_hr_payslip_notes");
+      })
+    ).rejects.toThrow(/never deleted/);
+    expect(await slipIdOf(runId, alice)).toBe(id);
   });
 
   test("a correction is an appended note: the payslip does not change, and nobody annotates their own", async () => {
@@ -646,11 +666,15 @@ suite("payslips (Issue #961)", () => {
     ]);
   });
 
-  test("every export is recorded, needs a fresh step-up, and no amount reaches an audit row or a log line", async () => {
+  test("every export is recorded, needs an enrolled factor and a fresh step-up, and no amount reaches an audit row or a log line", async () => {
     if (!handlerReady) return;
     const alice = await seedEmployee(["hr_payroll.payslips.read"]);
     const exporter = await seedPerson(["hr_payroll.payslips.export"]);
     const stale = await seedPerson(["hr_payroll.payslips.export"], {
+      steppedUp: false
+    });
+    const plain = await seedPerson(["hr_payroll.payslips.export"], {
+      enrolled: false,
       steppedUp: false
     });
     const runId = await seedRun([alice]);
@@ -668,10 +692,15 @@ suite("payslips (Issue #961)", () => {
       await advanceRun(runId, "paid");
       const id = await slipIdOf(runId, alice);
 
+      expect(refusalOf(await exportRun(plain, runId))).toEqual([
+        403,
+        "MFA_ENROLMENT_REQUIRED"
+      ]);
       expect(refusalOf(await exportRun(stale, runId))).toEqual([
         403,
         "STEP_UP_REQUIRED"
       ]);
+      expect(await audits("sensitive_read.export")).toHaveLength(0);
 
       for (let count = 0; count < 2; count += 1) {
         const answer = await exportRun(exporter, runId);

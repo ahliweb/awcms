@@ -1336,12 +1336,14 @@ never released.
 **Reading another person's payslip** needs `payslips.read`, tenant-wide: a caller confined to
 a business scope is refused. It shows totals and notes, never the lines (`run_lines.read`).
 The list of a run (`GET /payslips?runId=`) and a single payslip are recorded as sensitive
-reads (ids and counts) in the same transaction.
+reads (ids and counts) in the same transaction. These reads do not wait for the release, so
+an operator with `payslips.read` can read their own unreleased payslip through them.
 
 **Export** (`GET /payslips/export?runId=`, `payslips.export`): the totals of every payslip of
-one run as JSON, without names, accounts or lines. Every export is audited at `warning`. A
-person with an enrolled factor needs a recent step-up. More payslips than the cap of one run
-(1000) is `409 RUN_TOO_LARGE`, never a short answer.
+one run as JSON, without names, accounts or lines. Every export is audited at `warning`. The
+permission needs an enrolled factor (`403 MFA_ENROLMENT_REQUIRED`, owner decision of
+2027-01-02) and a recent step-up (`403 STEP_UP_REQUIRED`). More payslips than the cap of one
+run (1000) is `409 RUN_TOO_LARGE`, never a short answer.
 
 **Correction notes** (`POST /payslips/{id}/notes`, `payslip_notes.create`). A payslip is
 never rewritten; the note is the correction (PP 33/2026 Pasal 71(4)). It is added to a
@@ -1356,6 +1358,10 @@ first time and writes nothing.
 
 **Nothing is sent.** There is no payslip event, notification or job, and no payslip content
 in a log.
+
+**The account link.** Any change of the login of an employment that has a payslip, released
+or not, a first link included, is history: it needs the conditional step-up of ADR-0141
+section 4, as attendance and unsettled commission do.
 
 **Limits and open points:**
 
@@ -2447,7 +2453,7 @@ _Columns:_ Id — Severity — Finding — Required control — Implemented by
 - **PS-13**
   - Severity: Required
   - Finding: **Conditional step-up has no teeth without enrolment.** A holder with no MFA factor performs reveal, relax-SoD, approve, finalize, pay, reverse with no second factor; "enforceable through the tenant MFA policy" is unbuilt.
-  - Required control: **Built generically by #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md)**, enforced at exercise (not at grant): a permission declaring `requiresMfaEnrolment: true` in its module descriptor is refused `403 MFA_ENROLMENT_REQUIRED` (with the way to enrol) to a holder with no active factor, at the `authorizeInTransaction` chokepoint; a bootstrap path (enrolment needs no permission) and `security:readiness` reports; never an unconditional step-up. **`hr_payroll` must set the flag on exactly:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish` (and, added by #959, `payout_accounts.approve`), keep calling the conditional step-up, and carry per permission one test that an unenrolled holder receives `403 MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session `403 STEP_UP_REQUIRED`. **#959 and #960 acceptance wording:** add "every flagged permission refuses an unenrolled holder with `MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session with `STEP_UP_REQUIRED`"; #959 replaces "reveal without step-up refused" with "reveal without an enrolled factor refused; reveal by an enrolled holder without a fresh step-up refused".
+  - Required control: **Built generically by #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md)**, enforced at exercise (not at grant): a permission declaring `requiresMfaEnrolment: true` in its module descriptor is refused `403 MFA_ENROLMENT_REQUIRED` (with the way to enrol) to a holder with no active factor, at the `authorizeInTransaction` chokepoint; a bootstrap path (enrolment needs no permission) and `security:readiness` reports; never an unconditional step-up. **`hr_payroll` must set the flag on exactly:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish` (and, added by #959, `payout_accounts.approve`, and, added by #961 on the owner's decision of 2027-01-02, `payslips.export`), keep calling the conditional step-up, and carry per permission one test that an unenrolled holder receives `403 MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session `403 STEP_UP_REQUIRED`. **#959 and #960 acceptance wording:** add "every flagged permission refuses an unenrolled holder with `MFA_ENROLMENT_REQUIRED` and an enrolled holder with a stale session with `STEP_UP_REQUIRED`"; #959 replaces "reveal without step-up refused" with "reveal without an enrolled factor refused; reveal by an enrolled holder without a fresh step-up refused".
   - Implemented by: **#977** (ADR-0141; generic mechanism built) → #957, #959, #960 set and test the flag
 - **PS-14**
   - Severity: Required

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:833e854424ade2d5c743c772d1b83531125346b693eee59679833626bf46d6a7 -->
+<!-- i18n-source-hash: sha256:1f04a8a1914c94a0393d3e60f5a24ba0d479bda2f7c44356740b22f10e63c76c -->
 
 # `hr_workforce`
 
@@ -470,9 +470,8 @@ Postur fase 1 yang diketahui:
   setelah unlink; trigger `awcms_hr_employments_link_guard` menolak login yang
   tidak cocok di database; dan peringatan `security:readiness` "Employment account
   links belong to the employment's person" mendaftar tautan yang dibuat sebelum
-  perbaikan. Sejak #961 slip gaji yang sudah dirilis dihitung
-  sebagai riwayat untuk step-up itu, dan kepemilikan slip mengikuti tautan saat ini, sehingga
-  login lama kehilangan akses.
+  perbaikan. Kepemilikan slip gaji mengikuti tautan saat ini
+  (#961), sehingga login lama kehilangan akses.
 - **`employments.read` berlaku se-tenant.** Tidak ada business scope `office`
   yang membatasinya di fase 1; pembacaan per kantor dan per atasan (skenario S4
   dan S6 paket desain) butuh adapter scope dan alasan kepemilikan `manager_of`,

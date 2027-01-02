@@ -172,6 +172,7 @@ describe("permissions", () => {
       "runs.finalise",
       "runs.pay",
       "runs.reverse",
+      "payslips.export",
       "deduction_types.publish",
       "rules.publish",
       "rules.retire",
@@ -257,12 +258,30 @@ describe("permissions", () => {
 
   // Issue #961: the routes an employee uses for their own payslips. Their own pay is
   // theirs in every office, so the confinement is on the branch that reads another
-  // person's; the next test holds them to that.
-  const OWN_PAYSLIP_ROUTES = [
-    "payslips/[id]/acknowledge.ts",
-    "payslips/[id].ts",
-    "payslips/index.ts"
-  ];
+  // person's; the next test holds them to that. The methods are exact: a handler
+  // added to one of these files would skip the "refuses first" test below.
+  const OWN_PAYSLIP_ROUTES: Record<string, readonly string[]> = {
+    "payslips/[id]/acknowledge.ts": ["POST"],
+    "payslips/[id].ts": ["GET"],
+    "payslips/index.ts": ["GET"]
+  };
+
+  test("an employee's payslip routes export exactly the handlers reviewed", () => {
+    for (const [file, methods] of Object.entries(OWN_PAYSLIP_ROUTES)) {
+      const source = readFileSync(
+        `${REPO_ROOT}/src/pages/api/v1/hr-payroll/${file}`,
+        "utf8"
+      );
+      // Every form an export takes, not only `export const GET`.
+      const exported = [
+        ...source.matchAll(
+          /^export\s+(?:(?:async\s+)?function|const|let|var|default|\{)\s*\*?\s*(\w*)/gm
+        )
+      ].map((match) => match[1]);
+
+      expect(exported, file).toEqual([...methods]);
+    }
+  });
 
   test("an employee's payslip route asks only for the caller's own, or refuses a confined caller first", () => {
     const route = (file: string) =>
@@ -315,7 +334,7 @@ describe("permissions", () => {
       extensions: [".ts"],
       relativeTo: `${REPO_ROOT}/${root}`
     })) {
-      if (OWN_PAYSLIP_ROUTES.includes(file)) continue;
+      if (file in OWN_PAYSLIP_ROUTES) continue;
 
       const source = readFileSync(`${REPO_ROOT}/${root}/${file}`, "utf8");
 

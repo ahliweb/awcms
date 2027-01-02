@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:b9ed4b4685cc43b9a6dfacc9e1b4ae8d2cfa453d8dbf432fc8c55fd041073e1d -->
+<!-- i18n-source-hash: sha256:e875dbcb14807c4f3acb7137dcc084db996e73082d9189640446e4df187d45ed -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1402,12 +1402,15 @@ sehingga slipnya tidak pernah dirilis.
 **Membaca slip orang lain** memerlukan `payslips.read`, se-tenant: pemanggil yang dibatasi
 lingkup bisnis ditolak. Yang tampil adalah total dan catatan, tidak pernah baris
 (`run_lines.read`). Daftar slip satu run (`GET /payslips?runId=`) dan satu slip dicatat
-sebagai pembacaan sensitif (id dan hitungan) dalam transaksi yang sama.
+sebagai pembacaan sensitif (id dan hitungan) dalam transaksi yang sama. Pembacaan ini tidak
+menunggu rilis, sehingga operator dengan `payslips.read` dapat membaca slip miliknya sendiri
+yang belum dirilis lewat jalur itu.
 
 **Ekspor** (`GET /payslips/export?runId=`, `payslips.export`): total setiap slip dari satu run
-sebagai JSON, tanpa nama, rekening, atau baris. Setiap ekspor diaudit pada `warning`. Orang
-dengan faktor terdaftar memerlukan step-up yang baru. Slip melebihi batas satu run (1000)
-adalah `409 RUN_TOO_LARGE`, tidak pernah jawaban yang terpotong.
+sebagai JSON, tanpa nama, rekening, atau baris. Setiap ekspor diaudit pada `warning`. Izin ini
+mensyaratkan faktor terdaftar (`403 MFA_ENROLMENT_REQUIRED`, keputusan pemilik 2027-01-02)
+dan step-up yang baru (`403 STEP_UP_REQUIRED`). Slip melebihi batas satu run (1000) adalah
+`409 RUN_TOO_LARGE`, tidak pernah jawaban yang terpotong.
 
 **Catatan perbaikan** (`POST /payslips/{id}/notes`, `payslip_notes.create`). Slip tidak pernah
 ditulis ulang; catatan adalah perbaikannya (PP 33/2026 Pasal 71(4)). Catatan ditambahkan pada
@@ -1421,6 +1424,10 @@ mengonfirmasi sekali; pengulangan menjawab dengan waktu pertama dan tidak menuli
 
 **Tidak ada yang dikirim.** Tidak ada event, notifikasi, atau job slip gaji, dan tidak ada isi
 slip di log.
+
+**Tautan akun.** Setiap perubahan login pada kepegawaian yang punya slip gaji, dirilis atau
+belum, termasuk penautan pertama, adalah riwayat: ia memerlukan step-up bersyarat ADR-0141
+bagian 4, seperti kehadiran dan komisi yang belum selesai.
 
 **Batas dan hal terbuka:**
 
@@ -2545,7 +2552,7 @@ _Kolom:_ Id — Keparahan — Temuan — Kontrol yang diwajibkan — Diimplement
 - **PS-13**
   - Keparahan: Wajib
   - Temuan: **Step-up bersyarat tidak bergigi tanpa pendaftaran.** Pemegang tanpa faktor MFA melakukan reveal, relax-SoD, approve, finalize, pay, reverse tanpa faktor kedua; "dapat ditegakkan lewat kebijakan MFA tenant" belum dibangun.
-  - Kontrol yang diwajibkan: **Dibangun secara generik oleh #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.id.md)**, ditegakkan saat izin dijalankan (bukan saat grant): izin yang mendeklarasikan `requiresMfaEnrolment: true` di descriptor modulnya ditolak `403 MFA_ENROLMENT_REQUIRED` (beserta jalan untuk mendaftar) bagi pemegang tanpa faktor aktif, di chokepoint `authorizeInTransaction`; jalur bootstrap (pendaftaran tidak butuh izin) dan laporan `security:readiness`; tidak pernah step-up tanpa syarat. **`hr_payroll` wajib menyetel tanda tepat pada:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish` (dan, ditambahkan #959, `payout_accounts.approve`), tetap memanggil step-up bersyarat, dan membawa per izin satu test bahwa pemegang belum terdaftar menerima `403 MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi menerima `403 STEP_UP_REQUIRED`. **Redaksi kriteria penerimaan #959 dan #960:** tambahkan "setiap izin bertanda menolak pemegang belum terdaftar dengan `MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi dengan `STEP_UP_REQUIRED`"; #959 mengganti "reveal tanpa step-up ditolak" dengan "reveal tanpa faktor terdaftar ditolak; reveal oleh pemegang terdaftar tanpa step-up segar ditolak".
+  - Kontrol yang diwajibkan: **Dibangun secara generik oleh #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.id.md)**, ditegakkan saat izin dijalankan (bukan saat grant): izin yang mendeklarasikan `requiresMfaEnrolment: true` di descriptor modulnya ditolak `403 MFA_ENROLMENT_REQUIRED` (beserta jalan untuk mendaftar) bagi pemegang tanpa faktor aktif, di chokepoint `authorizeInTransaction`; jalur bootstrap (pendaftaran tidak butuh izin) dan laporan `security:readiness`; tidak pernah step-up tanpa syarat. **`hr_payroll` wajib menyetel tanda tepat pada:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish` (dan, ditambahkan #959, `payout_accounts.approve`, serta, ditambahkan #961 atas keputusan pemilik 2027-01-02, `payslips.export`), tetap memanggil step-up bersyarat, dan membawa per izin satu test bahwa pemegang belum terdaftar menerima `403 MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi menerima `403 STEP_UP_REQUIRED`. **Redaksi kriteria penerimaan #959 dan #960:** tambahkan "setiap izin bertanda menolak pemegang belum terdaftar dengan `MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi dengan `STEP_UP_REQUIRED`"; #959 mengganti "reveal tanpa step-up ditolak" dengan "reveal tanpa faktor terdaftar ditolak; reveal oleh pemegang terdaftar tanpa step-up segar ditolak".
   - Diimplementasikan oleh: **#977** (ADR-0141; mekanisme generik dibangun) → #957, #959, #960 menyetel dan menguji tanda
 - **PS-14**
   - Keparahan: Wajib

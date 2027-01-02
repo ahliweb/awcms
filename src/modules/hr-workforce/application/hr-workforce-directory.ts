@@ -871,53 +871,49 @@ export async function assignAccount(
   // last login is kept in `last_tenant_user_id` and recorded as the "before".
   const previousTenantUserId = currentTenantUserId ?? lastTenantUserId;
   const relink = previousTenantUserId !== null;
-  let hasHistory = false;
   let stepUp: StepUpState | "not_applicable" = "not_applicable";
 
-  if (relink) {
-    // A released payslip is history (Issue #961, finding PS-14): whoever is
-    // linked next reads it. An UNSETTLED
-    // commission accrual (anything not paid or voided) is history too (Issue
-    // #1019): re-pointing the login of an employment that is still owed money
-    // deserves a re-verification of the person doing it. That step-up is
-    // friction and an audit signal, NOT the control: segregation of duties on
-    // commission is enforced by the sql/237 trigger (snapshot + current link,
-    // fail closed), which holds whatever this path does. Existence only; no
-    // amount is read.
-    const history = (await tx`
-      SELECT 1 AS present
-      WHERE EXISTS (
-        SELECT 1 FROM awcms_hr_attendance_events
-        WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
-      ) OR EXISTS (
-        SELECT 1 FROM awcms_hr_payslips
-        WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
-          AND released_at IS NOT NULL
-      ) OR EXISTS (
-        SELECT 1 FROM awcms_hr_commission_accruals
-        WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
-          AND status NOT IN ('paid', 'voided')
-      )
-    `) as { present: number }[];
+  // Asked for a first link too (Issue #961): an employment that was never
+  // linked can already hold payslips, and the login linked first reads them.
+  // A payslip counts whether or not it was released yet (finding PS-14):
+  // whoever is linked at the release reads it. An UNSETTLED commission accrual
+  // (anything not paid or voided) is history too (Issue #1019): re-pointing the
+  // login of an employment that is still owed money deserves a re-verification
+  // of the person doing it. That step-up is friction and an audit signal, NOT
+  // the control: segregation of duties on commission is enforced by the sql/237
+  // trigger (snapshot + current link, fail closed), which holds whatever this
+  // path does. Existence only; no amount is read.
+  const history = (await tx`
+    SELECT 1 AS present
+    WHERE EXISTS (
+      SELECT 1 FROM awcms_hr_attendance_events
+      WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+    ) OR EXISTS (
+      SELECT 1 FROM awcms_hr_payslips
+      WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+    ) OR EXISTS (
+      SELECT 1 FROM awcms_hr_commission_accruals
+      WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+        AND status NOT IN ('paid', 'voided')
+    )
+  `) as { present: number }[];
+  const hasHistory = history.length > 0;
 
-    hasHistory = history.length > 0;
+  if (hasHistory) {
+    stepUp = await context.checkStepUp();
 
-    if (hasHistory) {
-      stepUp = await context.checkStepUp();
+    if (stepUp === "required") {
+      await recordLinkRefusal(
+        tx,
+        tenantId,
+        employmentId,
+        actor,
+        "step_up_required",
+        tenantUserId,
+        previousTenantUserId
+      );
 
-      if (stepUp === "required") {
-        await recordLinkRefusal(
-          tx,
-          tenantId,
-          employmentId,
-          actor,
-          "step_up_required",
-          tenantUserId,
-          previousTenantUserId
-        );
-
-        return { outcome: "step_up_required" };
-      }
+      return { outcome: "step_up_required" };
     }
   }
 
