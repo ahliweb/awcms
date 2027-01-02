@@ -12,11 +12,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { parseErasureList } from "../../src/lib/retention/erasure-list";
+import { sweepConsentWithdrawals } from "../../src/modules/crm-follow-up/application/consent-withdrawal-sweep";
 import { replayFollowUpStop } from "../../src/modules/crm-follow-up/application/follow-up-stop-replay";
 import { recordStopSignal } from "../../src/modules/crm-follow-up/application/task-engine";
 import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/application/crm-lead-port-adapter";
-import { replayPushSubscriptionRemoval } from "../../src/modules/push-delivery/application/subscription-directory";
+import {
+  registerPushSubscription,
+  replayPushSubscriptionRemoval
+} from "../../src/modules/push-delivery/application/subscription-directory";
 import { replayBotEndpointRevocation } from "../../src/modules/telegram-engagement/application/bot-directory";
+import { replayTelegramConsentWithdrawal } from "../../src/modules/telegram-engagement/application/consent-withdrawal-replay";
 import {
   appRoleUrlForDatabase,
   ensureHandlerDatabaseReady,
@@ -50,6 +55,11 @@ const ids = {
   removed: "",
   moved: "",
   stays: "",
+  regone: "",
+  eventReplied: "",
+  eventRepliedTask: "",
+  consented: "",
+  account: "",
   stopped: "",
   replied: "",
   quiet: "",
@@ -115,20 +125,51 @@ function replay(...args: string[]) {
   };
 }
 
-async function seedSubscription(
+async function register(
   tenantUserId: string,
   endpoint: string
 ): Promise<string> {
-  const [row] = (await admin()`
-    INSERT INTO awcms_push_subscriptions
-      (tenant_id, tenant_user_id, transport, endpoint, endpoint_hash,
-       endpoint_masked)
-    VALUES (${world.tenantId}, ${tenantUserId}, 'fcm', ${endpoint},
-            ${`invented-${endpoint}`}, 'push-0000')
-    RETURNING id
-  `) as { id: string }[];
+  return admin().begin(async (tx) => {
+    await tx`SELECT set_config('app.current_tenant_id', ${world.tenantId}, true)`;
 
-  return row!.id;
+    return (
+      await registerPushSubscription(tx, world.tenantId, {
+        tenantUserId,
+        transport: "fcm",
+        endpoint
+      })
+    ).id;
+  });
+}
+
+async function setSubscription(
+  id: string,
+  status: "active" | "disabled"
+): Promise<void> {
+  await admin()`
+    UPDATE awcms_push_subscriptions SET status = ${status} WHERE id = ${id}
+  `;
+}
+
+/** A task of a rule, without the rule: the foreign keys are not checked. */
+async function seedRuleTask(sql: Bun.SQL, leadId: string): Promise<string> {
+  return sql.begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+
+    const [row] = (await tx`
+      INSERT INTO awcms_crm_follow_up_tasks
+        (tenant_id, lead_id, source, rule_id, rule_revision_id,
+         source_event_id, source_event_sequence, trigger_kind, title,
+         assignee_mode, due_at)
+      VALUES (${world.tenantId}, ${leadId}, 'rule', ${crypto.randomUUID()},
+              ${crypto.randomUUID()}, ${crypto.randomUUID()}, 1,
+              'lead_created', 'Invented rule call', 'lead_owner',
+              now() + interval '1 day')
+      RETURNING id
+    `) as { id: string }[];
+
+    return row!.id;
+  });
 }
 
 async function seedStaffTask(leadId: string): Promise<string> {
@@ -161,7 +202,7 @@ async function stop(
   });
 }
 
-async function seedEndpoint(): Promise<string> {
+async function seedEndpoint(): Promise<{ account: string; id: string }> {
   const [account] = (await admin()`
     INSERT INTO awcms_channel_accounts
       (tenant_id, provider, account_kind, external_id, display_name, auth_mode)
@@ -182,14 +223,14 @@ async function seedEndpoint(): Promise<string> {
     RETURNING id
   `) as { id: string }[];
 
-  return endpoint!.id;
+  return { account: account!.id, id: endpoint!.id };
 }
 
 /** What the restored copy would still send or accept. */
 async function state(): Promise<Record<string, string>> {
   const subscription = async (id: string) => {
     const [row] = (await live`
-      SELECT status, endpoint LIKE 'https:%' AS kept
+      SELECT status, endpoint <> 'revoked-by-user' AS kept
       FROM awcms_push_subscriptions WHERE id = ${id}
     `) as { status: string; kept: boolean }[];
 
@@ -211,6 +252,8 @@ async function state(): Promise<Record<string, string>> {
     removed: await subscription(ids.removed),
     moved: await subscription(ids.moved),
     stays: await subscription(ids.stays),
+    regone: await subscription(ids.regone),
+    eventRepliedTask: await task(ids.eventRepliedTask),
     stoppedTask: await task(ids.stoppedTask),
     // A reply leaves a task that staff made.
     repliedTask: await task(ids.repliedTask),
@@ -222,6 +265,8 @@ const RESTORED = {
   removed: "active endpoint",
   moved: "active endpoint",
   stays: "active endpoint",
+  regone: "disabled endpoint",
+  eventRepliedTask: "open",
   stoppedTask: "open",
   repliedTask: "open",
   endpoint: "pending"
@@ -231,13 +276,15 @@ const STOPPED = {
   ...RESTORED,
   removed: "disabled",
   moved: "disabled",
+  regone: "disabled",
+  eventRepliedTask: "cancelled",
   stoppedTask: "cancelled",
   endpoint: "revoked erased"
 };
 
 async function entries(): Promise<string[]> {
   const rows = (await admin()`
-    SELECT kind || ' ' || target_id::text AS entry
+    SELECT DISTINCT kind || ' ' || target_id::text AS entry
     FROM awcms_executed_erasures
     WHERE tenant_id = ${world.tenantId}
       AND (kind LIKE 'push%' OR kind LIKE 'crm_follow_up%'
@@ -251,9 +298,11 @@ async function entries(): Promise<string[]> {
 const expected = () =>
   [
     `crm_follow_up_reply_stopped ${ids.replied}`,
+    `crm_follow_up_reply_stopped ${ids.eventReplied}`,
     `crm_follow_up_stopped ${ids.stopped}`,
     `push_subscription_removed ${ids.moved}`,
     `push_subscription_removed ${ids.removed}`,
+    `push_subscription_removed ${ids.regone}`,
     `telegram_bot_endpoint_revoked ${ids.endpoint}`
   ].sort();
 
@@ -283,41 +332,42 @@ suite("erasures:replay repeats delivery stops (Issue #2437)", () => {
     ids.quiet = await lead("invented-quiet");
     ids.stoppedTask = await seedStaffTask(ids.stopped);
     ids.repliedTask = await seedStaffTask(ids.replied);
-    ids.removed = await seedSubscription(world.owner.tenantUserId, ENDPOINT);
-    ids.moved = await seedSubscription(
-      world.owner.tenantUserId,
-      `${ENDPOINT}-2`
-    );
-    ids.stays = await seedSubscription(
-      world.owner.tenantUserId,
-      `${ENDPOINT}-3`
-    );
-    ids.endpoint = await seedEndpoint();
+    ids.eventReplied = await lead("invented-event-replied");
+    ids.consented = await lead("invented-consented");
+    ids.eventRepliedTask = await seedRuleTask(admin(), ids.eventReplied);
+    ids.removed = await register(world.owner.tenantUserId, ENDPOINT);
+    ids.moved = await register(world.owner.tenantUserId, `${ENDPOINT}-2`);
+    ids.stays = await register(world.owner.tenantUserId, `${ENDPOINT}-3`);
+    ids.regone = await register(world.owner.tenantUserId, `${ENDPOINT}-4`);
+    // Reported gone before the backup: disabled there, with its address.
+    await setSubscription(ids.regone, "disabled");
+    const endpoint = await seedEndpoint();
+    ids.endpoint = endpoint.id;
+    ids.account = endpoint.account;
 
     // The name of a backup holds whole seconds.
     await Bun.sleep(1100);
     script("backup-postgres.sh");
     await Bun.sleep(1100);
 
-    await admin()`
-      UPDATE awcms_push_subscriptions SET status = 'disabled'
-      WHERE id = ${ids.removed}
-    `;
-    await admin()`
-      UPDATE awcms_push_subscriptions
-      SET tenant_user_id = ${world.wide.tenantUserId}
-      WHERE id = ${ids.moved}
-    `;
+    await setSubscription(ids.removed, "disabled");
+    await register(world.wide.tenantUserId, `${ENDPOINT}-2`);
+    // Back after the backup, and gone again.
+    await setSubscription(ids.regone, "active");
+    await setSubscription(ids.regone, "disabled");
     await stop(ids.stopped, "manual");
     await stop(ids.replied, "reply_received");
-    // A reply before the lead has a task of a rule stops nothing: not listed.
-    await admin()`
-      INSERT INTO awcms_crm_follow_up_stop_signals
-        (tenant_id, lead_id, kind, source, source_event_id,
-         source_event_sequence, occurred_at)
-      VALUES (${world.tenantId}, ${ids.quiet}, 'reply_received',
-              'inbound_event', ${crypto.randomUUID()}, 1, now())
-    `;
+    // An event reply is listed only for a lead with a task of a rule: before
+    // that it stops nothing.
+    for (const leadId of [ids.quiet, ids.eventReplied]) {
+      await admin()`
+        INSERT INTO awcms_crm_follow_up_stop_signals
+          (tenant_id, lead_id, kind, source, source_event_id,
+           source_event_sequence, occurred_at)
+        VALUES (${world.tenantId}, ${leadId}, 'reply_received',
+                'inbound_event', ${crypto.randomUUID()}, 10, now())
+      `;
+    }
     await admin()`
       UPDATE awcms_telegram_engagement_endpoints
       SET state = 'revoked', secret_id = NULL, revoked_at = now()
@@ -353,7 +403,8 @@ suite("erasures:replay repeats delivery stops (Issue #2437)", () => {
       .entries.map((entry) => `${entry.kind} ${entry.id}`)
       .filter((line) => /^(push|crm_follow_up|telegram_bot)/.test(line));
 
-    expect(listed.sort()).toEqual(expected());
+    // Twice for the device that was gone before the backup and again after it.
+    expect([...new Set(listed)].sort()).toEqual(expected());
     expect(text).not.toContain("push.example");
     expect(text).not.toContain(CIPHER);
     expect(text).not.toContain("sha256:");
@@ -362,9 +413,11 @@ suite("erasures:replay repeats delivery stops (Issue #2437)", () => {
   test("a dry run changes nothing", async () => {
     const run = replay();
 
-    expect(run.output).toContain("push_subscription_removed: would_stop=2");
+    expect(run.output).toContain(
+      "push_subscription_removed: would_stop=3 already=1"
+    );
     expect(run.output).toContain("crm_follow_up_stopped: would_stop=1");
-    expect(run.output).toContain("crm_follow_up_reply_stopped: would_stop=1");
+    expect(run.output).toContain("crm_follow_up_reply_stopped: would_stop=2");
     expect(run.output).toContain("telegram_bot_endpoint_revoked: would_stop=1");
     expect(run.exitCode).toBe(0);
     expect(await state()).toEqual(RESTORED);
@@ -411,16 +464,18 @@ suite("erasures:replay repeats delivery stops (Issue #2437)", () => {
   test("apply stops them again, and a second run changes nothing", async () => {
     const first = replay("--apply");
 
-    expect(first.output).toContain("push_subscription_removed: stopped=2");
+    expect(first.output).toContain(
+      "push_subscription_removed: stopped=3 already=1"
+    );
     expect(first.output).toContain("crm_follow_up_stopped: stopped=1");
-    expect(first.output).toContain("crm_follow_up_reply_stopped: stopped=1");
+    expect(first.output).toContain("crm_follow_up_reply_stopped: stopped=2");
     expect(first.output).toContain("telegram_bot_endpoint_revoked: stopped=1");
     expect(first.exitCode).toBe(0);
     expect(await state()).toEqual(STOPPED);
 
     const second = replay("--apply");
 
-    expect(second.output).toContain("push_subscription_removed: already=2");
+    expect(second.output).toContain("push_subscription_removed: already=4");
     expect(second.output).not.toContain("stopped=");
     expect(second.exitCode).toBe(0);
     expect(await state()).toEqual(STOPPED);
@@ -436,14 +491,91 @@ suite("erasures:replay repeats delivery stops (Issue #2437)", () => {
     );
     await admin().unsafe(sql);
 
-    const listed = await entries();
+    // The moved subscription is known from its audit event.
+    expect(await entries()).toEqual(expected());
 
-    // The move was made without its audit event, so only that one is unknown.
-    expect(listed).toEqual(
-      expected().filter((line) => !line.endsWith(ids.moved))
-    );
+    const count = async () =>
+      (
+        (await admin()`
+          SELECT count(*)::int AS n FROM awcms_executed_erasures
+          WHERE tenant_id = ${world.tenantId}
+        `) as { n: number }[]
+      )[0]!.n;
+    const before = await count();
 
     await admin().unsafe(sql);
-    expect(await entries()).toEqual(listed);
+    expect(await count()).toBe(before);
+  });
+
+  // The restored copy holds the contact and no consent fact: the opt-in and the
+  // opt-out both came after the backup.
+  test("a replayed opt-out without a consent fact still stops the follow-up", async () => {
+    const task = await seedRuleTask(live, ids.consented);
+    const contactId = crypto.randomUUID();
+    const tenantId = world.tenantId;
+    const actor = world.owner.tenantUserId;
+
+    await live`
+      INSERT INTO awcms_telegram_engagement_contacts
+        (id, tenant_id, account_id, contact_hash, chat_ciphertext)
+      VALUES (${contactId}, ${tenantId}, ${ids.account},
+              ${`k1:${"7".repeat(64)}`}, ${CIPHER})
+    `;
+    await live.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        INSERT INTO awcms_contact_link_evidence
+          (tenant_id, lead_id, channel_account_id, contact_ref, method,
+           provenance_ref, occurred_at, recorded_by)
+        VALUES (${tenantId}, ${ids.consented}, ${ids.account}, ${contactId},
+                'first_party_form', 'form:1', now(), ${actor})
+      `;
+    });
+
+    const inTenant = <T>(work: (tx: Bun.TransactionSQL) => Promise<T>) =>
+      live.begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+
+        return work(tx);
+      });
+
+    expect(
+      await inTenant((tx) =>
+        replayTelegramConsentWithdrawal(
+          tx,
+          tenantId,
+          actor,
+          contactId,
+          "marketing",
+          { correlationId: "no-consent-fact", withdrawnAt: new Date() }
+        )
+      )
+    ).toBe("stopped");
+    await inTenant((tx) =>
+      sweepConsentWithdrawals(tx, tenantId, {
+        leadPort: createCrmLeadPortAdapter()
+      })
+    );
+
+    const [row] = (await live`
+      SELECT status FROM awcms_crm_follow_up_tasks WHERE id = ${task}
+    `) as { status: string }[];
+
+    expect(row!.status).toBe("cancelled");
+
+    // That consent stop lapses with its opt-out, so it does not stand for a
+    // reply stop of the list.
+    expect(
+      await inTenant((tx) =>
+        replayFollowUpStop(
+          tx,
+          tenantId,
+          actor,
+          ids.consented,
+          "reply_received",
+          { occurredAt: new Date(), leads: createCrmLeadPortAdapter() }
+        )
+      )
+    ).toBe("stopped");
   });
 });

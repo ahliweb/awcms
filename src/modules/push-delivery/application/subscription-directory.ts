@@ -666,13 +666,24 @@ export async function replayPushSubscriptionRemoval(
   subscriptionId: string
 ): Promise<"stopped" | "already" | "missing"> {
   const [row] = (await tx`
-    SELECT status FROM awcms_push_subscriptions
+    SELECT status, endpoint = ${REVOKED_ENDPOINT_TOMBSTONE} AS erased
+    FROM awcms_push_subscriptions
     WHERE tenant_id = ${tenantId} AND id = ${subscriptionId}
     FOR UPDATE
-  `) as { status: string }[];
+  `) as { status: string; erased: boolean }[];
 
   if (!row) return "missing";
-  if (row.status !== "active") return "already";
+  if (row.status !== "active") {
+    if (row.erased) return "already";
+
+    // Disabled in the restored database, with the address still stored.
+    await tx`
+      UPDATE awcms_push_subscriptions
+      SET endpoint = ${REVOKED_ENDPOINT_TOMBSTONE}, updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${subscriptionId}
+    `;
+    return "stopped";
+  }
 
   await tx`
     UPDATE awcms_push_subscriptions

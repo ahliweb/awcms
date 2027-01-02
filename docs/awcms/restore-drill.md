@@ -388,7 +388,8 @@ pg_class WHERE relrowsecurity` for FORCE.
      on the list too (ADR-0210). A replayed subscription loses its stored address or token,
      and a browser that is still wanted registers again. A replayed follow-up stop is
      recorded by the operator and is permanent. A replayed endpoint is revoked without any
-     call to Telegram: register that bot again;
+     call to Telegram: register that bot again. For a bot that you do not register again,
+     remove its webhook at Telegram by hand (`deleteWebhook`);
 
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not

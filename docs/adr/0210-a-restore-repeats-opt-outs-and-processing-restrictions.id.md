@@ -85,8 +85,8 @@ lagi.
    `support` yang diulang juga membuat kontak `started` menjadi `stopped`; selain
    itu kontak mempertahankan keadaan hasil pemulihannya, dan setiap pengiriman
    membaca buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
-9. Penghentian pengiriman (bagian keempat #2437; diterima pemilik repositori
-   bersama perubahan yang menambahkannya). Langganan push yang berakhir,
+9. Penghentian pengiriman (bagian keempat #2437; untuk diterima pemilik
+   repositori bersama perubahan yang menambahkannya). Langganan push yang berakhir,
    penghentian tindak lanjut CRM, dan endpoint bot Telegram yang dicabut dicatat
    oleh `sql/2200` (yang terhenti sekarang, oleh `sql/2201`). Ini tetap di dalam
    bagian 1: entri menyebut langganan, prospek, atau endpoint, tanpa alamat,

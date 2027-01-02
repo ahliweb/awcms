@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:5babb014508c2a77ced551a82ebca12c77faf4c839ae4878b08a3bd42f0a07e1 -->
+<!-- i18n-source-hash: sha256:5e78e9d77de1d0ced1ef4f7ef6c64470607388221a0a17726d0e68b2a44aba4b -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -400,7 +400,8 @@ WHERE relrowsecurity` untuk FORCE.
      atau token tersimpannya, dan peramban yang masih diinginkan mendaftar lagi.
      Penghentian tindak lanjut yang diulang dicatat atas nama operator dan bersifat
      permanen. Endpoint yang diulang dicabut tanpa panggilan apa pun ke Telegram:
-     daftarkan bot itu lagi;
+     daftarkan bot itu lagi. Untuk bot yang tidak Anda daftarkan lagi, hapus webhook-nya
+     di Telegram secara manual (`deleteWebhook`);
 
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
      `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil
