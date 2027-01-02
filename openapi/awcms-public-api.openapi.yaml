@@ -24882,6 +24882,429 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/payslips:
+    get:
+      operationId: hrPayrollPayslipsList
+      tags:
+        - HR Payroll
+      summary: "List payslips: your own, or those of a run"
+      description: "Totals only, keyset paginated (`cursor`). Give exactly one of `mine=true` and `runId`. `mine=true`: the caller's OWN released payslips, newest payment first; no role is needed, because a login linked to an employment reads its own through an ownership grant on `hr_payroll.payslips.read`, and reading one's own pay is not recorded as a sensitive read. A payslip appears once the payment of its run is recorded. `runId`: every payslip of one run, by role only (`hr_payroll.payslips.read`); the read is recorded as a sensitive read in the same transaction, and if it cannot be recorded, nothing is returned. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED` on this form. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: mine
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - "true"
+        - name: runId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: A page of payslips. With `mine=true` each is an `HrPayrollOwnPayslip`, with `runId` an `HrPayrollPayslip`.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  payslips:
+                    - id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                      periodKey: 2027-02
+                      periodStartsOn: 2027-02-01
+                      periodEndsOn: 2027-02-28
+                      payDate: 2027-02-26
+                      currencyCode: XTS
+                      totals:
+                        gross: "10000000.0000"
+                        deductions: "500000.0000"
+                        withholding: "250000.0000"
+                        employerContributions: "400000.0000"
+                        recoveries: "0.0000"
+                        net: "9250000.0000"
+                      releasedAt: 2027-02-26T03:00:00.000Z
+                      acknowledgedAt: null
+                      runReversed: false
+                      runId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                      employmentId: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                      derivedAt: 2027-02-24T02:00:00.000Z
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - payslips
+                      - nextCursor
+                    properties:
+                      payslips:
+                        type: array
+                        items:
+                          oneOf:
+                            - $ref: "#/components/schemas/HrPayrollPayslip"
+                            - $ref: "#/components/schemas/HrPayrollOwnPayslip"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
+  /api/v1/hr-payroll/payslips/{id}:
+    get:
+      operationId: hrPayrollPayslipsRead
+      tags:
+        - HR Payroll
+      summary: Read a payslip
+      description: "The employee it pays, once it is released: every component and deduction, what is still open of an overpayment it sets off, and the correction notes; no role is needed and the read is not recorded. Anybody else needs `hr_payroll.payslips.read`: the totals and notes, never the lines (those stay behind `hr_payroll.run_lines.read`), recorded as a sensitive read in the same transaction, and refused with 403 `SCOPE_CONFINED` for a caller confined to a business scope. Without that permission another person's payslip, an unreleased one and an unknown id are the same 404. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: For the employee it pays an `HrPayrollOwnPayslipDetail`, for a role holder an `HrPayrollPayslipDetail`.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodKey: 2027-02
+                  periodStartsOn: 2027-02-01
+                  periodEndsOn: 2027-02-28
+                  payDate: 2027-02-26
+                  currencyCode: XTS
+                  totals:
+                    gross: "10000000.0000"
+                    deductions: "500000.0000"
+                    withholding: "250000.0000"
+                    employerContributions: "400000.0000"
+                    recoveries: "0.0000"
+                    net: "9250000.0000"
+                  releasedAt: 2027-02-26T03:00:00.000Z
+                  acknowledgedAt: null
+                  runReversed: false
+                  lines:
+                    - elementKind: earning
+                      elementCode: base_pay
+                      amount: "10000000.0000"
+                      basis: fixed
+                      workedMinutes: null
+                      units: null
+                      claimOpenNow: null
+                  notes:
+                    - id: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                      note: The meal allowance of 12 February is paid with the March run.
+                      createdAt: 2027-03-01T02:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    oneOf:
+                      - $ref: "#/components/schemas/HrPayrollOwnPayslipDetail"
+                      - $ref: "#/components/schemas/HrPayrollPayslipDetail"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
+  /api/v1/hr-payroll/payslips/{id}/acknowledge:
+    post:
+      operationId: hrPayrollPayslipsAcknowledge
+      tags:
+        - HR Payroll
+      summary: Acknowledge one of your own payslips
+      description: "Gated by `hr_payroll.payslip_acknowledgements.create`, and only for a released payslip of the caller's own; anything else is 404. Idempotent by itself: a repeated call answers with the first time and writes nothing, so it takes no Idempotency-Key. The body is empty. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The times of release and acknowledgement. No amount.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  releasedAt: 2027-02-26T03:00:00.000Z
+                  acknowledgedAt: 2027-02-27T01:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayslipAcknowledgement"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payslips/{id}/notes:
+    post:
+      operationId: hrPayrollPayslipNotesCreate
+      tags:
+        - HR Payroll
+      summary: Append a correction note to a payslip
+      description: "Gated by `hr_payroll.payslip_notes.create`. Appends a note to a released payslip; the payslip itself does not change, and a note cannot be changed or removed. Nobody annotates a payslip that pays them. A payslip holds at most 20 notes. A person with an enrolled factor needs a recent step-up (403 `STEP_UP_REQUIRED`). Requires an Idempotency-Key. Audited as a warning with ids only. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              note: The meal allowance of 12 February is paid with the March run.
+            schema:
+              $ref: "#/components/schemas/HrPayrollPayslipNoteInput"
+      responses:
+        "201":
+          description: The id and time of the note, without its text.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  payslipId: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  createdAt: 2027-03-01T02:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPayslipNoteReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, STEP_UP_REQUIRED or OWN_PAYSLIP_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, PAYSLIP_NOT_RELEASED or PAYSLIP_NOTE_LIMIT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/payslips/export:
+    get:
+      operationId: hrPayrollPayslipsExport
+      tags:
+        - HR Payroll
+      summary: Export the payslip totals of a payroll run
+      description: "Gated by `hr_payroll.payslips.export` (high-risk). The totals of every payslip of one run in one answer, without names, accounts or lines. Needs an enrolled factor (403 `MFA_ENROLMENT_REQUIRED`) and a recent step-up (403 `STEP_UP_REQUIRED`). Every export is recorded as a sensitive read at `warning` and is never coalesced: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: runId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Every payslip of the run.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  runId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  payslips:
+                    - id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                      periodKey: 2027-02
+                      periodStartsOn: 2027-02-01
+                      periodEndsOn: 2027-02-28
+                      payDate: 2027-02-26
+                      currencyCode: XTS
+                      totals:
+                        gross: "10000000.0000"
+                        deductions: "500000.0000"
+                        withholding: "250000.0000"
+                        employerContributions: "400000.0000"
+                        recoveries: "0.0000"
+                        net: "9250000.0000"
+                      releasedAt: 2027-02-26T03:00:00.000Z
+                      acknowledgedAt: null
+                      runReversed: false
+                      runId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                      employmentId: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                      derivedAt: 2027-02-24T02:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - runId
+                      - payslips
+                    properties:
+                      runId:
+                        type: string
+                        format: uuid
+                      payslips:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollPayslip"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: RUN_TOO_LARGE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/hr-payroll/periods:
     get:
       operationId: hrPayrollPeriodsList
@@ -27086,7 +27509,7 @@ paths:
       tags:
         - HR Workforce
       summary: Link or unlink the employee's login
-      description: 'Gated by `hr_workforce.employments.assign` (high-risk). The permission requires an ENROLLED multi-factor authentication factor (ADR-0141 section 9): a holder without one is refused `403 MFA_ENROLMENT_REQUIRED` on every link or unlink, and a machine credential is always refused. `{"tenantUserId": "<uuid>"}` links the login that IS this employee; `null` unlinks. This is the basis of self-service ownership (and of payslip ownership in phase 3), so (finding PS-14, #979): the caller cannot link their OWN login to another person''s employment (`403 SELF_LINK_FORBIDDEN`); the linked login must belong to the employment''s person, i.e. its identity carries the employment''s `profileId` (`422 PROFILE_MISMATCH`); and a RE-LINK (changing or removing an existing link, or linking again after an unlink) is audited at `critical` (a first link at `warning`) with the before and after login UUIDs and no free text, and, when the employment already has attendance history, requires the conditional step-up of ADR-0141 section 4 (`403 STEP_UP_REQUIRED` for a caller with a stale session). Each refusal writes an `account_link_refused` audit row (reason code and UUIDs only); repeating the current link re-validates it. One active employment per login. Requires an Idempotency-Key.'
+      description: 'Gated by `hr_workforce.employments.assign` (high-risk). The permission requires an ENROLLED multi-factor authentication factor (ADR-0141 section 9): a holder without one is refused `403 MFA_ENROLMENT_REQUIRED` on every link or unlink, and a machine credential is always refused. `{"tenantUserId": "<uuid>"}` links the login that IS this employee; `null` unlinks. This is the basis of self-service ownership (and of payslip ownership in phase 3), so (finding PS-14, #979): the caller cannot link their OWN login to another person''s employment (`403 SELF_LINK_FORBIDDEN`); the linked login must belong to the employment''s person, i.e. its identity carries the employment''s `profileId` (`422 PROFILE_MISMATCH`); and a RE-LINK (changing or removing an existing link, or linking again after an unlink) is audited at `critical` (a first link at `warning`) with the before and after login UUIDs and no free text. Any change, a first link included, of an employment that already has history (attendance, a payslip whether or not it is released, or an unsettled commission accrual) requires the conditional step-up of ADR-0141 section 4 (`403 STEP_UP_REQUIRED` for a caller with a stale session). Each refusal writes an `account_link_refused` audit row (reason code and UUIDs only); repeating the current link re-validates it. One active employment per login. Requires an Idempotency-Key.'
       parameters:
         - name: id
           in: path
@@ -59316,6 +59739,123 @@ components:
             - "null"
           pattern: ^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$
           description: Required when `evidenceScope` is `type`, refused when it is `line`. A reference to a document kept elsewhere, never the document or a name.
+    HrPayrollOwnPayslip:
+      type: object
+      description: A payslip as the employee it pays sees it.
+      additionalProperties: false
+      required:
+        - id
+        - periodKey
+        - periodStartsOn
+        - periodEndsOn
+        - payDate
+        - currencyCode
+        - totals
+        - releasedAt
+        - acknowledgedAt
+        - runReversed
+      properties:
+        id:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+        periodStartsOn:
+          type: string
+          format: date
+        periodEndsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+        currencyCode:
+          type: string
+        totals:
+          $ref: "#/components/schemas/HrPayrollPayslipTotals"
+        releasedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        acknowledgedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        runReversed:
+          type: boolean
+          description: The run was undone after this payslip was derived.
+    HrPayrollOwnPayslipDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - periodKey
+        - periodStartsOn
+        - periodEndsOn
+        - payDate
+        - currencyCode
+        - totals
+        - releasedAt
+        - acknowledgedAt
+        - runReversed
+        - lines
+        - notes
+      properties:
+        id:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+        periodStartsOn:
+          type: string
+          format: date
+        periodEndsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+        currencyCode:
+          type: string
+        totals:
+          $ref: "#/components/schemas/HrPayrollPayslipTotals"
+        releasedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        acknowledgedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        runReversed:
+          type: boolean
+          description: The run was undone after this payslip was derived.
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/HrPayrollPayslipLine"
+        notes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - note
+              - createdAt
+            properties:
+              id:
+                type: string
+                format: uuid
+              note:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
     HrPayrollPayCalculationSettings:
       type: object
       description: Every field is null while the tenant never stated the settings. There is no default.
@@ -60278,6 +60818,272 @@ components:
             - string
             - "null"
           format: uuid
+    HrPayrollPayslip:
+      type: object
+      description: The totals of a payslip as an operator reads them.
+      additionalProperties: false
+      required:
+        - id
+        - periodKey
+        - periodStartsOn
+        - periodEndsOn
+        - payDate
+        - currencyCode
+        - totals
+        - releasedAt
+        - acknowledgedAt
+        - runReversed
+        - runId
+        - employmentId
+        - derivedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+        periodStartsOn:
+          type: string
+          format: date
+        periodEndsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+        currencyCode:
+          type: string
+        totals:
+          $ref: "#/components/schemas/HrPayrollPayslipTotals"
+        releasedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        acknowledgedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        runReversed:
+          type: boolean
+          description: The run was undone after this payslip was derived.
+        runId:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        derivedAt:
+          type: string
+          format: date-time
+    HrPayrollPayslipAcknowledgement:
+      type: object
+      description: "The answer of an acknowledgement: no amount."
+      additionalProperties: false
+      required:
+        - masked
+        - id
+        - releasedAt
+        - acknowledgedAt
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        id:
+          type: string
+          format: uuid
+        releasedAt:
+          type: string
+          format: date-time
+        acknowledgedAt:
+          type: string
+          format: date-time
+    HrPayrollPayslipDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - periodKey
+        - periodStartsOn
+        - periodEndsOn
+        - payDate
+        - currencyCode
+        - totals
+        - releasedAt
+        - acknowledgedAt
+        - runReversed
+        - runId
+        - employmentId
+        - derivedAt
+        - notes
+      properties:
+        id:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+        periodStartsOn:
+          type: string
+          format: date
+        periodEndsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+        currencyCode:
+          type: string
+        totals:
+          $ref: "#/components/schemas/HrPayrollPayslipTotals"
+        releasedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        acknowledgedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        runReversed:
+          type: boolean
+          description: The run was undone after this payslip was derived.
+        runId:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        derivedAt:
+          type: string
+          format: date-time
+        notes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - note
+              - createdAt
+              - createdBy
+            properties:
+              id:
+                type: string
+                format: uuid
+              note:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+              createdBy:
+                type: string
+                format: uuid
+    HrPayrollPayslipLine:
+      type: object
+      additionalProperties: false
+      required:
+        - elementKind
+        - elementCode
+        - amount
+        - basis
+        - workedMinutes
+        - units
+        - claimOpenNow
+      properties:
+        elementKind:
+          type: string
+          enum:
+            - earning
+            - deduction
+            - withholding
+            - employer_contribution
+            - recovery
+        elementCode:
+          type: string
+        amount:
+          type: string
+          description: Decimal string with 4 decimals.
+        basis:
+          type: string
+        workedMinutes:
+          type:
+            - integer
+            - "null"
+        units:
+          type:
+            - string
+            - "null"
+        claimOpenNow:
+          type:
+            - string
+            - "null"
+          description: "Of an overpayment set off by this line: what is still open today."
+    HrPayrollPayslipNoteInput:
+      type: object
+      additionalProperties: false
+      required:
+        - note
+      properties:
+        note:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: "One line: no control characters."
+    HrPayrollPayslipNoteReceipt:
+      type: object
+      description: "The MASKED answer of adding a note: ids and a time."
+      additionalProperties: false
+      required:
+        - masked
+        - id
+        - payslipId
+        - createdAt
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        id:
+          type: string
+          format: uuid
+        payslipId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    HrPayrollPayslipTotals:
+      type: object
+      additionalProperties: false
+      required:
+        - gross
+        - deductions
+        - withholding
+        - employerContributions
+        - recoveries
+        - net
+      properties:
+        gross:
+          type: string
+          description: Decimal string with 4 decimals.
+        deductions:
+          type: string
+          description: Decimal string with 4 decimals.
+        withholding:
+          type: string
+          description: Decimal string with 4 decimals.
+        employerContributions:
+          type: string
+          description: Decimal string with 4 decimals.
+        recoveries:
+          type: string
+          description: Overpayments set off in this run. Zero or less.
+        net:
+          type: string
+          description: Decimal string with 4 decimals.
     HrPayrollPeriod:
       type: object
       required:

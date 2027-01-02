@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 542   |
-| `awcms_*` tables                    | 329   |
-| Tables with `FORCE` RLS             | 306   |
+| Migrations                          | 544   |
+| `awcms_*` tables                    | 331   |
+| Tables with `FORCE` RLS             | 308   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1592  |
-| Route files                         | 808   |
+| Test files                          | 1594  |
+| Route files                         | 813   |
 | ADR                                 | 424   |
 
 ### Modules
@@ -52,7 +52,7 @@
 | `whatsapp_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `profile_identity`, `logging`, `domain_event_runtime`                                                          |
 | `booking`              | 0.3.0   | active       | —      | no   | `tenant_admin`, `identity_access`, `logging`, `domain_event_runtime`                                                           |
 | `hr_commission`        | 0.7.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`, `domain_event_runtime`                                                      |
-| `hr_payroll`           | 0.7.0   | experimental | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`                                                                              |
+| `hr_payroll`           | 0.8.0   | experimental | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`                                                                              |
 | `telegram_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `channel_accounts`     | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `website_engagement`   | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`, `module_management`, `tenant_domain`, `domain_event_runtime`, `profile_identity` |
@@ -608,6 +608,8 @@
 | 540 | `sql/1901_awcms_executed_erasures_telegram_backfill.sql`                  |
 | 541 | `sql/1910_awcms_sync_node_keys_issue.sql`                                 |
 | 542 | `sql/1911_awcms_sync_node_keys_permissions.sql`                           |
+| 543 | `sql/2000_awcms_hr_payroll_payslips_schema.sql`                           |
+| 544 | `sql/2001_awcms_hr_payroll_payslip_permissions.sql`                       |
 
 ### Tables & Row-Level Security
 
@@ -763,6 +765,8 @@
 | `awcms_hr_payroll_run_lines`                   | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_runs`                        | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_settings`                    | `sql/1151_awcms_hr_payroll_foundation_schema.sql`          | yes | yes   |
+| `awcms_hr_payslip_notes`                       | `sql/2000_awcms_hr_payroll_payslips_schema.sql`            | yes | yes   |
+| `awcms_hr_payslips`                            | `sql/2000_awcms_hr_payroll_payslips_schema.sql`            | yes | yes   |
 | `awcms_hr_shift_assignments`                   | `sql/184_awcms_hr_shifts_schema.sql`                       | yes | yes   |
 | `awcms_hr_shift_templates`                     | `sql/184_awcms_hr_shifts_schema.sql`                       | yes | yes   |
 | `awcms_hr_workforce_group_aggregates`          | `sql/946_awcms_hr_workforce_group_aggregates.sql`          | yes | yes   |
@@ -949,14 +953,14 @@
 | ------------- | ---------- |
 | `(root)`      | 1044       |
 | `e2e`         | 67         |
-| `integration` | 479        |
+| `integration` | 481        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 663   |
+| `/api/v1/**`    | 668   |
 | `/admin/**`     | 113   |
 | publik / anonim | 32    |
 

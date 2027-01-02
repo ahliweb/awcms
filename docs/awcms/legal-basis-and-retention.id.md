@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:b0f7cba3b62d7563d5a02ef58aa6630e3c1ff081f7b95e8b5bb7f66fc74677f1 -->
+<!-- i18n-source-hash: sha256:9eb8642d5ccbce5dc6689e780c3e29c7ca5f7fbb32d921d9e26d0cab14eef95a -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -407,7 +407,7 @@ pemusnahan.
   rincian Upah yang diterima oleh Pekerja/Buruh pada saat Upah dibayarkan".
 - **Jawaban:** slip gaji tersedia **saat upah dibayarkan**, bukan setelah langkah rilis
   belakangan, dengan setiap komponen dan potongan. Menampilkan aturannya opsional.
-- **Status:** dijawab. Belum dibangun (#961).
+- **Status:** dijawab. Sudah dibangun (#961), backend saja.
 
 #### C2-slip. Slip gaji yang tidak berubah dan hak perbaikan
 
@@ -416,7 +416,7 @@ pemusnahan.
   data tidak dapat diganti, perbaikan "dapat dilakukan dengan membuat catatan tambahan".
 - **Jawaban:** slip gaji tetap. Catatan tambahan itulah perbaikannya dan dilampirkan
   dalam waktu tersebut; run koreksi menyusul.
-- **Status:** dijawab. Belum dibangun (#961).
+- **Status:** dijawab. Catatannya sudah dibangun (#961); batas waktunya tidak ditegakkan oleh kode.
 
 #### C3. Menarik kembali kelebihan bayar
 

@@ -37,8 +37,9 @@
  *
  * The calculation of a regular run is proved in
  * `hr-payroll-run-calculation.integration.test.ts`. Here a calculated run is written by the
- * fixtures below, through the same triggers and as another person. Payslips are not
- * built (#961), so nothing here covers them.
+ * fixtures below, through the same triggers and as another person. Payslips (#961)
+ * are here for the guards of their routes only; what they hold and who sees them is
+ * in `hr-payroll-payslips.integration.test.ts`.
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */
@@ -166,6 +167,11 @@ import {
   GET as listRuns,
   POST as createRunRoute
 } from "../../src/pages/api/v1/hr-payroll/runs/index";
+import { POST as acknowledgePayslipRoute } from "../../src/pages/api/v1/hr-payroll/payslips/[id]/acknowledge";
+import { GET as payslipsRoute } from "../../src/pages/api/v1/hr-payroll/payslips/index";
+import { GET as payslipRoute } from "../../src/pages/api/v1/hr-payroll/payslips/[id]";
+import { GET as exportPayslipsRoute } from "../../src/pages/api/v1/hr-payroll/payslips/export";
+import { POST as payslipNoteRoute } from "../../src/pages/api/v1/hr-payroll/payslips/[id]/notes";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -1185,6 +1191,65 @@ const SURFACE: {
     success: 200,
     run: (token) => setPolicy(token, "relaxed")
   },
+  // Issue #961. An id nobody holds: what is proved here is who reaches the handler.
+  // `?mine=true` and the employee's own payslip are in the payslip test.
+  {
+    route: "payslips/index GET",
+    permission: "hr_payroll.payslips.read",
+    success: 404,
+    run: (token) =>
+      call(payslipsRoute, "GET", "payslips", token, {
+        query: `runId=${crypto.randomUUID()}`
+      })
+  },
+  {
+    route: "payslips/[id] GET",
+    permission: "hr_payroll.payslips.read",
+    success: 404,
+    run: (token) => {
+      const id = crypto.randomUUID();
+
+      return call(payslipRoute, "GET", `payslips/${id}`, token, { id });
+    }
+  },
+  {
+    route: "payslips/[id]/acknowledge POST",
+    permission: "hr_payroll.payslip_acknowledgements.create",
+    success: 404,
+    run: (token) => {
+      const id = crypto.randomUUID();
+
+      return call(
+        acknowledgePayslipRoute,
+        "POST",
+        `payslips/${id}/acknowledge`,
+        token,
+        { id }
+      );
+    }
+  },
+  {
+    route: "payslips/export GET",
+    permission: "hr_payroll.payslips.export",
+    success: 404,
+    run: (token) =>
+      call(exportPayslipsRoute, "GET", "payslips/export", token, {
+        query: `runId=${crypto.randomUUID()}`
+      })
+  },
+  {
+    route: "payslips/[id]/notes POST",
+    permission: "hr_payroll.payslip_notes.create",
+    success: 404,
+    run: (token) => {
+      const id = crypto.randomUUID();
+
+      return call(payslipNoteRoute, "POST", `payslips/${id}/notes`, token, {
+        id,
+        body: { note: "Invented correction." }
+      });
+    }
+  },
   {
     route: "runs/index GET",
     permission: "hr_payroll.runs.read",
@@ -1609,8 +1674,14 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       .data!.id as string;
     const before = await rowCounts();
 
+    // An employee's own payslip is theirs in every office (Issue #961). The two
+    // reads are confined on the branch that reads another person's.
+    const confinable = SURFACE.filter(
+      (entry) => entry.route !== "payslips/[id]/acknowledge POST"
+    );
+
     for (const caller of [assigned, scoped]) {
-      for (const entry of SURFACE) {
+      for (const entry of confinable) {
         const answer = await entry.run(
           caller.holderOf(entry.permission).token,
           proposal
@@ -1727,7 +1798,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       await reject(plain.token, proposal),
       await setPolicy(plain.token, "strict"),
       await approveAccount(plain.token, (await seedAccount()).id),
-      await revealAccount(plain.token, (await seedAccount()).id)
+      await revealAccount(plain.token, (await seedAccount()).id),
+      await call(exportPayslipsRoute, "GET", "payslips/export", plain.token, {
+        query: `runId=${crypto.randomUUID()}`
+      })
     ]) {
       expect(answer.status).toBe(403);
       expect(answer.body.error?.code).toBe("MFA_ENROLMENT_REQUIRED");
@@ -2427,6 +2501,23 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       await advanceRun(paid, "finalized");
       expect((await payRun(payer.token, paid)).status).toBe(200);
 
+      // Issue #961: the note on the payslip that payment released.
+      const [slip] = (await admin()`
+        SELECT id FROM awcms_hr_payslips WHERE run_id = ${paid}
+      `) as { id: string }[];
+      const noted = await call(
+        payslipNoteRoute,
+        "POST",
+        `payslips/${slip!.id}/notes`,
+        hr.token,
+        {
+          id: slip!.id,
+          body: { note: "Invented Quillfeather correction of an allowance." }
+        }
+      );
+
+      expect(noted.status).toBe(201);
+
       const rows = (await admin()`
         SELECT request_scope, response_body, row_to_json(k)::text AS text
         FROM awcms_idempotency_keys k
@@ -2580,6 +2671,18 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await runs(hr.token);
         await oneRun(hr.token, runId);
         await runLines(hr.token, runId);
+        // Issue #961: the export reads every payslip of the run, and records it.
+        expect(
+          (
+            await call(
+              exportPayslipsRoute,
+              "GET",
+              "payslips/export",
+              hr.token,
+              { query: `runId=${runId}` }
+            )
+          ).status
+        ).toBe(200);
       } finally {
         restore();
         if (priorLevel === undefined) delete process.env.LOG_LEVEL;
@@ -2616,7 +2719,9 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(holding).toEqual([
         "awcms_hr_compensation",
         "awcms_hr_payroll_run_lines",
-        "awcms_hr_payroll_runs"
+        "awcms_hr_payroll_runs",
+        // Issue #961: the totals the database derived from the lines.
+        "awcms_hr_payslips"
       ]);
     });
   });

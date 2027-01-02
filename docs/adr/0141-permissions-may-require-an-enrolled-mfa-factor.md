@@ -147,8 +147,8 @@ Not flagged, on purpose: `calculate`, `lock`, `release` and the `read`/`create` 
 
 **Problem.** `hr_workforce.employments.assign` links the login that IS an employee. That link is what "an employee sees their own" rests on, including the payslips of #961 (finding PS-14: the ownership link is the payslip key). It asked for no second factor: a first link asked for nothing, and a re-link with history applied the conditional step-up of section 4, which a holder without a factor passes.
 
-**Decision (owner, 2027-01-02).** `hr_workforce.employments.assign` declares `requiresMfaEnrolment: true`. A holder with no active factor gets `403 MFA_ENROLMENT_REQUIRED` for every link and unlink, and a machine credential is refused. `hr_payroll.payslips.export` carries the same flag; that permission does not exist yet and **arrives with #961**.
+**Decision (owner, 2027-01-02).** `hr_workforce.employments.assign` declares `requiresMfaEnrolment: true`. A holder with no active factor gets `403 MFA_ENROLMENT_REQUIRED` for every link and unlink, and a machine credential is refused. `hr_payroll.payslips.export`, added by #961, carries the same flag.
 
-- The conditional step-up on a re-link with history stays. Every caller who now reaches it is enrolled, so the audit value `stepUp: "not_enrolled"` remains only for a factor removed between the two reads of one request. Rows written earlier keep it.
+- The conditional step-up on a re-link with history stays; since #961 it is asked for any link change of an employment with history, a first link included, and a payslip (released or not) is history. Every caller who now reaches it is enrolled, so the audit value `stepUp: "not_enrolled"` remains only for a factor removed between the two reads of one request. Rows written earlier keep it.
 - No other `hr_workforce` permission is flagged, and no migration is needed (section 1: the flag is declared in code).
 - **Operators must have every holder enrol before this is deployed**, and run with `AUTH_MFA_ENABLED=true`; otherwise linking is refused. `bun run security:readiness` lists the unenrolled holders (section 5). The seeded tenant `owner` role holds this permission.

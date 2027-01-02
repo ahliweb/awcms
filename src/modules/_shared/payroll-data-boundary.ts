@@ -238,7 +238,9 @@ export const PAYROLL_REQUIRED_TABLES: readonly string[] = [
   "awcms_hr_payroll_run_findings",
   "awcms_hr_payroll_recovery_approvals",
   "awcms_hr_payroll_rule_publications",
-  "awcms_hr_payroll_rule_run_decisions"
+  "awcms_hr_payroll_rule_run_decisions",
+  "awcms_hr_payslips",
+  "awcms_hr_payslip_notes"
 ];
 
 /**
@@ -1006,6 +1008,14 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
     ],
     triggers: [
       {
+        // Issue #961: derives and releases the payslips of a run.
+        name: "awcms_hr_payroll_runs_payslips",
+        function: "awcms_hr_payroll_runs_payslips",
+        type: 17,
+        functionSha256:
+          "93b84c378bcaefa7ec7afb112e99dd50cd124a6a75c3ae149f9dce5815252066"
+      },
+      {
         name: "awcms_hr_payroll_runs_account_guard",
         function: "awcms_hr_payroll_runs_account_guard",
         type: 19,
@@ -1660,6 +1670,130 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_tenant_users",
         columns: ["tenant_id", "decided_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payslips: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "run_id:uuid",
+      "employment_id:uuid",
+      "payout_account_id:uuid",
+      "currency_code:text",
+      "gross_total:numeric",
+      "deduction_total:numeric",
+      "withholding_total:numeric",
+      "employer_total:numeric",
+      "recovery_total:numeric",
+      "net_total:numeric",
+      `derived_at:${TS}`,
+      `released_at:${TS}`,
+      `acknowledged_at:${TS}`
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_payslips_guard",
+        function: "awcms_hr_payroll_payslips_guard",
+        type: 31,
+        functionSha256:
+          "ca2d15b6c0d6de0190254e896337e3dcef531ef0b87646a469aade11810e614f"
+      },
+      {
+        name: "awcms_hr_payroll_payslips_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_runs",
+        columns: ["tenant_id", "run_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_employments",
+        columns: ["tenant_id", "employment_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payout_accounts",
+        columns: ["tenant_id", "payout_account_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payslip_notes: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "payslip_id:uuid",
+      "employment_id:uuid",
+      "correction_note:text",
+      `noted_at:${TS}`,
+      "noted_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_payslip_notes_guard",
+        function: "awcms_hr_payroll_payslip_notes_guard",
+        type: 31,
+        functionSha256:
+          "fffaed7124f7e679ebef4b25305a45c3261a63aa76dd95e0ea5a9e9774d709d8"
+      },
+      {
+        name: "awcms_hr_payroll_payslip_notes_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payslips",
+        columns: ["tenant_id", "payslip_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_employments",
+        columns: ["tenant_id", "employment_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "noted_by"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"

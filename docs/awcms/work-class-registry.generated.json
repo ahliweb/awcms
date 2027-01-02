@@ -1397,6 +1397,31 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-payroll/payslips/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payslips/[id]/acknowledge.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payslips/[id]/notes.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payslips/export.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payslips/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-payroll/periods.ts",
       "workClass": "interactive",
       "source": "factory"
