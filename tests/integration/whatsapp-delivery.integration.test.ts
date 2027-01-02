@@ -1294,7 +1294,10 @@ suite("whatsapp_delivery against PostgreSQL", () => {
         })
       );
 
-      expect(again.outcome).toBe("already_suppressed");
+      expect(again).toMatchObject({
+        outcome: "already_suppressed",
+        matches: [{ reason: "manual" }]
+      });
       expect(
         (
           (await getAdminSql()`SELECT count(*)::int AS n FROM awcms_whatsapp_suppressions`) as {

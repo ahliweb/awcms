@@ -890,6 +890,32 @@ paths:
                       - true
                   data:
                     type: object
+                    description: >-
+                      The new entry, or for an address already listed
+                      `alreadySuppressed` and `matches`. Nothing is added or
+                      changed in that case: to reach further, remove the entry
+                      and add it again.
+                    properties:
+                      alreadySuppressed:
+                        type: boolean
+                      matches:
+                        type: array
+                        description: >-
+                          Id and reason of every entry of the address, under
+                          any hash form.
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            reason:
+                              type: string
+                              enum:
+                                - bounced
+                                - complained
+                                - manual
+                                - unsubscribed
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

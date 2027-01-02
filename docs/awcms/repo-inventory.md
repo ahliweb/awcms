@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 535   |
+| Migrations                          | 537   |
 | `awcms_*` tables                    | 328   |
 | Tables with `FORCE` RLS             | 305   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1584  |
+| Test files                          | 1585  |
 | Route files                         | 805   |
 | ADR                                 | 424   |
 
@@ -601,6 +601,8 @@
 | 533 | `sql/1610_awcms_definer_retention_purges.sql`                             |
 | 534 | `sql/1620_awcms_external_identity_retention_purge.sql`                    |
 | 535 | `sql/1630_awcms_external_identity_identity_holds.sql`                     |
+| 536 | `sql/1700_awcms_executed_erasures_suppressions.sql`                       |
+| 537 | `sql/1701_awcms_executed_erasures_suppressions_backfill.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -941,7 +943,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1040       |
 | `e2e`         | 67         |
-| `integration` | 475        |
+| `integration` | 476        |
 | `unit`        | 2          |
 
 ### Routes

@@ -6,7 +6,8 @@
  * It also lists final revocations of access (ADR-0208, Issue #2437), so that the
  * same replay repeats them, and changes of a password or second factor (ADR-0209),
  * so that the old one does not work again. And it lists opt-outs and processing
- * restrictions (ADR-0210), so that nothing is sent or processed again.
+ * restrictions (ADR-0210), so that nothing is sent or processed again. An entry
+ * of a suppression list carries the keyed hash of the recipient.
  */
 export const CREDENTIAL_CHANGE_KINDS = [
   "password_changed",
@@ -29,6 +30,19 @@ export const REVOCATION_KINDS = [
 
 export type RevocationKind = (typeof REVOCATION_KINDS)[number];
 
+/** An addition to the e-mail or WhatsApp suppression list, and how far it reaches. */
+export const SUPPRESSION_KINDS = [
+  "email_suppressed_all",
+  "email_suppressed_except_security",
+  "whatsapp_suppressed_all",
+  "whatsapp_suppressed_except_security"
+] as const;
+
+export type SuppressionKind = (typeof SUPPRESSION_KINDS)[number];
+
+export const isSuppressionKind = (kind: string): kind is SuppressionKind =>
+  (SUPPRESSION_KINDS as readonly string[]).includes(kind);
+
 /** An opt-out or a restriction. Only the stop is listed, never its reversal. */
 export const STOP_KINDS = [
   "newsletter_unsubscribed",
@@ -36,7 +50,8 @@ export const STOP_KINDS = [
   "newsletter_removed",
   "whatsapp_consent_withdrawn",
   "processing_restriction_requested",
-  "processing_restriction_applied"
+  "processing_restriction_applied",
+  ...SUPPRESSION_KINDS
 ] as const;
 
 export type StopKind = (typeof STOP_KINDS)[number];
@@ -90,6 +105,7 @@ export class ErasureListError extends Error {}
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const HASHES = /^[^,:]+:[0-9a-f]{64}(,[^,:]+:[0-9a-f]{64})*$/;
+const KEYED_HASH = /^[^,:]+:[0-9a-f]{64}$/;
 const HEADER_KEYS = [
   "format",
   "source_database",
@@ -146,6 +162,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && UUID.test(value);
 
+/** A suppression has exactly one keyed hash; only an erased number may have none. */
+function hashesOk(kind: ErasureKind, value: unknown): boolean {
+  if (isSuppressionKind(kind)) {
+    return typeof value === "string" && KEYED_HASH.test(value);
+  }
+  if (value === null) return true;
+
+  return (
+    kind === "whatsapp_recipient" &&
+    typeof value === "string" &&
+    HASHES.test(value)
+  );
+}
+
 function entry(line: string, number: number): ErasureEntry {
   const raw = object(line, number, ENTRY_KEYS);
   const kind = raw.kind as ErasureKind;
@@ -161,10 +191,7 @@ function entry(line: string, number: number): ErasureEntry {
     (subject
       ? uuid(raw.subject_tenant_user_id)
       : raw.subject_tenant_user_id === null) &&
-    (raw.recipient_hashes === null ||
-      (byNumber &&
-        typeof raw.recipient_hashes === "string" &&
-        HASHES.test(raw.recipient_hashes)));
+    hashesOk(kind, raw.recipient_hashes);
 
   if (!valid) throw new ErasureListError(`line ${number} is not an entry`);
 

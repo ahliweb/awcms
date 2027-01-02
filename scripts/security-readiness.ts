@@ -20048,8 +20048,8 @@ export async function checkPayrollRetentionRoleGuards(): Promise<SecurityCheckRe
 }
 
 /**
- * sql/1180 (Issue #2404), sql/1330 and sql/1580 (Issue #2437). The ledger of
- * executed erasures, revocations and stops is only as whole as its recorders:
+ * sql/1180 (Issue #2404), sql/1330, sql/1580 and sql/1700 (Issue #2437). The ledger of
+ * executed erasures, revocations, stops and suppressions is only as whole as its recorders:
  * each trigger is pinned with its events and WHEN clause, and the functions with their body, owner and `search_path`.
  */
 export const ERASURE_RECORDER_TRIGGERS: readonly {
@@ -20057,6 +20057,30 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
   trigger: string;
   definition: string;
 }[] = [
+  {
+    table: "awcms_email_suppression_list",
+    trigger: "awcms_email_suppression_list_record_all",
+    definition:
+      "CREATE TRIGGER awcms_email_suppression_list_record_all AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN (((new.source = 'operator'::text) AND (new.reason <> 'unsubscribed'::text) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_all')"
+  },
+  {
+    table: "awcms_email_suppression_list",
+    trigger: "awcms_email_suppression_list_record_except_security",
+    definition:
+      "CREATE TRIGGER awcms_email_suppression_list_record_except_security AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN ((((new.source <> 'operator'::text) OR (new.reason = 'unsubscribed'::text)) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_except_security')"
+  },
+  {
+    table: "awcms_whatsapp_suppressions",
+    trigger: "awcms_whatsapp_suppressions_record_all",
+    definition:
+      "CREATE TRIGGER awcms_whatsapp_suppressions_record_all AFTER INSERT ON public.awcms_whatsapp_suppressions FOR EACH ROW WHEN (((new.reason = 'hard_failure'::text) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('whatsapp_suppressed_all')"
+  },
+  {
+    table: "awcms_whatsapp_suppressions",
+    trigger: "awcms_whatsapp_suppressions_record_except_security",
+    definition:
+      "CREATE TRIGGER awcms_whatsapp_suppressions_record_except_security AFTER INSERT ON public.awcms_whatsapp_suppressions FOR EACH ROW WHEN (((new.reason <> 'hard_failure'::text) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('whatsapp_suppressed_except_security')"
+  },
   {
     table: "awcms_access_policies",
     trigger: "awcms_access_policies_record_revocation",
@@ -20174,6 +20198,8 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
 ];
 
 const ERASURE_RECORDER_FUNCTIONS: Record<string, string> = {
+  awcms_record_suppression:
+    "DECLARE v_previous text := current_setting('app.current_tenant_id', true); BEGIN PERFORM set_config('app.current_tenant_id', NEW.tenant_id::text, true); INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id, recipient_hashes, executed_at) VALUES (NEW.tenant_id, TG_ARGV[0], NEW.id, NEW.recipient_hash, NEW.created_at) ON CONFLICT DO NOTHING; PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true); RETURN NULL; END;",
   awcms_record_stopped_processing:
     "DECLARE v_row jsonb; v_previous text := current_setting('app.current_tenant_id', true); BEGIN IF TG_OP = 'DELETE' THEN v_row := to_jsonb(OLD); ELSE v_row := to_jsonb(NEW); END IF; PERFORM set_config('app.current_tenant_id', v_row ->> 'tenant_id', true); INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id) VALUES ((v_row ->> 'tenant_id')::uuid, TG_ARGV[0], (v_row ->> TG_ARGV[1])::uuid) ON CONFLICT DO NOTHING; PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true); RETURN NULL; END;",
   awcms_record_credential_change:
@@ -20257,7 +20283,8 @@ export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
       CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
       WHERE p.oid IN (to_regproc('awcms_record_executed_erasure'),
                       to_regproc('awcms_record_credential_change'),
-                      to_regproc('awcms_record_stopped_processing'))
+                      to_regproc('awcms_record_stopped_processing'),
+                      to_regproc('awcms_record_suppression'))
         AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner
     `) as { name: string }[];
 

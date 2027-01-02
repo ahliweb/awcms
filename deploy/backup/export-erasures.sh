@@ -8,8 +8,9 @@
 # (sql/1180) and written to BACKUP_DIR, encrypted and authenticated exactly as
 # a dump is (ADR-0123), and copied off-site when OFFSITE_SSH_TARGET is set.
 #
-# The list holds tenant ids, record ids, kinds, times and, for a WhatsApp
-# recipient, the keyed hashes of the number. Ids and hashes are never printed or
+# The list holds tenant ids, record ids, kinds, times and, for an erased
+# WhatsApp recipient or a suppressed recipient, the keyed hashes of the number
+# or address. Ids and hashes are never printed or
 # logged: only counts and file names are.
 #
 # Every run writes the whole list, so the newest file is enough. Older lists are

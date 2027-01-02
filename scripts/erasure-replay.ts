@@ -6,7 +6,7 @@
  * passwords and second factors that were changed since (ADR-0209). The list is what
  * `deploy/backup/export-erasures.sh` wrote beside the backups.
  * A dry run unless `--apply` is given. The output holds counts and line numbers
- * of the list, never an id, a number or a hash.
+ * of the list, never an id, an address, a number or a hash.
  *
  *   bun run erasures:replay --list=<file> --backup=<restored dump> \
  *     --actor=<tenant_code>:<tenant_user_id> [--actor=...] [--apply] \
@@ -19,7 +19,10 @@
  *   BACKUP_HMAC_KEY_FILE, RESTORE_AGE_IDENTITY_FILE, BACKUP_ALLOW_PLAINTEXT
  *                                    as for restore-postgres.sh
  *   EMAIL_RECIPIENT_HASH_KEYS        the ring of the application, to remove a
- *                                    suppressed newsletter address again
+ *                                    suppressed newsletter address again and to
+ *                                    put back an e-mail suppression
+ *   WHATSAPP_RECIPIENT_HASH_KEYS     the ring of the application, to put back a
+ *                                    WhatsApp suppression
  *
  * Exit code 0: nothing is left open. 2: entries are held, have no usable actor,
  * name a tenant the restore does not have, or have to be checked or repeated by
@@ -40,6 +43,7 @@ import {
   isCredentialChangeKind,
   isRevocationKind,
   isStopKind,
+  isSuppressionKind,
   parseErasureList
 } from "../src/lib/retention/erasure-list";
 import {
@@ -400,6 +404,12 @@ async function main(): Promise<number> {
   if (!list.entries.some((entry) => isStopKind(entry.kind))) {
     console.log(
       "NOTE: the list holds no opt-out and no processing restriction. A list written before sql/1580 never does: then review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
+  if (!list.entries.some((entry) => isSuppressionKind(entry.kind))) {
+    console.log(
+      "NOTE: the list holds no e-mail or WhatsApp suppression. A list written before sql/1700 never does: then review them by hand (restore drill, section 5, step 8)."
     );
   }
 

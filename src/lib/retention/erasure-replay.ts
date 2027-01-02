@@ -12,7 +12,8 @@
  * A final revocation of access (ADR-0208) takes the same path. In the outcomes,
  * `erased` then means revoked. So does a change of a password or second factor
  * (ADR-0209): the old one is taken away. And of an opt-out or a processing
- * restriction (ADR-0210): `erased` then means stopped again.
+ * restriction (ADR-0210): `erased` then means stopped again. That includes an
+ * entry of the e-mail or WhatsApp suppression list, put back under its hash.
  */
 import { listModules } from "../../modules";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
@@ -23,6 +24,8 @@ import {
   replayNewsletterStop
 } from "../../modules/newsletter/application/subscriber-stop-replay";
 import { replayWhatsappConsentWithdrawal } from "../../modules/whatsapp-delivery/application/whatsapp-consent-replay";
+import { replayEmailSuppression } from "../../modules/email/application/suppression-directory";
+import { replayWhatsappSuppression } from "../../modules/whatsapp-delivery/application/whatsapp-suppression-replay";
 import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
 import { anonymizeLead } from "../../modules/crm-leads/application/lead-directory";
@@ -59,11 +62,13 @@ import {
   isRepeatableKind,
   isRevocationKind,
   isStopKind,
+  isSuppressionKind,
   type CredentialChangeKind,
   type ErasureEntry,
   type ErasureKind,
   type RevocationKind,
-  type StopKind
+  type StopKind,
+  type SuppressionKind
 } from "./erasure-list";
 
 export const REPLAY_OUTCOMES = [
@@ -416,6 +421,26 @@ async function replayCredential(
   return "erased";
 }
 
+function replaySuppression(
+  tx: Bun.SQL,
+  entry: ErasureEntry,
+  kind: SuppressionKind,
+  actor: string,
+  env: NodeJS.ProcessEnv
+): Promise<"stopped" | "already" | "manual"> {
+  const suppression = {
+    id: entry.id!,
+    recipientHash: entry.recipientHashes!,
+    blocksSecurity: kind.endsWith("_all"),
+    suppressedAt: entry.executedAt
+  };
+
+  // The e-mail ring is the one the command installed, as for any write there.
+  return kind.startsWith("email_")
+    ? replayEmailSuppression(tx, entry.tenantId, actor, suppression)
+    : replayWhatsappSuppression(tx, entry.tenantId, actor, suppression, env);
+}
+
 async function replayStop(
   { tx, entry, actor, correlationId }: Replay,
   kind: StopKind,
@@ -427,6 +452,12 @@ async function replayStop(
     "stopped" | "already" | "missing" | "held" | "held_withdrawn" | "manual";
 
   switch (kind) {
+    case "email_suppressed_all":
+    case "email_suppressed_except_security":
+    case "whatsapp_suppressed_all":
+    case "whatsapp_suppressed_except_security":
+      outcome = await replaySuppression(tx, entry, kind, actor, env);
+      break;
     case "newsletter_unsubscribed":
     case "newsletter_suppressed":
       outcome = await replayNewsletterStop(
@@ -737,6 +768,14 @@ export async function replayErasures(
     if (outcome === "manual" && entry.kind === "newsletter_removed") {
       report.notes.push(
         `line ${entry.line}: not removed, the address is suppressed here and EMAIL_RECIPIENT_HASH_KEYS is missing or unusable, set it and run again`
+      );
+    } else if (outcome === "manual" && isSuppressionKind(entry.kind)) {
+      const ring = entry.kind.startsWith("email_")
+        ? "the ring EMAIL_RECIPIENT_HASH_KEYS"
+        : "the ring WHATSAPP_RECIPIENT_HASH_KEYS";
+
+      report.notes.push(
+        `line ${entry.line}: not put back, the key of this entry is not in ${ring}, set it and run again`
       );
     } else if (outcome === "manual" && isStopKind(entry.kind)) {
       report.notes.push(
