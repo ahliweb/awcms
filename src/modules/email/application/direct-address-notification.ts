@@ -71,10 +71,12 @@ import {
 } from "./security-mail-grant";
 import { fetchTenantMailLocale, toMailLocale } from "./tenant-mail-locale";
 
-export type EnqueueDirectAddressResult = {
-  /** `false` when the tenant has no ACTIVE template for the key, or the address is suppressed. */
-  enqueued: boolean;
-};
+/**
+ * `enqueued: false` when the tenant has no ACTIVE template for the key, or the
+ * address is suppressed. `messageId` names the queue row.
+ */
+export type EnqueueDirectAddressResult =
+  { enqueued: true; messageId: string } | { enqueued: false };
 
 export async function enqueueDirectAddressEmail(
   tx: Bun.SQL,
@@ -140,7 +142,7 @@ export async function enqueueDirectAddressEmail(
   // Issue #1160: the purpose is recorded (an invitation is `security`), and the
   // sender is always the deployment sender (ADR-0151 Q7) — this path takes no
   // sender at all, and the database refuses a tenant sender on security mail.
-  await tx`
+  const [message] = (await tx`
     INSERT INTO awcms_email_messages
       (tenant_id, correlation_id, category, template_key, to_address,
        to_address_hash, to_address_masked, subject, variables, priority,
@@ -150,9 +152,10 @@ export async function enqueueDirectAddressEmail(
        ${normalized}, ${hashes.primary}, ${maskIdentifierValue(normalized)},
        ${rendered.subject}, ${variables}::jsonb, 'high',
        ${purposeForEmailCategory(templateKey)}, ${mailLocale})
-  `;
+    RETURNING id
+  `) as { id: string }[];
 
-  return { enqueued: true };
+  return { enqueued: true, messageId: message!.id };
 }
 
 /**
@@ -178,4 +181,28 @@ export async function cancelQueuedDirectAddressEmail(
   `) as { id: string }[];
 
   return rows.length;
+}
+
+/**
+ * Cancels one mail by its queue row, when it still waits. `false`: it is being
+ * sent, was sent, or the row is gone. The template is part of the match, so a
+ * caller cannot cancel a mail of another kind. Needs no address and no key.
+ */
+export async function cancelQueuedDirectAddressEmailById(
+  tx: Bun.SQL,
+  tenantId: string,
+  templateKey: string,
+  messageId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    UPDATE awcms_email_messages
+    SET status = 'cancelled', next_attempt_at = null
+    WHERE tenant_id = ${tenantId}
+      AND id = ${messageId}
+      AND template_key = ${templateKey}
+      AND status IN ('queued', 'retry_wait')
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length > 0;
 }

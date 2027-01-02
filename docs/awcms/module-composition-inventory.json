@@ -107,7 +107,13 @@
         "domain_event_runtime"
       ],
       "capabilitiesProvided": [],
-      "capabilitiesConsumed": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "direct_address_mail",
+          "providedBy": "email",
+          "optional": true
+        }
+      ],
       "permissionCount": 8,
       "navigationCount": 1,
       "jobCount": 1,
@@ -246,7 +252,8 @@
       "capabilitiesProvided": [
         "auth_notification",
         "workflow_notification",
-        "erasure_notice_mail"
+        "erasure_notice_mail",
+        "direct_address_mail"
       ],
       "capabilitiesConsumed": [
         {

@@ -102,6 +102,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // `data_lifecycle` (Issue #2405): whether a notice about an automatic erasure can go
     // to an address. First assigned number.
     erasure_notice_mail: "1.0.0",
+    // direct_address_mail is provided by `email` and consumed, optionally, by
+    // `comments` (Issue #2592): one transactional mail to a typed address. First
+    // assigned number.
+    direct_address_mail: "1.0.0",
     // staff_availability is provided by `hr_workforce` (Issue #946, ADR-0132) and
     // consumed, optionally, by `booking` (Issue #949). First assigned number.
     staff_availability: "1.0.0",

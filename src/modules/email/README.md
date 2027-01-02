@@ -123,7 +123,12 @@ three `hr.attendance_correction_{applied,rejected,cancelled}` categories
 (`userName`, `employeeName`, `correctionDate`; never a reason) that
 `hr_workforce` sends through the `workflow_notification` capability this module
 now provides (`application/workflow-notification-port-adapter.ts`, subject
-rendered in the tenant's default locale). A module
+rendered in the tenant's default locale). `comments.reply_confirmation`
+(`confirmUrl`, `unsubscribeUrl`, `siteName`, #2592) is the confirmation mail of
+a comment reply subscription, queued for an address without an account through
+the `direct_address_mail` capability
+(`application/direct-address-mail-adapter.ts`), which also cancels the mails
+that still wait for one address. A module
 declares its own `derived.<name>` category in its descriptor
 (`emailTemplateCategories`, ADR-0164), resolved on demand in every process
 including `email:dispatch`; an undeclared category is rejected at create

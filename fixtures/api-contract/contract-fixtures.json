@@ -1,14 +1,14 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "948e4a9bf06250f3ed98d2cd37cb58272135bebffeaa8ab2588bf128254272e3",
-  "contentSha256": "a9884bc7eb391eb8fcdbc0cc885d30049890378f0ae256e012a1106ecb105ecf",
+  "contractSha256": "628041b2df8058a3c2a105a83f3b5757f9d531bcdc8b186277ec0588026a3952",
+  "contentSha256": "cd4827d3af05dcaaa88ef0fe9dbe7a6c2f2b025c18e5dcc998c4a9ba5348e88c",
   "summary": {
-    "operations": 866,
-    "fixtures": 2274,
-    "declared": 161,
-    "generated": 2113,
-    "skipped": 9
+    "operations": 868,
+    "fixtures": 2278,
+    "declared": 163,
+    "generated": 2115,
+    "skipped": 11
   },
   "sharedResponses": {
     "BadRequest": {
@@ -14587,6 +14587,80 @@
           "note": "example"
         }
       }
+    },
+    "POST /api/v1/comments/subscriptions/confirm": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "message": "If that link was still valid, the subscription is now confirmed."
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "413": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "confirmCommentReplySubscription"
+    },
+    "POST /api/v1/comments/subscriptions/unsubscribe": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "message": "If that link was valid, no more mail goes out for it."
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "413": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "unsubscribeCommentReplySubscription"
     },
     "PATCH /api/v1/comments/{id}": {
       "responses": {
@@ -54459,6 +54533,16 @@
       "operation": "GET /api/v1/whatsapp/webhooks/meta/{token}",
       "slot": "200",
       "reason": "media type text/plain is not JSON"
+    },
+    {
+      "operation": "POST /api/v1/comments/subscriptions/confirm",
+      "slot": "request",
+      "reason": "no placeholder satisfies pattern ^[A-Za-z0-9_-]{43}$"
+    },
+    {
+      "operation": "POST /api/v1/comments/subscriptions/unsubscribe",
+      "slot": "request",
+      "reason": "no placeholder satisfies pattern ^[A-Za-z0-9_-]{43}$"
     },
     {
       "operation": "POST /api/v1/hr-payroll/periods",

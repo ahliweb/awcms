@@ -138,6 +138,10 @@ export const ALLOWED_PUBLIC_OPERATIONS = new Set([
   "submitPublicCommentReply",
   "reportPublicComment",
   "requestPublicCommentDeletion",
+  // Issue #2592: the confirm and unsubscribe links of a comment reply
+  // subscription. The token is the authority; there is no session.
+  "confirmCommentReplySubscription",
+  "unsubscribeCommentReplySubscription",
   // Password recovery (Wave 2 delta auth, adapted from awcms-micro Issue #496)
   // — unauthenticated by definition: the caller cannot sign in, which is the
   // entire premise of the flow. Requiring a session would make it unusable for

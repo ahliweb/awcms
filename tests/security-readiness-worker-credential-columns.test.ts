@@ -96,6 +96,8 @@ describe("credential column list (static)", () => {
       "awcms_oidc_auth_requests.nonce",
       "awcms_principal_mfa_factors.enrollment_binding_hash",
       "awcms_comments_reply_subscriptions.subscriber_email_encrypted",
+      "awcms_comments_reply_subscriptions.confirmation_token_hash",
+      "awcms_comments_reply_subscriptions.previous_unsubscribe_token_hashes",
       "awcms_profile_identifiers.value_hash",
       "awcms_procurement_supplier_identifiers.value_hash"
     ]) {
@@ -278,7 +280,7 @@ describe("sql/304 (static)", () => {
     }
   });
 
-  test("every column list in the migration, with what sql/1210, sql/1230, sql/1290, sql/1300 and sql/1310 add, equals the pinned WORKER_COLUMN_GRANTS list", () => {
+  test("every column list in the migration, with what sql/1210, sql/1230, sql/1290, sql/1300, sql/1310 and sql/2100 add, equals the pinned WORKER_COLUMN_GRANTS list", () => {
     // Issue #2434: the columns that say whether an old row is still in force.
     const added = [
       "1210_awcms_age_purge_spares_live_rows.sql",
@@ -288,7 +290,9 @@ describe("sql/304 (static)", () => {
       // Issue #2463: the invited address of an invitation nobody accepted.
       "1300_awcms_invitation_purge_reads_the_invited_address.sql",
       // Issue #2463: the address of a newsletter subscriber.
-      "1310_awcms_record_purges_read_who_a_row_is_about.sql"
+      "1310_awcms_record_purges_read_who_a_row_is_about.sql",
+      // Issue #2592: when a reply subscription was ended.
+      "2100_awcms_comments_reply_subscriptions_confirm_unsubscribe.sql"
     ]
       .map((file) => readFileSync(path.join(repoRoot, "sql", file), "utf8"))
       .join("\n");

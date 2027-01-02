@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:24b09edc7690276ec0f619b098f10f2e274beee30375fab5c05db1eca1c2633d -->
+<!-- i18n-source-hash: sha256:2f123cc27951966289326a2dd89a629b18a6557c9b18d7316fb4b2890e562a22 -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -85,6 +85,13 @@ lagi.
    `support` yang diulang juga membuat kontak `started` menjadi `stopped`; selain
    itu kontak mempertahankan keadaan hasil pemulihannya, dan setiap pengiriman
    membaca buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
+9. Langganan balasan komentar yang diakhiri (Issue #2592; diterima pemilik repositori pada 2027-01-02) dicatat oleh
+   `sql/2100` sebagai `comment_reply_unsubscribed`, seperti setiap penghentian
+   baru. Entrinya hanya menyebut baris langganan, tanpa alamat dan tanpa hash
+   alamat. Replay mengakhiri baris itu lagi dan menghapus alamatnya; baris yang
+   tidak ada di basis data hasil pemulihan tidak punya tujuan kirim (bagian 6).
+   Konfirmasi tidak didaftar: pemulihan bisa menghilangkannya, tidak pernah
+   mengembalikannya.
 
 ## Alternatif
 
@@ -116,6 +123,5 @@ lagi.
 - Supresi surel tanpa kunci yang ditambahkan setelah cadangan tidak diulang.
 - Belum diulang, masih ditinjau manual (#2437): endpoint bot Telegram yang
   dicabut, langganan push yang dihapus, dan penghentian tindak lanjut CRM.
-- Langganan balasan komentar belum punya aksi berhenti berlangganan, jadi tidak
-  ada yang perlu diulang. Perubahan yang menambahkannya harus mencatatnya di buku
-  catatan.
+- Langganan balasan komentar yang dikonfirmasi setelah cadangan dibuat menjadi
+  belum terkonfirmasi lagi setelah pemulihan, dan harus dikonfirmasi ulang.

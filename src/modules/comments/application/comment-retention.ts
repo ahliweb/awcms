@@ -14,7 +14,8 @@
  *      active legal hold (legal hold overrides retention, ADR-0037).
  *   2. `purgeUnconfirmedReplySubscriptions` — deletes double-opt-in subscriptions
  *      never confirmed within the confirmation window (they can never be used to
- *      notify, so retaining a recipient reference serves no purpose).
+ *      notify, so retaining a recipient reference serves no purpose). A row ended
+ *      by its unsubscribe link is not one of them (Issue #2592).
  *
  * A registered author whose processing is restricted is skipped by pass 1
  * (Issue #2463, ADR-0203): while a request is `requested` or `applied`, the
@@ -166,6 +167,9 @@ export async function purgeUnconfirmedReplySubscriptions(
       SELECT id FROM awcms_comments_reply_subscriptions
       WHERE tenant_id = ${tenantId}
         AND confirmed = false
+        -- An ended row stays: it holds no address, and it keeps the public
+        -- form from starting mail to that address again (Issue #2592).
+        AND ended_at IS NULL
         AND created_at < ${cutoff}
       ORDER BY created_at
       LIMIT ${batchLimit}
@@ -245,6 +249,7 @@ export async function previewCommentsRetention(
     FROM awcms_comments_reply_subscriptions
     WHERE tenant_id = ${tenantId}
       AND confirmed = false
+      AND ended_at IS NULL
       AND created_at < ${subscriptionCutoff}
   `) as { count: number }[];
 

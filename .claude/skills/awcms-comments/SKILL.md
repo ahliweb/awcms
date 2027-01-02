@@ -1,6 +1,6 @@
 ---
 name: awcms-comments
-description: The comments module HAS ALREADY been ported into this repo (from awcms-micro Issue #271 / ADR-0032, here ADR-0041; migrations `sql/066` schema + `sql/067` permissions, Wave-1 of `docs/awcms/absorb-awcms-micro-roadmap.md`). Moderation-first per-tenant comments on PUBLISHED & public resources — `type: domain`, deps `[tenant_admin, identity_access, module_management, profile_identity, domain_event_runtime]` (the last three added in #251 — they were already imported without being declared), 7 `awcms_comments_*` tables with ENABLE+FORCE RLS, the `commentableResources` contribution seam (`MODULE_CONTRACT_VERSION` 2.3.0), 10 `/api/v1/comments/*` routes (6 of them PUBLIC and unauthenticated), the `/admin/comments` admin screen, the `bun run comments:retention` job, and the `bun run comments:resources:check` gate. Use when adding a resource type that may be commented on, changing policy/moderation/anti-abuse, or working on follow-ups (the reply-notification dispatcher, the public form component, Turnstile enforcement). WARNING: this is a public unauthenticated WRITE surface — read §Security spine before touching anything.
+description: The comments module HAS ALREADY been ported into this repo (from awcms-micro Issue #271 / ADR-0032, here ADR-0041; migrations `sql/066` schema + `sql/067` permissions, Wave-1 of `docs/awcms/absorb-awcms-micro-roadmap.md`). Moderation-first per-tenant comments on PUBLISHED & public resources — `type: domain`, deps `[tenant_admin, identity_access, module_management, profile_identity, domain_event_runtime]` (the last three added in #251 — they were already imported without being declared), 7 `awcms_comments_*` tables with ENABLE+FORCE RLS, the `commentableResources` contribution seam (`MODULE_CONTRACT_VERSION` 2.3.0), 12 `/api/v1/comments/*` routes (8 of them PUBLIC and unauthenticated), the `/admin/comments` admin screen, the `bun run comments:retention` job, and the `bun run comments:resources:check` gate, confirm/unsubscribe links for reply subscriptions (#2592). Use when adding a resource type that may be commented on, changing policy/moderation/anti-abuse, or working on follow-ups (the reply-notification dispatcher, the public form component, Turnstile enforcement). WARNING: this is a public unauthenticated WRITE surface — read §Security spine before touching anything.
 ---
 
 🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](SKILL.id.md)
@@ -13,15 +13,15 @@ Follow `src/modules/comments/README.md` and
 
 ## The first thing you must understand
 
-This is a **public, unauthenticated WRITE surface**. Six of the ten routes
+This is a **public, unauthenticated WRITE surface**. Eight of the twelve routes
 have no session at all, and that is **deliberate** (an article reader who leaves
 a comment genuinely has no account). What holds it back is not authentication, so
 before changing anything on the public path, ask: _what stops an anonymous
 stranger from using this to store markup, enumerate unpublished content,
 or flood the queue?_
 
-Those six public operations are listed explicitly in `ALLOWED_PUBLIC_OPERATIONS`
-(`scripts/api-spec-check.ts`) together with their justification. **Adding a seventh
+Those eight public operations are listed explicitly in `ALLOWED_PUBLIC_OPERATIONS`
+(`scripts/api-spec-check.ts`) together with their justification. **Adding a ninth
 public operation will turn `api:spec:check` red** until you write the justification there —
 that is a deliberate review gate, not an annoyance.
 
@@ -68,6 +68,7 @@ place allowed to call `listModules()`. Everything in `domain/` and
    a tenant-salted hash. **Never** add a column that stores the raw
    address.
 6. **RLS.** All seven tables are `ENABLE` **and** `FORCE`. A new table must have both.
+7. **Mailable rows.** Mail only a row with `confirmed = true` and `ended_at IS NULL`.
 
 ## Traps already found (do not repeat them)
 
@@ -105,6 +106,9 @@ bun run comments:retention         # anonymize sweep + purge of unconfirmed subs
 
 ## Not there yet (do not claim it is)
 
+- **Confirm and unsubscribe exist (Issue #2592)**, as a confirmation mail and
+  two token routes; read the module README §Reply subscriptions before writing
+  any sender (§Security spine, item 7).
 - **The reply-notification dispatcher.** The events are published
   (`awcms.comments.reply.created`, `awcms.comments.comment.approved`); the email
   consumer that resolves the encrypted recipient and sends **has not been

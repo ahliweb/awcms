@@ -16915,3 +16915,63 @@ msgstr ""
 
 msgid "Could not save the theme. Please try again."
 msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Reply notifications"
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "You choose: nothing is sent to an address that did not confirm."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "This link is not complete or not valid."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Confirm your subscription"
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Press the button to confirm that this address may get notifications about replies to your comment."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Confirm subscription"
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "If the link was still valid, your subscription is confirmed."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Stop reply notifications"
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Press the button to end this subscription and remove your address from it."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Unsubscribe"
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "If the link was valid, the subscription has ended."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Please wait…"
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "Too many attempts. Please wait a few minutes and try again."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "The request did not go through. Please try again."
+msgstr ""
+
+msgctxt "comment_subscription"
+msgid "This page needs JavaScript."
+msgstr ""

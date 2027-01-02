@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 544   |
+| Migrations                          | 545   |
 | `awcms_*` tables                    | 331   |
 | Tables with `FORCE` RLS             | 308   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1594  |
-| Route files                         | 813   |
+| Test files                          | 1597  |
+| Route files                         | 816   |
 | ADR                                 | 424   |
 
 ### Modules
@@ -610,6 +610,7 @@
 | 542 | `sql/1911_awcms_sync_node_keys_permissions.sql`                           |
 | 543 | `sql/2000_awcms_hr_payroll_payslips_schema.sql`                           |
 | 544 | `sql/2001_awcms_hr_payroll_payslip_permissions.sql`                       |
+| 545 | `sql/2100_awcms_comments_reply_subscriptions_confirm_unsubscribe.sql`     |
 
 ### Tables & Row-Level Security
 
@@ -951,18 +952,18 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1044       |
+| `(root)`      | 1046       |
 | `e2e`         | 67         |
-| `integration` | 481        |
+| `integration` | 482        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 668   |
+| `/api/v1/**`    | 670   |
 | `/admin/**`     | 113   |
-| publik / anonim | 32    |
+| publik / anonim | 33    |
 
 <!-- END GENERATED: repo-inventory -->
 

@@ -33,7 +33,7 @@ const DIGEST_PROVIDERS: Readonly<Record<string, string>> = {
   "src/modules/comments/domain/timing-token.ts":
     "HMAC of the anti-spam timing token",
   "src/modules/comments/application/reply-subscription.ts":
-    "hash of the 32-byte random unsubscribe token, not an address"
+    "hash of the 32-byte random link tokens, not an address"
 };
 
 const DIGEST =

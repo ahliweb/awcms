@@ -1,0 +1,184 @@
+---
+/**
+ * The page behind the confirm and unsubscribe links of a reply subscription
+ * (Issue #2592).
+ *
+ * Opening it does nothing: mail scanners fetch links. The button posts to
+ * `POST /api/v1/comments/subscriptions/{confirm,unsubscribe}`.
+ *
+ * The token is in the URL fragment, which the browser does not send, so the
+ * server never sees it and no log holds it; the script reads it. `action` and
+ * `tenant` are not secrets and come in the query.
+ *
+ * The language is the visitor's (cookie, then `Accept-Language`). The page reads
+ * no database, so it says nothing about which tenants or links exist.
+ */
+import "../styles/tokens.css";
+import "../styles/motion.css";
+import "../styles/auth.css";
+import AuthBrandPanel from "../components/AuthBrandPanel.astro";
+import { resolveProductIdentity } from "../lib/product-identity";
+import { getTranslatorFor } from "../lib/i18n";
+import { resolveAuthPageLocale } from "../lib/i18n/auth-page-locale";
+
+const locale = await resolveAuthPageLocale({
+  cookies: Astro.cookies,
+  request: Astro.request,
+  tenantId: null
+});
+const { tx } = getTranslatorFor(locale);
+const identity = resolveProductIdentity(process.env);
+
+const action = Astro.url.searchParams.get("action");
+const tenantCode = Astro.url.searchParams.get("tenant") ?? "";
+const invalidLink = tx(
+  "comment_subscription",
+  "This link is not complete or not valid."
+);
+
+const view =
+  action === "confirm"
+    ? {
+        heading: tx("comment_subscription", "Confirm your subscription"),
+        explanation: tx(
+          "comment_subscription",
+          "Press the button to confirm that this address may get notifications about replies to your comment."
+        ),
+        button: tx("comment_subscription", "Confirm subscription"),
+        done: tx(
+          "comment_subscription",
+          "If the link was still valid, your subscription is confirmed."
+        )
+      }
+    : action === "unsubscribe"
+      ? {
+          heading: tx("comment_subscription", "Stop reply notifications"),
+          explanation: tx(
+            "comment_subscription",
+            "Press the button to end this subscription and remove your address from it."
+          ),
+          button: tx("comment_subscription", "Unsubscribe"),
+          done: tx(
+            "comment_subscription",
+            "If the link was valid, the subscription has ended."
+          )
+        }
+      : null;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>
+      {view?.heading ?? invalidLink} · {identity.productName}
+    </title>
+  </head>
+  <body class="auth-body">
+    <main class="auth">
+      <AuthBrandPanel
+        locale={locale}
+        headline={tx("comment_subscription", "Reply notifications")}
+        subline={tx(
+          "comment_subscription",
+          "You choose: nothing is sent to an address that did not confirm."
+        )}
+      />
+      <div class="auth-form-panel">
+        <div class="auth-card">
+          <div class="auth-head">
+            <h1 class="auth-title">
+              {view?.heading ??
+                tx("comment_subscription", "Reply notifications")}
+            </h1>
+            {view && <p class="auth-subtitle">{view.explanation}</p>}
+          </div>
+
+          {view && tenantCode ? (
+            <>
+              <button
+                type="button"
+                id="subscription-action"
+                class="auth-submit"
+                data-action={action}
+                data-tenant={tenantCode}
+                data-msg-busy={tx("comment_subscription", "Please wait…")}
+                data-msg-done={view.done}
+                data-msg-invalid={invalidLink}
+                data-msg-rate-limited={tx(
+                  "comment_subscription",
+                  "Too many attempts. Please wait a few minutes and try again."
+                )}
+                data-msg-network={tx(
+                  "comment_subscription",
+                  "The request did not go through. Please try again."
+                )}
+              >
+                {view.button}
+              </button>
+              <p id="subscription-result" role="status" aria-live="polite" />
+              <noscript>
+                <p class="auth-error">
+                  {tx("comment_subscription", "This page needs JavaScript.")}
+                </p>
+              </noscript>
+            </>
+          ) : (
+            <p class="auth-error" role="alert">
+              {invalidLink}
+            </p>
+          )}
+        </div>
+      </div>
+    </main>
+
+    <script>
+      import { lockElement, onAction } from "../lib/ui/admin-form-client";
+
+      onAction("#subscription-action", async (button) => {
+        const result = document.getElementById("subscription-result")!;
+        const messages = button.dataset;
+        const token = new URLSearchParams(location.hash.slice(1)).get("token");
+
+        if (!token) {
+          result.textContent = messages.msgInvalid!;
+          return;
+        }
+
+        const unlock = lockElement(button, messages.msgBusy!);
+        let status = 0;
+
+        try {
+          const response = await fetch(
+            `/api/v1/comments/subscriptions/${messages.action}`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ tenantCode: messages.tenant, token })
+            }
+          );
+          status = response.status;
+        } catch {
+          status = 0;
+        }
+
+        unlock();
+
+        if (status === 200) {
+          result.textContent = messages.msgDone!;
+          button.hidden = true;
+        } else if (status === 400) {
+          result.textContent = messages.msgInvalid!;
+        } else if (status === 429) {
+          result.textContent = messages.msgRateLimited!;
+        } else {
+          result.textContent = messages.msgNetwork!;
+        }
+      });
+    </script>
+  </body>
+</html>

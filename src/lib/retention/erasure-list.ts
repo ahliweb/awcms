@@ -67,6 +67,8 @@ export const STOP_KINDS = [
   "whatsapp_consent_withdrawn",
   "processing_restriction_requested",
   "processing_restriction_applied",
+  // Issue #2592: a reply subscription ended by its link, named by its record id.
+  "comment_reply_unsubscribed",
   ...SUPPRESSION_KINDS,
   ...TELEGRAM_STOP_KINDS
 ] as const;

@@ -188,5 +188,17 @@ export const DEFAULT_EMAIL_TEMPLATES: readonly DefaultEmailTemplate[] = [
       en: "Hi {{userName}},\n\n{{providerName}} no longer accepts the authorization of the account {{accountName}}. Messages and comments on this account cannot be answered from here until someone authorizes it again.\n\n{{providerName}} has to be authorized again for this account. Its page under Channel accounts in the admin area shows what to do. If the account should stay disconnected, disconnect it there and also remove the app in the settings of {{providerName}}.",
       id: "Halo {{userName}},\n\n{{providerName}} tidak lagi menerima otorisasi akun {{accountName}}. Pesan dan komentar di akun ini tidak dapat dijawab dari sini sampai seseorang memberi otorisasi lagi.\n\n{{providerName}} harus diberi otorisasi lagi untuk akun ini. Halaman akun ini di bawah Akun kanal pada area admin menunjukkan apa yang perlu dilakukan. Jika akun ini memang tidak akan dihubungkan lagi, putuskan di sana dan hapus juga aplikasinya di pengaturan {{providerName}}."
     }
+  },
+  {
+    templateKey: "comments.reply_confirmation",
+    name: "Confirm reply notifications",
+    subjectTemplate: {
+      en: "Confirm reply notifications for {{siteName}}",
+      id: "Konfirmasi pemberitahuan balasan di {{siteName}}"
+    },
+    textBodyTemplate: {
+      en: "Someone, probably you, asked for an e-mail about replies to a comment on {{siteName}} with this address.\n\nTo confirm, open this link within 24 hours and press the button:\n{{confirmUrl}}\n\nIf you did not ask, do nothing: without a confirmation nothing else is sent. To end the request now:\n{{unsubscribeUrl}}",
+      id: "Seseorang, kemungkinan Anda, meminta surel tentang balasan atas komentar di {{siteName}} dengan alamat ini.\n\nUntuk mengonfirmasi, buka tautan ini dalam 24 jam lalu tekan tombolnya:\n{{confirmUrl}}\n\nJika Anda tidak memintanya, abaikan saja: tanpa konfirmasi tidak ada surel lain yang dikirim. Untuk mengakhiri permintaan ini sekarang:\n{{unsubscribeUrl}}"
+    }
   }
 ];
