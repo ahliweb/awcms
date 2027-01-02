@@ -529,13 +529,32 @@ describe("catalog analyser", () => {
         executeGrantees: ["owner", "awcms_app", "awcms_worker"],
         ...overrides
       });
+    const COUNT = "public.awcms_hr_payroll_count()";
+    const listedOwner = [{ role: "owner", functions: [COUNT], relations: {} }];
     const run = (
       fns: CatalogSnapshot["functions"],
-      allow: readonly string[] = []
+      allow: readonly string[] = [],
+      definerOwnerGrants = listedOwner
     ) =>
       analysePayrollCatalog(snapshot({ functions: fns }), {
-        workerExecuteAllowlist: allow
+        workerExecuteAllowlist: allow,
+        definerOwnerGrants
       }).map((finding) => finding.code);
+
+    test("an overload of an allow-listed name is not covered", () => {
+      expect(
+        run(
+          [worker("awcms_hr_payroll_count", { identity: "p_all boolean" })],
+          [COUNT]
+        )
+      ).toEqual(["payroll-grant"]);
+    });
+
+    test("an allow-listed count owned by a role not listed for it is refused", () => {
+      expect(run([worker("awcms_hr_payroll_count")], [COUNT], [])).toEqual([
+        "payroll-grant"
+      ]);
+    });
 
     test("a worker may not run a non-allow-listed count", () => {
       expect(run([worker("awcms_hr_payroll_count")])).toEqual([
@@ -554,12 +573,9 @@ describe("catalog analyser", () => {
     ])(
       "an allow-listed function returning %s is still refused",
       (_n, shape) => {
-        expect(
-          run(
-            [worker("awcms_hr_payroll_count", shape)],
-            ["awcms_hr_payroll_count"]
-          )
-        ).toEqual(["payroll-grant"]);
+        expect(run([worker("awcms_hr_payroll_count", shape)], [COUNT])).toEqual(
+          ["payroll-grant"]
+        );
       }
     );
 
@@ -567,16 +583,15 @@ describe("catalog analyser", () => {
       "an allow-listed scalar %s count passes",
       (returnType) => {
         expect(
-          run(
-            [worker("awcms_hr_payroll_count", { returnType })],
-            ["awcms_hr_payroll_count"]
-          )
+          run([worker("awcms_hr_payroll_count", { returnType })], [COUNT])
         ).toEqual([]);
       }
     );
 
-    test("the allow-list is empty in the repository", () => {
-      expect(PAYROLL_WORKER_EXECUTE_ALLOWLIST).toEqual([]);
+    test("the allow-list of the repository names the one purge signature that returns a count", () => {
+      expect(PAYROLL_WORKER_EXECUTE_ALLOWLIST).toEqual([
+        "public.awcms_hr_payroll_purge_retired_payout_accounts(p_tenant_id uuid, p_limit integer, p_dry_run boolean)"
+      ]);
     });
   });
 

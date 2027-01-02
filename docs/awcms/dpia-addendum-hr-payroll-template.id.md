@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-addendum-hr-payroll-template.md)
 
-<!-- i18n-source-hash: sha256:e5caa55f3055ec48662a2612fa142e9f0c9829044a25b44407b21853e5654832 -->
+<!-- i18n-source-hash: sha256:ddd9aaad65a2df5e59270db4ed82a41046ee92606772d10dd522ac1c765cabd2 -->
 
 # Templat adendum DPIA — penggajian HR, satu per deployment (dokumen B)
 
@@ -142,16 +142,16 @@ Masanya diputuskan di ADR-0201, bagian 3. "TB" adalah tahun buku pengendali. Mas
 lebih panjang butuh alasan; yang lebih pendek tidak boleh untuk catatan pajak dan
 pembukuan. **Mekanismenya belum dibangun (#1447).**
 
-| Kelas catatan                              | Masa dan sumber                                                                                   | Mekanisme yang mengakhirinya                              |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Riwayat kompensasi                         | 10 tahun setelah akhir TB saat hubungan kerja berakhir (ADR-0201; batas minimum KUP Pasal 28(11)) | [[pemusnahan dengan berita acara, atau "belum dibangun"]] |
-| Baris run, slip gaji, data pajak           | Sama                                                                                              | [[seperti di atas]]                                       |
-| Rekening pembayaran (setelah dipensiunkan) | [[masa dan alasannya, ditetapkan pengendali; belum diputuskan di ADR-0201]]                       | [[seperti di atas]]                                       |
-| Akrual komisi                              | Sama                                                                                              | [[seperti di atas]]                                       |
-| Baris kehadiran mentah                     | 10 tahun setelah akhir TB baris itu; jumlah yang dipakai sebuah run tetap ada di barisnya         | [[seperti di atas]]                                       |
-| Cadangan yang memuat hal di atas           | [[hari; bawaan 14]], lalu kedaluwarsa; penghapusan diputar ulang setelah pemulihan                | [[siapa memutar ulang daftarnya, dan bagaimana]]          |
-| Baris audit pembukaan atau ekspor gaji     | 5 tahun                                                                                           | [[seperti di atas]]                                       |
-| Baris audit lain                           | 730 hari                                                                                          | Pemusnahan yang sudah ada                                 |
+| Kelas catatan                              | Masa dan sumber                                                                                                                                               | Mekanisme yang mengakhirinya                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Riwayat kompensasi                         | 10 tahun setelah akhir TB saat hubungan kerja berakhir (ADR-0201; batas minimum KUP Pasal 28(11))                                                             | [[pemusnahan dengan berita acara, atau "belum dibangun"]] |
+| Baris run, slip gaji, data pajak           | Sama                                                                                                                                                          | [[seperti di atas]]                                       |
+| Rekening pembayaran (setelah dipensiunkan) | [[selama catatan penggajian yang memakai rekening itu; 180 hari untuk yang tidak pernah membayar siapa pun (ADR-0201); masa lebih panjang memerlukan alasan]] | [[seperti di atas]]                                       |
+| Akrual komisi                              | Sama                                                                                                                                                          | [[seperti di atas]]                                       |
+| Baris kehadiran mentah                     | 10 tahun setelah akhir TB baris itu; jumlah yang dipakai sebuah run tetap ada di barisnya                                                                     | [[seperti di atas]]                                       |
+| Cadangan yang memuat hal di atas           | [[hari; bawaan 14]], lalu kedaluwarsa; penghapusan diputar ulang setelah pemulihan                                                                            | [[siapa memutar ulang daftarnya, dan bagaimana]]          |
+| Baris audit pembukaan atau ekspor gaji     | 5 tahun                                                                                                                                                       | [[seperti di atas]]                                       |
+| Baris audit lain                           | 730 hari                                                                                                                                                      | Pemusnahan yang sudah ada                                 |
 
 | Pertanyaan                                                       | Isian                    |
 | ---------------------------------------------------------------- | ------------------------ |

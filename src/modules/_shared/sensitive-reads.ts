@@ -355,6 +355,8 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
       "the data-access layer of the ledger (writes and reads alike). Its read entry points, listAccruals and getAccrual, are called by the accruals GET routes AND by the POST accrue route (which returns the stored accrual on a replay); each of those call sites calls recordSensitiveRead for hr_commission.accruals.read (and no other file may import those functions: PAYROLL_READ_FUNCTION_IMPORTS, Issue #1015): the GETs always, the POST on both its replayed branch and its Idempotency-Key replay (tests/hr-commission-read-audit.test.ts)",
     "src/modules/_shared/payroll-data-boundary.ts":
       "the boundary's own definition: it names the payroll tables in comments and in PAYROLL_REQUIRED_TABLES so the catalog layer can assert they exist (Issue #1077, M1). It has no imports and runs no query, so it reads no row",
+    "scripts/lib/payroll-retention-role-guards.ts":
+      "the readiness pin of the role that purges retired payout accounts (Issue #959): it compares pg_catalog ACLs with a list of table and column NAMES and reads no row of a payroll table",
     "scripts/security-readiness.ts":
       "the operator readiness report. It names the ledger in a grants table and in reportSelfSettledCommissionAccruals, which selects ONLY accrual ids (no amount, no beneficiary, no status) per active tenant under RLS to flag settlement by the beneficiary themselves (Issue #1019); the output is a count and a capped id list for the operator, not a read of earnings (Issue #1077, M7: scripts are now scanned). It also counts payout accounts per key id (Issue #959): key ids and counts, no account",
     "scripts/data-lifecycle-table-coverage-check.ts":
@@ -367,6 +369,8 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
       "the data-access layer of compensation (Issue #957). Its two reads and its two writes are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the GET routes record the read, the mutation routes return the masked receipt, and a new caller is refused",
     "src/modules/hr-payroll/application/hr-payroll-payout-store.ts":
       "the data-access layer of payout accounts (Issue #959). Its functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS. The list returns the masked number only; the one function that returns the ciphertext is imported by the reveal route alone, which writes its own warning audit row for each number it opens",
+    "src/modules/hr-payroll/application/hr-payroll-payout-retention-job.ts":
+      "the scheduled purge of retired payout accounts that never paid anybody (Issue #959). It calls one database function as awcms_worker, which holds nothing on the table, and gets a count: no row, account or person reaches it",
     "src/modules/hr-payroll/application/hr-payroll-payout-rekey.ts":
       "moves stored payout accounts to another key (Issue #959). A number is in memory between decrypting and encrypting it; the function returns and audits counts only",
     "src/modules/hr-payroll/application/hr-payroll-period-store.ts":

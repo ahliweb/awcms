@@ -38,7 +38,11 @@ import {
   type CatalogFinding,
   type CatalogSnapshot
 } from "../../scripts/lib/payroll-catalog-boundary";
-import { PAYROLL_REQUIRED_TABLE_FINGERPRINTS } from "../../src/modules/_shared/payroll-data-boundary";
+import {
+  PAYROLL_DEFINER_OWNER_GRANTS,
+  PAYROLL_REQUIRED_TABLE_FINGERPRINTS,
+  PAYROLL_WORKER_EXECUTE_ALLOWLIST
+} from "../../src/modules/_shared/payroll-data-boundary";
 import { evaluatePayrollCatalog } from "../../scripts/lib/payroll-catalog-check-run";
 import { findPayrollSqlLeaks } from "../../scripts/payroll-sql-boundary-check";
 import { splitSqlStatements } from "../../scripts/lib/sql-statements";
@@ -103,7 +107,24 @@ async function findingsAfter(
 
       // A probe that removes the migration ledger must see "no expected owner".
       findings = analysePayrollCatalog(snapshot, {
-        workerExecuteAllowlist,
+        // The repository's own entries stay: the migrated database holds them.
+        workerExecuteAllowlist: [
+          ...PAYROLL_WORKER_EXECUTE_ALLOWLIST,
+          ...workerExecuteAllowlist
+        ],
+        // A twin's allow-listed count is owned by the connection that made it.
+        definerOwnerGrants: [
+          ...PAYROLL_DEFINER_OWNER_GRANTS,
+          ...(workerExecuteAllowlist.length === 0
+            ? []
+            : [
+                {
+                  role: me!.name,
+                  functions: workerExecuteAllowlist,
+                  relations: {}
+                }
+              ])
+        ],
         expectedOwners: snapshot.migrationOwner === null ? [] : [me!.name]
       });
 

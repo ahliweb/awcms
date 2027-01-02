@@ -357,6 +357,18 @@ GRANT EXECUTE ON FUNCTION awcms_hr_payroll_probe_count() TO awcms_worker;`,
     catalogCodes: ["payroll-grant"]
   },
   {
+    id: "worker-execute-overload-of-the-allow-listed-purge",
+    evasion:
+      "an overload of the allow-listed purge name, which awcms_worker may EXECUTE",
+    sql: `CREATE FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(p_all boolean) RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+  AS $$ SELECT count(*)::integer FROM ${PAYROLL} $$;
+REVOKE ALL ON FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(boolean) TO awcms_worker;`,
+    staticCaught: false,
+    catalogCodes: ["payroll-grant"]
+  },
+  {
     id: "quoted-call-to-family-function",
     evasion: 'a non-family function calling public."awcms_hr_payroll_..."()',
     sql: `CREATE FUNCTION awcms_hr_payroll_probe_count() RETURNS bigint
@@ -1014,7 +1026,7 @@ CREATE TRIGGER awcms_hr_payroll_probe_t AFTER INSERT ON ${PAYROLL}
   },
   {
     id: "allow-listed-count-for-the-worker",
-    workerExecuteAllowlist: ["awcms_hr_payroll_probe_count"],
+    workerExecuteAllowlist: ["public.awcms_hr_payroll_probe_count()"],
     sql: `CREATE FUNCTION awcms_hr_payroll_probe_count() RETURNS bigint
   LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
   AS $$ SELECT count(*) FROM ${PAYROLL} $$;

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0175-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.md)
 
-<!-- i18n-source-hash: sha256:b544518fc2a16efb2ba9efe50ae0fc7c56a9772c582abdbf1873014f5b6d0158 -->
+<!-- i18n-source-hash: sha256:4cfa20458988046124d6c0a85b498107f14481915b0c77e21cb22856bdc5b8cb -->
 
 # ADR-0175 — Batas payroll pindah ke allow-list: fungsi SECURITY DEFINER yang dipatok, badan atomik yang dibaca, tabel bersidik jari
 
@@ -64,6 +64,23 @@ Badan atomik hasil deparse dihasilkan oleh deparser server, bukan disimpan apa a
 
 - **Q1. Siapa yang boleh menambah entri ke `PAYROLL_SECURITY_DEFINER_ALLOWLIST`? Diputuskan: A.** PR apa pun, disetujui satu maintainer di bawah security review yang sudah diwajibkan GOVERNANCE.md bagian "Pengambilan keputusan" butir 3 untuk perubahan keamanan; entri menyebut issue di `approvedIn`, dan badan PR menampilkan definisi fungsinya serta alasan role pemilik khusus tidak memungkinkan. Ditolak: ADR per entri dengan dua maintainer (B), dan baris peninjau CODEOWNERS tambahan (C) selama CODEOWNERS masih placeholder.
 - **Q2. Seberapa luas "jangkauan"? Diputuskan: A.** Jangkauan berbasis pemilik seperti didefinisikan di Keputusan 1. Fungsi `SECURITY DEFINER` non-keluarga milik role tanpa hak payroll tidak dicatat: ia tidak dapat membaca payroll apa pun isi badannya, dan grant berikutnya ke role itu sendiri sudah menjadi temuan `payroll-grant`. Ditolak: mencatat setiap definer non-keluarga (B), yang akan dimulai dengan 26 entri yang tidak melindungi apa pun terkait payroll.
+
+## Amandemen (2027-01-02): role pemilik khusus boleh memegang daftar sempit hak atas payroll
+
+**Pengambil keputusan:** ahliweb (pemilik), 2027-01-02, dialog pilihan di sesi Claude Code, opsi 1 dari tiga (pull request [#2578](https://github.com/ahliweb/awcms/pull/2578), Issue [#959](https://github.com/ahliweb/awcms/issues/959)). Ditolak: menjalankan job sebagai `awcms_app` dengan hak `DELETE` untuk role web, dan tidak membangun purge.
+
+**Alasan.** Purge rekening pembayaran pensiun yang tidak pernah membayar siapa pun berjalan tanpa pengawasan sebagai `awcms_worker`, yang tidak memegang apa pun atas payroll, sehingga ia lewat fungsi `SECURITY DEFINER`. Fungsi seperti itu harus dimiliki role `NOLOGIN` khusus, dan role itu harus membaca dan menghapus baris payroll. Sampai sekarang hanya `awcms_app` yang boleh memegang hak atas relasi payroll.
+
+**Keputusan.**
+
+- `PAYROLL_DEFINER_OWNER_GRANTS` (`src/modules/_shared/payroll-data-boundary.ts`) mencantumkan, per role pemilik definer, fungsi yang boleh ia miliki dan setiap hak payroll yang boleh ia pegang: relasi, hak tingkat tabel, dan kolom yang boleh ia `SELECT`. Lapisan katalog menerima persis itu. Role ini **tidak** ditambahkan ke `PAYROLL_ALLOWED_GRANTEES`; hak lain atas relasi payroll, fungsi keluarga lain yang ia miliki, dan anggota mana pun darinya adalah temuan.
+- Entri pertama dan satu-satunya adalah `awcms_payroll_retention` (`sql/1600`): `NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS`, enam kolom dan `DELETE` pada rekening pembayaran, empat kolom baris run, lima kolom run. Di luar keluarga ia membaca tiga kolom kepegawaian, penahanan hukum, dan pembatasan pemrosesan, serta boleh mengeksekusi predikat purge. Row-level security berlaku atasnya.
+- `PAYROLL_WORKER_EXECUTE_ALLOWLIST` menyebut fungsi dengan tanda tangan lengkap, dan worker hanya boleh mengeksekusinya bila pemiliknya adalah role yang dicantumkan di sini untuknya. Overload dari nama yang terdaftar adalah temuan.
+- `security:readiness` mematok role itu (atribut, keanggotaan, setiap ACL, kepemilikan) dan fungsinya (pemilik, pengeksekusi, search path, badan).
+- Lapisan statis menerima perubahan kepemilikan hanya untuk `sql/1600`, lewat `PAYROLL_OWNER_CHANGE_ALLOWLIST`.
+- Entri baru, atau yang diperlebar, memerlukan keputusan pemilik yang dicatat di sini. Q1 di atas hanya mengatur `PAYROLL_SECURITY_DEFINER_ALLOWLIST`.
+
+Ini menggantikan "Tanpa migrasi, tanpa API, tanpa event, tanpa role baru" pada "Yang tidak diubah" untuk kasus ini saja: ada migrasi dan role baru.
 
 ## Celah yang diketahui (dicatat di sini, bukan sebagai issue publik)
 

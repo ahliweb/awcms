@@ -3,6 +3,15 @@
  * (Issue #959, ADR-0137). Every key and every account number is built at run time;
  * none is real.
  */
+import { purgeRetiredPayoutAccounts } from "../scripts/hr-payroll-payout-accounts-purge";
+import {
+  PAYROLL_ALLOWED_GRANTEES,
+  PAYROLL_DEFINER_OWNER_GRANTS
+} from "../src/modules/_shared/payroll-data-boundary";
+import {
+  PAYROLL_RETENTION_GRANTS,
+  PAYROLL_RETENTION_ROLE
+} from "../scripts/lib/payroll-retention-role-guards";
 import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
@@ -1263,5 +1272,80 @@ describe("the deployment", () => {
     };
 
     expect(redactSensitiveAttributes(attributes)).toEqual(attributes);
+  });
+});
+
+describe("the owner of the retired-account purge (ADR-0175)", () => {
+  test("the boundary list and the readiness pin name the same payroll privileges", () => {
+    expect(PAYROLL_DEFINER_OWNER_GRANTS.map((entry) => entry.role)).toEqual([
+      PAYROLL_RETENTION_ROLE
+    ]);
+
+    const listed = Object.entries(
+      PAYROLL_DEFINER_OWNER_GRANTS[0]!.relations
+    ).flatMap(([relation, grant]) => [
+      ...grant.table.map((privilege) => `${relation}:${privilege}`),
+      ...grant.columns.map((column) => `${relation}.${column}:SELECT`)
+    ]);
+
+    expect(listed.sort()).toEqual(
+      PAYROLL_RETENTION_GRANTS.filter((grant) =>
+        /^public\.awcms_hr_(payout|payroll)/.test(grant)
+      )
+    );
+  });
+
+  test("the role is not a general payroll grantee", () => {
+    expect(PAYROLL_ALLOWED_GRANTEES).toEqual(["awcms_app"]);
+  });
+});
+
+describe("the purge job while payroll is switched off", () => {
+  /** A database client that records and refuses every use. */
+  function untouchable() {
+    const uses: string[] = [];
+    const refuse = (use: string): never => {
+      uses.push(use);
+      throw new Error(`database used: ${use}`);
+    };
+    const sql = new Proxy(function () {}, {
+      apply: () => refuse("query"),
+      get: (_target, property) => refuse(String(property))
+    }) as unknown as Bun.SQL;
+
+    return { sql, uses };
+  }
+
+  const ctx = {
+    runId: "test",
+    correlationId: "test",
+    dryRun: false,
+    signal: new AbortController().signal
+  };
+
+  test("reports the run as skipped and calls the database not once", async () => {
+    const { sql, uses } = untouchable();
+    const result = await purgeRetiredPayoutAccounts(
+      sql,
+      ctx,
+      {} as NodeJS.ProcessEnv
+    );
+
+    expect(result.itemCounts).toMatchObject({ skipped: 1, accounts: 0 });
+    expect(result.detail).toStartWith("SKIPPED: payroll is switched off");
+    expect(uses).toEqual([]);
+  });
+
+  test("the same call with an addendum on record does reach the database", async () => {
+    const { sql, uses } = untouchable();
+
+    await purgeRetiredPayoutAccounts(sql, ctx, {
+      HR_PAYROLL_DPIA_ADDENDUM_REF: "acme-prod-2026",
+      HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON: "2026-12-01",
+      HR_PAYROLL_DPIA_ADDENDUM_SHA256: "a".repeat(64),
+      HR_PAYROLL_DPIA_ADOPTED_VERSION: PAYROLL_DPIA_VERSION
+    } as unknown as NodeJS.ProcessEnv).catch(() => {});
+
+    expect(uses.length).toBeGreaterThan(0);
   });
 });

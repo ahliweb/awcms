@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0137-payout-account-encryption-at-rest-and-keyed-hashing.md)
 
-<!-- i18n-source-hash: sha256:4e546560ffa3605fca884ab8039e1e6e67146d346859da25d3082da3e059e54c -->
+<!-- i18n-source-hash: sha256:807a19b2ea56631c6d7f40e76fd76e29c8e0213e6cd0d66e0d0ee0e2cb80ed5e -->
 
 # ADR-0137 — Enkripsi at-rest rekening pembayaran, hashing berkunci, dan reveal teraudit (diputuskan sebelum tabelnya ada)
 
@@ -105,7 +105,7 @@ Tabel, route, dan kedua ring kunci sudah dibangun (`sql/1390`, `sql/1391`, `docs
 - **Rekening yang sama pada kepegawaian lain** dicatat di baris audit dan tidak menolak penambahan. Menurut keputusan pemilik hari yang sama ia tetap diperbolehkan; persetujuan butuh pengakuan eksplisit bila karyawan lain memiliki rekening itu.
 - **Batas laju:** 10 reveal per login dalam satu jam bergulir, dihitung dari baris audit bagian 4.
 - **Kunci yang tidak ada** dilaporkan `config:validate` dan `security:readiness`. Kontrak modul tidak punya keadaan "degraded", jadi pemeriksaan kesehatan modul tidak menyebutnya.
-- **Setelah dipensiunkan** tidak ada yang menghapus baris. Pemilik memutuskan jangka waktunya pada 31 Desember 2026: selama catatan penggajian yang memakai rekening itu, dan 180 hari untuk yang tidak pernah membayar siapa pun. Belum dibangun, karena belum ada baris run atau slip gaji yang menyebut rekening yang dipakainya (#960, #961). ADR-0201 bagian 3 belum menyebutnya.
+- **Setelah dipensiunkan** pemilik memutuskan jangka waktunya pada 31 Desember 2026: selama catatan penggajian yang memakai rekening itu, dan 180 hari untuk yang tidak pernah membayar siapa pun. Bagian kedua sudah dibangun (`sql/1600`, `hr-payroll:payout-accounts:purge`, yang tidak melakukan apa pun selama penggajian dimatikan): basis data hanya menghapus rekening pensiun yang tidak pernah membayar siapa pun, dan membaca "tidak pernah" secara sempit karena belum ada baris run atau slip gaji yang menyebut rekening yang dipakainya (#961). Bagian pertama belum dibangun (#1447).
 - **Ekspor data subjek:** ekspor menyebut tabel ini sebagai ditahan dan tidak menyerahkan rekening; siapa pun yang menjawab orang itu memakai route ini.
 
 ## Konsekuensi

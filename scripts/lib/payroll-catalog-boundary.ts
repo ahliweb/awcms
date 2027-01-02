@@ -128,6 +128,8 @@ import {
   PAYROLL_REQUIRED_TABLES,
   PAYROLL_REQUIRED_TRIGGERS,
   PAYROLL_SECURITY_DEFINER_ALLOWLIST,
+  PAYROLL_DEFINER_OWNER_GRANTS,
+  type PayrollDefinerOwnerGrant,
   PAYROLL_WORKER_EXECUTE_ALLOWLIST,
   PAYROLL_WORKER_ROLES,
   PAYROLL_WORKER_SCALAR_RETURN_TYPES,
@@ -963,6 +965,7 @@ export type AnalyseOptions = {
   allowedGrantees?: readonly string[];
   workerRoles?: readonly string[];
   workerExecuteAllowlist?: readonly string[];
+  definerOwnerGrants?: readonly PayrollDefinerOwnerGrant[];
   exemptions?: Readonly<Record<string, string>>;
   requiredTables?: readonly string[];
   forbiddenOwners?: readonly string[];
@@ -1092,6 +1095,8 @@ export function analysePayrollCatalog(
   const workers = options.workerRoles ?? PAYROLL_WORKER_ROLES;
   const workerAllowlist =
     options.workerExecuteAllowlist ?? PAYROLL_WORKER_EXECUTE_ALLOWLIST;
+  const definerOwners =
+    options.definerOwnerGrants ?? PAYROLL_DEFINER_OWNER_GRANTS;
   const exemptions = options.exemptions ?? PAYROLL_CATALOG_EXEMPTIONS;
   const requiredTables = options.requiredTables ?? PAYROLL_REQUIRED_TABLES;
   const forbiddenOwners = options.forbiddenOwners ?? PAYROLL_FORBIDDEN_OWNERS;
@@ -1246,10 +1251,16 @@ export function analysePayrollCatalog(
   for (const fn of familyFunctions) {
     if (!fn.securityDefiner || fn.returnsTrigger) continue;
 
-    // The worker may run a COUNT, never a row: allow-listed by name, not a
-    // set, a scalar integer/boolean result, no payroll row type in the signature.
+    // The worker may run a COUNT, never a row: allow-listed by full signature,
+    // owned by the definer owner listed for it, not a set, a scalar
+    // integer/boolean result, no payroll row type in the signature.
+    const signature = functionSignature(fn);
     const workerMayExecute =
-      workerAllowlist.includes(bare(fn.name)) &&
+      workerAllowlist.includes(signature) &&
+      definerOwners.some(
+        (entry) =>
+          entry.role === fn.owner && entry.functions.includes(signature)
+      ) &&
       !fn.returnsSet &&
       PAYROLL_WORKER_SCALAR_RETURN_TYPES.includes(fn.returnType) &&
       !fn.rowTypeRelations.some(isPayrollFamily);
@@ -1346,6 +1357,20 @@ export function analysePayrollCatalog(
   for (const grant of snapshot.grants) {
     if (!isPayrollFamily(grant.relation)) continue;
     if (grant.grantee === grant.owner || allowed.includes(grant.grantee)) {
+      continue;
+    }
+
+    // ADR-0175 (amendment of 2027-01-02): exactly the listed privilege of a
+    // listed definer owner. A column grant is only ever a SELECT.
+    const narrow = definerOwners.find((entry) => entry.role === grant.grantee)
+      ?.relations[grant.relation];
+
+    if (
+      narrow &&
+      (grant.column
+        ? grant.privilege === "SELECT" && narrow.columns.includes(grant.column)
+        : narrow.table.includes(grant.privilege))
+    ) {
       continue;
     }
 
@@ -1570,7 +1595,16 @@ export function analysePayrollCatalog(
   for (const fn of familyFunctions) {
     familyOwners.add(fn.owner);
 
-    if (ownerRefused(fn.owner)) {
+    // A listed definer owner owns exactly its listed SECURITY DEFINER functions.
+    const listed =
+      fn.securityDefiner &&
+      definerOwners.some(
+        (entry) =>
+          entry.role === fn.owner &&
+          entry.functions.includes(functionSignature(fn))
+      );
+
+    if (!listed && ownerRefused(fn.owner)) {
       add(
         "payroll-owner",
         fn.name,
@@ -1584,6 +1618,7 @@ export function analysePayrollCatalog(
   const holders = new Set<string>([
     ...allowed,
     ...familyOwners,
+    ...definerOwners.map((entry) => entry.role),
     ...privilegedRoles,
     ...snapshot.roles
       .filter(
