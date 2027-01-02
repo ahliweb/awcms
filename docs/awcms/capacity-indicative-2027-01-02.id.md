@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](capacity-indicative-2027-01-02.md)
 
-<!-- i18n-source-hash: sha256:5b5dad77dd51d00b5cf940f6fca2b30800dddaba4c15ad45192752d38c22261d -->
+<!-- i18n-source-hash: sha256:7d200f0d8fd8657bdd5bfb00531570433f4c06b12a06f1cfa076015ad64f1914 -->
 
 # Hasil kapasitas di runner GitHub-hosted, sampai 2 Januari 2027 (INDIKATIF; bukan bukti NFR)
 
@@ -44,6 +44,9 @@ rendah daripada target selama target tetap tercapai.
 | `admin-read`                         | 300 panggilan    | 49.508  | 238,7            | 5,3    | 6,6    | 8,4    | 0%  | 0       | 4,5%          | 48%             | ya       |
 | `api-write`                          | 150 panggilan    | 24.714  | 119,0            | 9,0    | 11,5   | 14,0   | 0%  | 0       | 3,5%          | 72%             | ya       |
 
+Run `api-write` diterima hanya dengan `--cpu-basis process`: puncak CPU host 72%
+berada di atas batas 70% pada basis bawaan.
+
 Tidak ada run yang melihat HTTP 429. "Diterima" berarti generator bukan
 batasnya. Itu tidak berarti batas aplikasi ditemukan: run ini lulus threshold
 pada laju yang diminta.
@@ -65,6 +68,8 @@ hasil), run berikutnya melaporkannya.
 | Baca admin p95 <= 500 ms, tulis <= 900 ms, pada jumlah pengguna per tenant yang dinyatakan | p95 6,6 ms pada 300 baca/s, 11,5 ms pada 150 tulis/s                                                                                                      | **Masih dalam batas di sini, belum final:** tmpfs dengan `fsync=off`, dan jumlah pengguna serentak tidak dinyatakan       |
 | Lonjakan 10x dalam 60 detik, 5xx <= 1%                                                     | Tidak dijalankan di runner. Run workstation: 30 ke 300 iterasi/s dengan 5xx 0%                                                                            | **Terbuka.** Belum pernah ada lonjakan di atas batas berkelanjutan                                                        |
 | Hit ratio >= 99%                                                                           | Tidak ada                                                                                                                                                 | **Terbuka:** butuh CDN                                                                                                    |
+
+Di workstation, dengan app dibatasi 2 CPU, baca admin gagal pada 600 baca/s.
 
 **Tidak ada nilai ADR-0161 yang direvisi atas bukti ini**, dan tidak ada yang
 terbukti. Baris ketersediaan di ADR dibuktikan oleh pemantauan uptime, bukan uji

@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { mergeResults, renderReport } from "../loadtest/lib/merge";
 import {
+  commandOutput,
   containerNames,
   parseCount,
   parseDockerCpu,
+  parseResources,
   startResourceSampler,
   summarizeResources
 } from "../loadtest/lib/resources";
@@ -41,7 +43,7 @@ describe("system-under-test sampling", () => {
       { appCpuPct: null, dbCpuPct: null, dbConnections: null }
     ]);
     expect(u).toEqual({
-      samples: 3,
+      samples: 2,
       appCpuAvgPct: 75,
       appCpuPeakPct: 100,
       dbCpuAvgPct: null,
@@ -53,6 +55,48 @@ describe("system-under-test sampling", () => {
   test("stop() before the load starts ends the wait and takes no sample", async () => {
     const sampler = startResourceSampler("lt-abcd", Date.now() + 60_000);
     expect((await sampler.stop()).samples).toBe(0);
+  });
+
+  test("rounds without any figure are not samples", async () => {
+    const commands: string[][] = [];
+    const sampler = startResourceSampler("lt-abcd", 0, 1, async (cmd) => {
+      commands.push(cmd);
+      return "";
+    });
+    await Bun.sleep(20);
+    const usage = await sampler.stop();
+    expect(commands.length).toBeGreaterThan(0);
+    expect(usage.samples).toBe(0);
+    expect(usage.appCpuPeakPct).toBeNull();
+    expect(usage.dbConnectionsPeak).toBeNull();
+  });
+
+  test("rounds with a figure are counted and only client backends", async () => {
+    let query = "";
+    const sampler = startResourceSampler("lt-abcd", 0, 1, async (cmd) => {
+      if (cmd[1] === "stats") return "";
+      query = cmd.at(-1)!;
+      return "7\n";
+    });
+    await Bun.sleep(20);
+    const usage = await sampler.stop();
+    expect(usage.samples).toBeGreaterThan(0);
+    expect(usage.dbConnectionsPeak).toBe(7);
+    expect(query).toContain("backend_type = 'client backend'");
+  });
+
+  test("a hung command is killed and reads as unknown", async () => {
+    expect(await commandOutput(["sleep", "30"], 100)).toBe("");
+  });
+
+  test("a malformed resource record counts as absent", () => {
+    const record = summarizeResources([
+      { appCpuPct: 1, dbCpuPct: 2, dbConnections: 3 }
+    ]);
+    expect(parseResources(JSON.stringify(record))).toEqual(record);
+    for (const text of ["", "{", "null", "[]", "{}", '{"samples":1}']) {
+      expect(parseResources(text)).toBeNull();
+    }
   });
 
   test("the merged report states the figures, or that there are none", () => {

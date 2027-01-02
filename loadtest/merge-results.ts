@@ -17,7 +17,7 @@ import {
   type GeneratorResult,
   type Saturation
 } from "./lib/merge";
-import type { ResourceUsage } from "./lib/resources";
+import { parseResources } from "./lib/resources";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -55,9 +55,7 @@ if (cpuBasis !== "host" && cpuBasis !== "process") {
 const expected = Number(arg("generators") ?? results[0]?.totalGenerators ?? 0);
 // Written by the generator host that also hosts the environment.
 const resources = files.includes("resources.json")
-  ? (JSON.parse(
-      readFileSync(join(dir, "resources.json"), "utf8")
-    ) as ResourceUsage)
+  ? parseResources(readFileSync(join(dir, "resources.json"), "utf8"))
   : null;
 const report = mergeResults(
   results,

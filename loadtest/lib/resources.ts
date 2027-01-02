@@ -7,7 +7,7 @@
  */
 
 export type ResourceUsage = {
-  /** Number of sampling rounds taken after the load started. */
+  /** Sampling rounds after the load started with at least one known figure. */
   samples: number;
   /** Docker CPU percentages: 100 is one whole core, so 200 is two cores. */
   appCpuAvgPct: number | null;
@@ -62,8 +62,12 @@ export function summarizeResources(samples: ResourceSample[]): ResourceUsage {
   const peak = (v: number[]) => (v.length === 0 ? null : Math.max(...v));
   const app = known((s) => s.appCpuPct);
   const db = known((s) => s.dbCpuPct);
+  const rounds = samples.filter(
+    (s) =>
+      s.appCpuPct !== null || s.dbCpuPct !== null || s.dbConnections !== null
+  );
   return {
-    samples: samples.length,
+    samples: rounds.length,
     appCpuAvgPct: avg(app),
     appCpuPeakPct: peak(app),
     dbCpuAvgPct: avg(db),
@@ -72,9 +76,44 @@ export function summarizeResources(samples: ResourceSample[]): ResourceUsage {
   };
 }
 
-async function output(cmd: string[]): Promise<string> {
+/**
+ * Reads a `resources.json`. Anything that is not a complete record counts as
+ * absent, so a damaged file cannot stop the merge of the load results.
+ */
+export function parseResources(text: string): ResourceUsage | null {
+  let v: unknown;
   try {
-    const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore" });
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof v !== "object" || v === null) return null;
+  const r = v as Record<string, unknown>;
+  const figures = [
+    "appCpuAvgPct",
+    "appCpuPeakPct",
+    "dbCpuAvgPct",
+    "dbCpuPeakPct",
+    "dbConnectionsPeak"
+  ];
+  const complete =
+    typeof r.samples === "number" &&
+    figures.every((k) => r[k] === null || typeof r[k] === "number");
+  return complete ? (v as ResourceUsage) : null;
+}
+
+/** Standard output of a command, or "" when it fails or exceeds the timeout. */
+export async function commandOutput(
+  cmd: string[],
+  timeoutMs = 10_000
+): Promise<string> {
+  try {
+    const p = Bun.spawn(cmd, {
+      stdout: "pipe",
+      stderr: "ignore",
+      timeout: timeoutMs,
+      killSignal: "SIGKILL"
+    });
     const text = await new Response(p.stdout).text();
     return (await p.exited) === 0 ? text : "";
   } catch {
@@ -82,10 +121,15 @@ async function output(cmd: string[]): Promise<string> {
   }
 }
 
-async function takeSample(runId: string): Promise<ResourceSample> {
+type CommandRunner = (cmd: string[]) => Promise<string>;
+
+async function takeSample(
+  runId: string,
+  run: CommandRunner
+): Promise<ResourceSample> {
   const names = containerNames(runId);
   const [stats, connections] = await Promise.all([
-    output([
+    run([
       "docker",
       "stats",
       "--no-stream",
@@ -95,7 +139,7 @@ async function takeSample(runId: string): Promise<ResourceSample> {
       names.db
     ]),
     // Local socket inside the run's own database container: no credential.
-    output([
+    run([
       "docker",
       "exec",
       names.db,
@@ -105,7 +149,7 @@ async function takeSample(runId: string): Promise<ResourceSample> {
       "-d",
       `awcms_lt_${runId.replaceAll("-", "_")}`,
       "-tAc",
-      "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()"
+      "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and backend_type = 'client backend'"
     ])
   ]);
   const cpu = parseDockerCpu(stats, names);
@@ -123,7 +167,8 @@ async function takeSample(runId: string): Promise<ResourceSample> {
 export function startResourceSampler(
   runId: string,
   notBeforeMs: number,
-  intervalMs = 5000
+  intervalMs = 5000,
+  run: CommandRunner = commandOutput
 ): { stop: () => Promise<ResourceUsage> } {
   const samples: ResourceSample[] = [];
   let stopped = false;
@@ -139,7 +184,7 @@ export function startResourceSampler(
   const loop = (async () => {
     await pause(Math.max(0, notBeforeMs - Date.now()));
     while (!stopped) {
-      const sample = await takeSample(runId);
+      const sample = await takeSample(runId, run);
       // A round that finishes after the generators exited measures idle time.
       if (!stopped) samples.push(sample);
       if (!stopped) await pause(intervalMs);

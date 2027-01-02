@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](load-testing.md)
 
-<!-- i18n-source-hash: sha256:98ce61d887434dc37f9f155302023c08820a43b37f8070582e9e7ec6ddbdcfc3 -->
+<!-- i18n-source-hash: sha256:53a38b81df4ffd8fc9c919cdd0f8b1c81a3eb9c7e81ef3d85b5ebd67e568f89a -->
 
 # Uji beban terdistribusi (Issue #1283, ADR-0161)
 
@@ -110,8 +110,9 @@ menit, 10x dalam 60 detik, tahan, kembali). `--target-rps` adalah laju
 sama dengan `--run-id`, `--total-generators`, dan `--start-at <epoch ms>` yang
 sama, masing-masing dengan `--generator-id` sendiri (`g1`, `g2`, ...) dan
 credential di environment-nya sendiri, mengarah ke target yang dapat dijangkau
-mesin itu. Lalu salin setiap `<gen>.summary.json` dan `<gen>.saturation.json` ke
-satu direktori `loadtest/results/<run id>/` dan jalankan `loadtest:merge` dengan
+mesin itu. Lalu salin setiap `<gen>.summary.json` dan `<gen>.saturation.json`,
+ditambah `resources.json` dari mesin yang menjalankan environment, ke satu
+direktori `loadtest/results/<run id>/` dan jalankan `loadtest:merge` dengan
 `--generators N`. Environment sementara mengikat ke loopback, jadi run
 multi-mesin memerlukan operator membukanya dengan sengaja (misalnya satu
 terowongan SSH per generator); pembukaan itu keputusan operator, bukan alat.
@@ -159,16 +160,15 @@ tampilan halaman publik menjadi dua permintaan.
 
 Bila environment berjalan di mesin yang sama dengan `loadtest:run` (kasus lokal
 dan workflow), run juga mengambil sampel container aplikasi dan database
-(`docker stats`) serta koneksi ke database run (`pg_stat_activity`) kira-kira
-tiap 5 detik sejak beban dimulai, menulis `resources.json`, dan `loadtest:merge`
-mencetak rerata dan puncak CPU (100% adalah satu core) serta puncak jumlah
-koneksi. Pengambilan sampel itu sendiri memakan sedikit CPU di host tersebut dan
-di container database. Ia tidak pernah mengubah putusan diterima. Mesin generator
-yang tidak menjalankan environment melaporkan "not collected"; baca angkanya di
-host aplikasi. Metrik
-latensi HTTP di dalam
-app belum terpasang (ADR-0161, issue #1287), sehingga latensi hanya berasal
-dari k6.
+(`docker stats`) serta koneksi ke database run (`pg_stat_activity`) sejak beban
+dimulai, menulis `resources.json`, dan `loadtest:merge` mencetak rerata dan
+puncak CPU (100% adalah satu core) serta puncak jumlah koneksi. Jarak
+antarsampel adalah 5 detik ditambah waktu satu kali pengumpulan. Pengambilan
+sampel itu sendiri memakan sedikit CPU di host tersebut dan di container
+database. Ia tidak pernah mengubah putusan diterima. Mesin generator yang tidak
+menjalankan environment melaporkan "not collected"; baca angkanya di host
+aplikasi. Metrik latensi HTTP di dalam app belum terpasang (ADR-0161, issue
+#1287), sehingga latensi hanya berasal dari k6.
 
 ### Membandingkan dengan ADR-0161
 

@@ -42,6 +42,9 @@ target while the target was held.
 | `admin-read`                      | 300 calls         | 49,508   | 238.7           | 5.3    | 6.6    | 8.4    | 0%  | 0       | 4.5%            | 48%           | yes      |
 | `api-write`                       | 150 calls         | 24,714   | 119.0           | 9.0    | 11.5   | 14.0   | 0%  | 0       | 3.5%            | 72%           | yes      |
 
+The `api-write` run is accepted only with `--cpu-basis process`: its peak host
+CPU of 72% is above the 70% limit of the default basis.
+
 No run saw HTTP 429. "Accepted" means the generators were not the limit. It does
 not mean a limit of the application was found: these runs passed their
 thresholds at the rate asked for.
@@ -63,6 +66,9 @@ since issue #1283 added the sampler (see [`load-testing.md`](load-testing.md)
 | Admin read p95 <= 500 ms, write <= 900 ms, at a stated number of users a tenant | p95 6.6 ms at 300 reads/s, 11.5 ms at 150 writes/s                                                                                             | **Within bound here, not settled:** tmpfs with `fsync=off`, and no number of concurrent users was stated             |
 | Spike 10x in 60 s, 5xx <= 1%                                                    | Not run on a runner. Workstation run: 30 to 300 iterations/s with 0% 5xx                                                                       | **Open.** No spike above the sustained limit has been run                                                            |
 | Hit ratio >= 99%                                                                | None                                                                                                                                           | **Open:** needs a CDN                                                                                                |
+
+On the workstation, with the app limited to 2 CPUs, the admin read failed at 600
+reads/s.
 
 **No ADR-0161 value is revised on this evidence**, and none is proven. The
 availability row of the ADR is proven by uptime monitoring, not by a load test.
