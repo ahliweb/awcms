@@ -2,11 +2,10 @@
 
 # Distributed load testing (Issue #1283, ADR-0161)
 
-> A **procedure**, not a result. This repository ships the harness. **No
-> accepted baseline is recorded here**: the only runs so far are a local dry run
-> on a shared workstation, all rejected by the saturation check and explicitly
-> not an NFR measurement (§Measured baseline). A baseline needs a run on the
-> approved environment that the saturation check accepts (§Reading a result).
+> A **procedure**, not a result. **No baseline on an approved, production-like
+> environment is recorded.** The figures that exist are local or
+> GitHub-hosted-runner figures, neither of them NFR evidence
+> (§Measured baseline).
 
 ## What this is for
 
@@ -152,11 +151,17 @@ NFR measurement": neighbours may still have starved the app. Use the default
 iterations next to requests: a locale redirect makes one public page view two
 requests.
 
-Application CPU and database connections are **not** collected by the harness.
-Read them from the host and from PostgreSQL during the run (for example
-`docker stats` and `pg_stat_activity`) and write them next to the report. The
-HTTP latency metric inside the app is not wired yet (ADR-0161, issue #1287), so
-latency comes from k6 only.
+When the environment runs on the same machine as `loadtest:run` (the local and
+the workflow case), the run also samples the application and database
+containers (`docker stats`) and the connections to the run database
+(`pg_stat_activity`) about every 5 seconds from the start of the load, writes
+`resources.json`, and `loadtest:merge` prints average and peak CPU (100% is one
+core) and the peak connection count. The sampling itself costs a little CPU on
+that host and in the database container. It never changes the acceptance
+verdict. A generator machine that does not host the environment reports "not
+collected"; read the figures on the application host then. The HTTP latency
+metric inside the app is not wired yet (ADR-0161, issue #1287), so latency comes
+from k6 only.
 
 ### Comparing with ADR-0161
 
@@ -251,12 +256,15 @@ separate decision under ADR-0083.
 
 ## Measured baseline
 
-**No accepted baseline.** The approved-environment baseline (issue #1283 steps 3
-and 4) has not been run. A second local run, on 22 November 2026, used the
-process CPU basis and measured the first limit of an uncached origin (the
-interactive database pool); see
-[`capacity-baseline-2026-11-22.md`](capacity-baseline-2026-11-22.md). It is
-labelled local and is not NFR evidence.
+**No approved-environment baseline** (issue #1283 steps 3 and 4). Two sets of
+figures exist, both labelled and neither of them NFR evidence:
+
+- [`capacity-baseline-2026-11-22.md`](capacity-baseline-2026-11-22.md): local
+  workstation, found the first limit of an uncached origin (the interactive
+  database pool).
+- [`capacity-indicative-2027-01-02.md`](capacity-indicative-2027-01-02.md):
+  GitHub-hosted runner, `public-page`, `admin-read` and `api-write`, with the
+  state of each ADR-0161 value.
 
 ### Local dry run, 15 November 2026 (NOT an NFR measurement)
 

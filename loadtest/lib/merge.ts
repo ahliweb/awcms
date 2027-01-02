@@ -6,6 +6,7 @@
  * generators (an approximation, labelled as such) and the worst generator's
  * value; the verdict uses the worst generator, which is the conservative bound.
  */
+import type { ResourceUsage } from "./resources";
 
 export type TrendValues = Record<string, number>;
 
@@ -114,6 +115,8 @@ export type MergedReport = {
   /** True only when the limit demonstrably came from the system under test. */
   accepted: boolean;
   problems: string[];
+  /** System under test; null when no resource record exists. Never affects acceptance. */
+  resources: ResourceUsage | null;
 };
 
 const value = (s: K6Summary, metric: string, key: string): number =>
@@ -159,7 +162,8 @@ export function mergeResults(
   results: GeneratorResult[],
   saturations: Saturation[],
   expectedGenerators: number,
-  limits: SaturationLimits = DEFAULT_LIMITS
+  limits: SaturationLimits = DEFAULT_LIMITS,
+  resources: ResourceUsage | null = null
 ): MergedReport {
   if (results.length === 0) throw new Error("no generator results to merge");
   const first = results[0]!;
@@ -304,8 +308,18 @@ export function mergeResults(
       perGenerator
     },
     accepted,
-    problems
+    problems,
+    resources
   };
+}
+
+function renderResources(r: ResourceUsage | null): string {
+  if (!r || r.samples === 0) {
+    return "system under test: app CPU, database CPU and database connections not collected";
+  }
+  const pct = (v: number | null) =>
+    v === null ? "unknown" : `${v.toFixed(0)}%`;
+  return `system under test (${r.samples} samples, 100% is one core): app CPU avg ${pct(r.appCpuAvgPct)} / peak ${pct(r.appCpuPeakPct)}, database CPU avg ${pct(r.dbCpuAvgPct)} / peak ${pct(r.dbCpuPeakPct)}, database connections peak ${r.dbConnectionsPeak ?? "unknown"}`;
 }
 
 export function renderReport(report: MergedReport): string {
@@ -339,6 +353,7 @@ export function renderReport(report: MergedReport): string {
       "note: process CPU basis judges only the generators; neighbours on a shared host may still have limited the app. Local, not an NFR measurement."
     );
   }
+  lines.push(renderResources(report.resources));
   for (const p of report.problems) lines.push(`problem: ${p}`);
   lines.push(
     report.accepted

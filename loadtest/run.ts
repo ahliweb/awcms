@@ -17,6 +17,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 
+import { startResourceSampler } from "./lib/resources";
 import { startSampler } from "./lib/saturation";
 import { assessTarget } from "./lib/target-guard";
 
@@ -125,12 +126,18 @@ function k6Command(id: string): string[] {
 }
 
 const sampler = startSampler(ids.join("+"), hostname(), linkMbps, runId);
+const resourceSampler = startResourceSampler(runId, Number(startAt));
 const procs = ids.map((id) => ({
   id,
   p: Bun.spawn(k6Command(id), { stdout: "inherit", stderr: "inherit" })
 }));
 const codes = await Promise.all(procs.map((x) => x.p.exited));
 const sat = sampler.stop();
+const resources = await resourceSampler.stop();
+writeFileSync(
+  join(outDir, runId, "resources.json"),
+  JSON.stringify(resources, null, 2)
+);
 
 // One saturation record per generator; a local fleet shares the machine, so
 // they share the figures.
