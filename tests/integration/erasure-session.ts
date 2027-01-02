@@ -85,7 +85,8 @@ export async function withMfaFeature<T>(fn: () => Promise<T>): Promise<T> {
  * enrolled factor (`hr_workforce.employments.assign`, ADR-0141 section 9):
  * leaving the factor behind would also turn on every CONDITIONAL step-up the
  * same caller passes elsewhere in the suite. The factor is removed only when
- * this call created it.
+ * this call created it. The identity-to-principal link made on the way is
+ * PERMANENT: it stays after `fn`.
  */
 export async function withTemporaryFactor<T>(
   token: string,

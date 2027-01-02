@@ -38,7 +38,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { withTemporaryFactor } from "./erasure-session";
+import { withMfaFeature, withTemporaryFactor } from "./erasure-session";
 import {
   generateSessionToken,
   hashSessionToken
@@ -1012,13 +1012,16 @@ suite("hr_workforce HTTP surface (Issue #945)", () => {
       const person = await seedUser(env.tenantId, "no-factor-person", []);
       const employment = await hire("no-factor-emp", {}, person.profileId);
 
-      const refused = await link(
-        employment.id,
-        person.tenantUserId,
-        assigner.token
+      // With the feature on, the refusal is about THIS person, not about a
+      // deployment where nobody can enrol.
+      const refused = await withMfaFeature(() =>
+        link(employment.id, person.tenantUserId, assigner.token)
       );
       expect(refused.status).toBe(403);
       expect(refused.body.error?.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(refused.body.error?.details).toMatchObject({
+        reason: "not_enrolled"
+      });
       expect((await getOne(employment.id)).body.data!.accountLinked).toBe(
         false
       );
