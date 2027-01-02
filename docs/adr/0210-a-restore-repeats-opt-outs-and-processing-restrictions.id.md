@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:f7519172d9b6f97bd69448d3e58acab0c802631e2d872ea6b6adc59df60c4ad6 -->
+<!-- i18n-source-hash: sha256:dc6bbb6be72eb7b6905b49a6ea680064a7dbe5f80390c79f8fcebb89d346085a -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -85,8 +85,8 @@ lagi.
    `support` yang diulang juga membuat kontak `started` menjadi `stopped`; selain
    itu kontak mempertahankan keadaan hasil pemulihannya, dan setiap pengiriman
    membaca buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
-9. Penghentian pengiriman (bagian keempat #2437; untuk diterima pemilik
-   repositori bersama perubahan yang menambahkannya). Langganan push yang berakhir,
+9. Penghentian pengiriman (bagian keempat #2437; diterima pemilik
+   repositori pada 2027-01-02). Langganan push yang berakhir,
    penghentian tindak lanjut CRM, dan endpoint bot Telegram yang dicabut dicatat
    oleh `sql/2200` (yang terhenti sekarang, oleh `sql/2201`). Ini tetap di dalam
    bagian 1: entri menyebut langganan, prospek, atau endpoint, tanpa alamat,

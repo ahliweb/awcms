@@ -75,8 +75,8 @@ Mail and messages go out again, and processing that was restricted resumes.
    stopped. A replayed `support` withdrawal also sets a `started` contact to
    `stopped`; otherwise the contact keeps its restored state, and every send
    reads the consent ledger. A new link or opt-in is never listed.
-9. Delivery stops (the fourth part of #2437; to be accepted by the repository
-   owner with the change that adds it). A push subscription that ended, a CRM
+9. Delivery stops (the fourth part of #2437; accepted by the repository
+   owner on 2027-01-02). A push subscription that ended, a CRM
    follow-up stop and a revoked Telegram bot endpoint are recorded by `sql/2200`
    (what is stopped now, by `sql/2201`). This stays within section 1: the entry
    names the subscription, the lead or the endpoint, and holds no address, token,
