@@ -3886,6 +3886,34 @@ Admin-facing view of node registrations — distinct from the machine-to-machine
 | 401    | Missing or invalid session.               | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.               | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/sync/nodes` — Create a sync node that signs only with its own key (audited).
+
+- **operationId**: `syncCreateNode`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0200 section 1. The node starts active on scheme node-v2 and never uses the shared secret; issue a key for it next. Needs sync_storage.node_management.create.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The node was created.                                                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | SYNC_NODE_CODE_TAKEN, or IDEMPOTENCY_CONFLICT.                                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
 ### `PATCH /api/v1/sync/nodes/{id}` — Activate/deactivate or rename a sync node (audited).
 
 - **operationId**: `syncUpdateNode`
@@ -3903,14 +3931,126 @@ Deactivating a node takes effect immediately: every HMAC sync endpoint already r
 
 **Responses**
 
+| Status | Description                                                                                                                                                                                                                    | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | Sync node updated.                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | SYNC_NODE_HAS_NO_KEY (a node registered by a request after ADR-0200 slice 3 is activated only once it has its own key, and activating it ends its use of the shared secret), SYNC_NODE_CODE_IMMUTABLE or SYNC_NODE_CODE_TAKEN. | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/sync/nodes/{id}/keys` — List the key metadata of a sync node. No key is ever returned.
+
+- **operationId**: `syncListNodeKeys`
+- **Security**: bearerAuth + tenantHeader
+
+**Parameters**
+
+| Name | In   | Required | Type          | Description |
+| ---- | ---- | -------- | ------------- | ----------- |
+| `id` | path | yes      | string (uuid) |             |
+
+**Responses**
+
 | Status | Description                 | Schema                                 |
 | ------ | --------------------------- | -------------------------------------- |
-| 200    | Sync node updated.          | object                                 |
+| 200    | Newest first, at most 100.  | object                                 |
 | 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.           | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/sync/nodes/{id}/keys` — Issue a sync node key, shown once (step-up, audited, high-risk).
+
+- **operationId**: `syncIssueNodeKey`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0200 sections 1 and 8. Needs sync_storage.node_keys.create, an enrolled MFA factor and a fresh step-up. The key is in this response and nowhere else (Cache-Control private, no-store). It takes no Idempotency-Key, because a stored replay would have to store the key: a repeated request makes another key, up to two live keys. A key past its overlap is erased first and gives its slot back.
+
+**Parameters**
+
+| Name | In   | Required | Type          | Description |
+| ---- | ---- | -------- | ------------- | ----------- |
+| `id` | path | yes      | string (uuid) |             |
+
+**Request body** (optional): object
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The new key. Put it in the node configuration; it cannot be shown again.                                                                                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | SYNC_NODE_KEY_LIMIT, two live keys already.                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/sync/nodes/{id}/keys/{keyId}/revoke` — Revoke a sync node key (audited).
+
+- **operationId**: `syncRevokeNodeKey`
+- **Security**: bearerAuth + tenantHeader
+
+Takes effect at the next request of the node; the stored ciphertext is erased at once. Needs sync_storage.node_keys.revoke, without MFA or step-up (ADR-0200 section 8).
+
+**Parameters**
+
+| Name              | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `keyId`           | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The key is revoked.                                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | SYNC_NODE_KEY_ALREADY_REVOKED, or IDEMPOTENCY_CONFLICT.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/sync/nodes/{id}/shared-scheme` — Set a node back to the shared secret (step-up, audited, high-risk).
+
+- **operationId**: `syncSetNodeSharedScheme`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0200 section 5. Needs the guard of a key issue: sync_storage.node_keys.create and a step-up. A node that an administrator created never uses the shared secret and is refused.
+
+**Parameters**
+
+| Name              | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The node accepts the shared secret or its own key again.                                                                                                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | SYNC_NODE_NEVER_SHARED, SYNC_NODE_ALREADY_SHARED, or IDEMPOTENCY_CONFLICT.                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/sync/object-queue` — List object sync queue entries tenant-wide (bearer session, not HMAC).
 

@@ -101,6 +101,7 @@ import {
 } from "./lib/channel-secret-access-readiness";
 import {
   findSyncNodeKeyRightFindings,
+  SYNC_NODE_KEY_APP_INSERT_COLUMNS,
   SYNC_NODE_KEY_APP_UPDATE_COLUMNS,
   SYNC_NODE_KEY_FUNCTION,
   SYNC_NODE_KEY_GUARD_TRIGGER,
@@ -293,7 +294,8 @@ import {
   listMissingCdnPurgeSettings,
   loadCdnPurgeConfig
 } from "../src/lib/edge-cache/cdn-purge-config";
-import { validateEnv } from "./validate-env";
+import { syncNodeKeyRingProblems, validateEnv } from "./validate-env";
+import { readLiveSyncNodeKeys } from "../src/modules/sync-storage/application/sync-node-auth";
 import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
 import {
   PAYROLL_ADDENDUM_GATED_MODULE_KEYS,
@@ -1157,6 +1159,14 @@ const NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<
   [SYNC_NODE_KEY_TABLE]: SYNC_NODE_KEY_APP_UPDATE_COLUMNS
 };
 
+/** The same for INSERT: a narrowed table whose INSERT is column-level. */
+const NARROWED_TABLE_APP_COLUMN_INSERT_GRANTS: Record<
+  string,
+  readonly string[]
+> = {
+  [SYNC_NODE_KEY_TABLE]: SYNC_NODE_KEY_APP_INSERT_COLUMNS
+};
+
 /**
  * Tenant-scoped tables whose runtime privileges are deliberately NARROWER than
  * the default, with the exact set `awcms_app` may still hold.
@@ -1212,9 +1222,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `findChannelSecretAppReadFindings`.
   awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
   // ADR-0200 / `sql/1560`. NOT retired -- the signing key of a sync node. No
-  // table-level verb at all: SELECT and UPDATE are COLUMN-level (never a
-  // ciphertext read), there is no DELETE, and INSERT waits for the slice that
-  // issues keys. The exact columns are pinned by
+  // table-level verb at all: SELECT, UPDATE and (sql/1910) INSERT are
+  // COLUMN-level (never a ciphertext read) and there is no DELETE. The exact
+  // columns are pinned by
   // `findSyncNodeKeyRightFindings`.
   awcms_sync_node_keys: [],
   // ADR-0200 / `sql/1710`. NOT retired -- the replay store of sync version 3.
@@ -2158,6 +2168,26 @@ export async function checkRuntimeRoleGrants(
       }
     }
 
+    const insertableColumns = new Map<string, string[]>();
+    const insertRows = (await sql`
+      SELECT c.relname, a.attname
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid
+        AND a.attnum > 0 AND NOT a.attisdropped
+      WHERE c.relname = ANY(${sql.array(Object.keys(NARROWED_TABLE_APP_COLUMN_INSERT_GRANTS), "text")})
+        AND c.relkind IN ('r', 'p') AND n.nspname = current_schema()
+        AND has_column_privilege(${LEAST_PRIVILEGE_APP_ROLE}, c.oid, a.attnum, 'INSERT')
+      ORDER BY c.relname, a.attname
+    `) as { relname: string; attname: string }[];
+
+    for (const columnRow of insertRows) {
+      const list = insertableColumns.get(columnRow.relname) ?? [];
+
+      list.push(columnRow.attname);
+      insertableColumns.set(columnRow.relname, list);
+    }
+
     const held = (row: RoleGrantRow): Record<string, boolean> => ({
       SELECT: row.sel,
       INSERT: row.ins,
@@ -2270,8 +2300,31 @@ export async function checkRuntimeRoleGrants(
         if (row.trig) excess.push("TRIGGER");
         if (row.refs) excess.push("REFERENCES");
         if (row.col_refs && !row.refs) excess.push("column-level REFERENCES");
-        if (row.col_ins && !privileges.INSERT)
-          excess.push("column-level INSERT");
+        const insertColumns =
+          NARROWED_TABLE_APP_COLUMN_INSERT_GRANTS[row.relname];
+
+        if (insertColumns === undefined) {
+          if (row.col_ins && !privileges.INSERT)
+            excess.push("column-level INSERT");
+        } else {
+          const actual = insertableColumns.get(row.relname) ?? [];
+          const extra = actual.filter(
+            (column) => !insertColumns.includes(column)
+          );
+          const absent = insertColumns.filter(
+            (column) => !actual.includes(column)
+          );
+
+          if (extra.length > 0) {
+            excess.push(`INSERT on column(s) ${extra.join(", ")}`);
+          }
+          if (absent.length > 0) {
+            underGranted.push(
+              `${row.relname} (missing column-level INSERT on ${absent.join(", ")})`
+            );
+          }
+        }
+
         const narrowedColumns =
           NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS[row.relname];
 
@@ -19479,6 +19532,101 @@ export async function checkSyncNodeKeyAccess(): Promise<SecurityCheckResult> {
   }
 }
 
+export type SyncNodeKeyMaterialFindings = {
+  /** Keys that are not revoked and not past their overlap. */
+  liveKeys: number;
+  /** Of those, the ones the configured ring does not decrypt. */
+  undecryptable: number;
+};
+
+/** Every live node key of every tenant, decrypted as a sync request would. */
+export async function probeSyncNodeKeys(
+  env: NodeJS.ProcessEnv,
+  // Type inferred on purpose, see `probeWebsiteEngagementMaterial`.
+  sql = getDatabaseClient()
+): Promise<SyncNodeKeyMaterialFindings> {
+  const ring = resolveSyncNodeKeyRing(env);
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as { id: string }[];
+  const findings = { liveKeys: 0, undecryptable: 0 };
+
+  for (const tenant of tenants) {
+    await withTenantOrThrow(sql, tenant.id, async (tx) => {
+      const nodes = (await tx`
+        SELECT n.node_code, count(*)::int AS live
+        FROM awcms_sync_node_keys k
+        JOIN awcms_sync_nodes n
+          ON n.tenant_id = k.tenant_id AND n.id = k.node_id
+        WHERE k.tenant_id = ${tenant.id} AND k.revoked_at IS NULL
+          AND (k.retire_at IS NULL OR k.retire_at > now())
+        GROUP BY n.node_code
+      `) as { node_code: string; live: number }[];
+
+      for (const node of nodes) {
+        const live = Number(node.live);
+        const readable = ring.ok
+          ? (await readLiveSyncNodeKeys(tx, tenant.id, node.node_code, ring))
+              .length
+          : 0;
+
+        findings.liveKeys += live;
+        findings.undecryptable += live - readable;
+      }
+    });
+  }
+
+  return findings;
+}
+
+/**
+ * ADR-0200 section 9: once nodes have their own keys, the ring must be there,
+ * valid, its own, and able to decrypt every live key. Counts only.
+ */
+export async function checkSyncNodeKeyMaterial(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<SecurityCheckResult> {
+  const name = "Sync node keys: the key ring is its own and decrypts them";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const { liveKeys, undecryptable } = await probeSyncNodeKeys(env);
+    const problems = syncNodeKeyRingProblems(env);
+
+    if (liveKeys > 0) {
+      if (!resolveSyncNodeKeyRing(env).ok) {
+        problems.unshift(
+          `${liveKeys} live sync node key(s) and no valid AWCMS_SYNC_NODE_ENCRYPTION_KEYS: those nodes cannot authenticate.`
+        );
+      } else if (undecryptable > 0) {
+        problems.unshift(
+          `${undecryptable} of ${liveKeys} live sync node key(s) do not decrypt under AWCMS_SYNC_NODE_ENCRYPTION_KEYS.`
+        );
+      }
+    }
+
+    return problems.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${liveKeys} live sync node key(s), all readable with a ring of their own.`
+        }
+      : { name, severity, status: "fail", evidence: problems.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the sync node keys: ${errorMessage(error)}`
+    };
+  }
+}
+
 /** Every pin of sql/1610, sql/1620 and sql/1630: per table, the owner role and its functions. */
 export async function findDefinerRetentionPurgeFindings(
   db: Bun.SQL
@@ -21302,6 +21450,7 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
     await checkSyncNodeKeyAccess(),
+    await checkSyncNodeKeyMaterial(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
     await checkDefinerRetentionPurges(),

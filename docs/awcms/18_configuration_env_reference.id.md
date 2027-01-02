@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:1caee82ffa81a7f63b8d14c763ab2b559e611b2ca929f09cb18942ee0fae29e7 -->
+<!-- i18n-source-hash: sha256:84da23470a9535607f7d5fcac43ab4653b50e98ce887d988e9242a77da10fd21 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -391,12 +391,13 @@ meloloskan 3 MB di jalur itu.
 
 ### Sync & node
 
-| Var                       | Wajib     | Default | Sensitif | Fungsi                                                                                                                                                                                |
-| ------------------------- | --------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AWCMS_SYNC_ENABLED`      | –         | `false` | –        | Aktifkan sync hybrid (offline-first outbox)                                                                                                                                           |
-| `AWCMS_SYNC_HMAC_SECRET`  | bila sync | –       | Ya       | Signature HMAC; opsional bila `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` diisi                                                                                                                 |
-| `AWCMS_SYNC_MAX_SKEW_SEC` | –         | `300`   | –        | Toleransi anti-replay dalam detik, 1 sampai 600. Runtime membatasi nilai lebih besar ke 600 dan membaca bukan-angka sebagai 300                                                       |
-| `SYNC_HMAC_ALLOW_LEGACY`  | –         | `false` | –        | Terima signature v1, yang tidak mengikat tenant atau node. Ditolak secara bawaan; `true` hanya selama node lama dipindah ke v2. `security:readiness` gagal di production selama aktif |
+| Var                               | Wajib      | Default | Sensitif | Fungsi                                                                                                                                                                                                                                        |
+| --------------------------------- | ---------- | ------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWCMS_SYNC_ENABLED`              | –          | `false` | –        | Aktifkan sync hybrid (offline-first outbox)                                                                                                                                                                                                   |
+| `AWCMS_SYNC_HMAC_SECRET`          | bila sync  | –       | Ya       | Signature HMAC; opsional bila `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` diisi                                                                                                                                                                         |
+| `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` | kunci node | –       | Ya       | Ring kunci untuk kunci sinkronisasi per node (ADR-0200): `keyId:base64`, masing-masing 32 byte acak, tidak dipakai di tempat lain. Tanpanya tidak ada kunci yang diterbitkan atau diterima dan node yang baru mendaftar tidak bisa diaktifkan |
+| `AWCMS_SYNC_MAX_SKEW_SEC`         | –          | `300`   | –        | Toleransi anti-replay dalam detik, 1 sampai 600. Runtime membatasi nilai lebih besar ke 600 dan membaca bukan-angka sebagai 300                                                                                                               |
+| `SYNC_HMAC_ALLOW_LEGACY`          | –          | `false` | –        | Terima signature v1, yang tidak mengikat tenant atau node. Ditolak secara bawaan; `true` hanya selama node lama dipindah ke v2. `security:readiness` gagal di production selama aktif                                                         |
 
 Identitas node direncanakan berasal dari tabel `awcms_sync_nodes` (DB),
 teregistrasi otomatis lewat header/HMAC saat request sync pertama — bukan

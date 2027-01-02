@@ -746,7 +746,12 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/workflows/definitions":
           "Issue #2430 documented the optional `factsSchema[].description` (additive); ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/workflows/definitions/{id}":
-          "Issue #2430 documented the optional `factsSchema[].description` (additive); ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)"
+          "Issue #2430 documented the optional `factsSchema[].description` (additive); ADR-0193 step 4 wave 6 added the shared 429 RateLimited on the write methods (additive)",
+        // ADR-0200 slice 3 (Issue #2568).
+        "/api/v1/sync/nodes":
+          "ADR-0200 slice 3 added POST, the node that signs only with its own key (additive)",
+        "/api/v1/sync/nodes/{id}":
+          "ADR-0200 slice 3 added the optional `nodeCode` and the 409 of the activation and rename rules (additive)"
       };
 
       // Per-operation contract: every pre-migration path is byte-identical now,

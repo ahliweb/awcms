@@ -742,7 +742,7 @@
       "dependencies": ["tenant_admin"],
       "capabilitiesProvided": [],
       "capabilitiesConsumed": [],
-      "permissionCount": 6,
+      "permissionCount": 9,
       "navigationCount": 1,
       "jobCount": 3,
       "hasHealthCheck": false,

@@ -4517,6 +4517,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "This needs a contract or written authorisation as evidence.": ["Ini memerlukan kontrak atau otorisasi tertulis sebagai bukti."],
   "This needs a signed-in person.": ["Ini memerlukan orang yang sedang masuk."],
   "This needs a signed-in person; a machine credential cannot do it.": ["Ini memerlukan orang yang sedang masuk; kredensial mesin tidak dapat melakukannya."],
+  "This node needs its own key before it can be activated. Issue one through the API.": ["Node ini memerlukan kuncinya sendiri sebelum dapat diaktifkan. Terbitkan satu kunci lewat API."],
   "This normally takes a minute or two. Reload the page; if it stays \"Not ready yet\", ask an administrator.": ["Biasanya memakan satu atau dua menit. Muat ulang halaman; bila tetap \"Belum siap\", hubungi administrator."],
   "This object is not available for download. It may have been deleted, or it is not verified yet.": ["Objek ini tidak tersedia untuk diunduh. Mungkin sudah dihapus, atau belum diverifikasi."],
   "This object is public and has its own address, so there is nothing to download through a private link.": ["Objek ini publik dan punya alamatnya sendiri, jadi tidak ada yang perlu diunduh lewat tautan privat."],

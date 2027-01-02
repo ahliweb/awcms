@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "2b17179eb685168815ffc63f23fef534bd4b3a6b630053cf7633f356646978be",
-  "contentSha256": "c398cfe106259f23dd88fc387740d69c0f5bdda64225a3d6753fc64c1e941b43",
+  "contractSha256": "6f37b46fc2832bd7d9335e9d3f6ece0830f7fdb3237c5d692ee76018ea3b52a4",
+  "contentSha256": "5e30ea502656f3fe1e1f75d6fc523623bf7ac0f534445348387f7eff3e7d794a",
   "summary": {
-    "operations": 858,
-    "fixtures": 2246,
-    "declared": 152,
-    "generated": 2094,
+    "operations": 863,
+    "fixtures": 2260,
+    "declared": 157,
+    "generated": 2103,
     "skipped": 11
   },
   "sharedResponses": {
@@ -46010,6 +46010,62 @@
       },
       "operationId": "syncListNodes"
     },
+    "POST /api/v1/sync/nodes": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "nodeId": "3f6a1c1e-1111-4222-8333-444455556666"
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
+        }
+      },
+      "operationId": "syncCreateNode",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "nodeCode": "example",
+          "nodeName": "example"
+        }
+      }
+    },
     "PATCH /api/v1/sync/nodes/{id}": {
       "responses": {
         "200": {
@@ -46032,6 +46088,21 @@
         "404": {
           "$ref": "#/sharedResponses/NotFound"
         },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
         "413": {
           "$ref": "#/sharedResponses/BadRequest"
         }
@@ -46042,7 +46113,216 @@
         "source": "generated",
         "value": {
           "status": "active",
-          "nodeName": "example"
+          "nodeName": "example",
+          "nodeCode": "example"
+        }
+      }
+    },
+    "GET /api/v1/sync/nodes/{id}/keys": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "authScheme": "node-v2",
+              "keys": []
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        }
+      },
+      "operationId": "syncListNodeKeys"
+    },
+    "POST /api/v1/sync/nodes/{id}/keys": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "keyId": "3f6a1c1e-1111-4222-8333-444455556666",
+              "key": "<shown once>",
+              "overlapDays": 7
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
+        }
+      },
+      "operationId": "syncIssueNodeKey",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "overlapDays": 1
+        }
+      }
+    },
+    "POST /api/v1/sync/nodes/{id}/keys/{keyId}/revoke": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "nodeId": "3f6a1c1e-1111-4222-8333-444455556666",
+              "keyId": "5a6b7c8d-1111-4222-8333-444455556666",
+              "revoked": true,
+              "authScheme": "node-v2"
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
+        }
+      },
+      "operationId": "syncRevokeNodeKey",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
+        }
+      }
+    },
+    "POST /api/v1/sync/nodes/{id}/shared-scheme": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "nodeId": "3f6a1c1e-1111-4222-8333-444455556666",
+              "authScheme": "shared"
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
+        }
+      },
+      "operationId": "syncSetNodeSharedScheme",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
         }
       }
     },

@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 541   |
+| Migrations                          | 543   |
 | `awcms_*` tables                    | 329   |
 | Tables with `FORCE` RLS             | 306   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1590  |
-| Route files                         | 808   |
+| Test files                          | 1592  |
+| Route files                         | 811   |
 | ADR                                 | 424   |
 
 ### Modules
@@ -606,7 +606,9 @@
 | 538 | `sql/1710_awcms_sync_node_nonces_schema.sql`                              |
 | 539 | `sql/1900_awcms_executed_erasures_telegram.sql`                           |
 | 540 | `sql/1901_awcms_executed_erasures_telegram_backfill.sql`                  |
-| 541 | `sql/2100_awcms_comments_reply_subscriptions_confirm_unsubscribe.sql`     |
+| 541 | `sql/1910_awcms_sync_node_keys_issue.sql`                                 |
+| 542 | `sql/1911_awcms_sync_node_keys_permissions.sql`                           |
+| 543 | `sql/2100_awcms_comments_reply_subscriptions_confirm_unsubscribe.sql`     |
 
 ### Tables & Row-Level Security
 
@@ -946,16 +948,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1042       |
+| `(root)`      | 1043       |
 | `e2e`         | 67         |
-| `integration` | 479        |
+| `integration` | 480        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 662   |
+| `/api/v1/**`    | 665   |
 | `/admin/**`     | 113   |
 | publik / anonim | 33    |
 
