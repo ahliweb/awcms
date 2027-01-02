@@ -68,10 +68,13 @@ export const channelAccountsModule = defineModule({
   // /admin/channel-provider-apps (save form, removal, the step-up retry and the
   // error mapping), estimated from the claim-release script of the same shape
   // (2,188 B). CI re-measures; adjust to the measured delta if it differs.
+  // Issue #1154 adds +1,417 B for the step-up field on the register, disconnect
+  // and connection-revoke forms, as measured by CI against main (474,170 B -
+  // 472,753 B).
   clientAssetAllowance: {
-    appBytes: 3_811,
+    appBytes: 5_228,
     reason:
-      "Registration form related lists (#1154) and the provider app screen script: save, replace and remove with the step-up retry (#2358)."
+      "Registration form related lists and the step-up field of the register, disconnect and revoke forms (#1154), and the provider app screen script: save, replace and remove with the step-up retry (#2358)."
   },
   description:
     "Provider-neutral, tenant-scoped multi-account registry and credential control plane (Issue #1140, ADR-0148 capability C1): connected external accounts (WhatsApp WABA phone numbers and StarSender devices, Pages, profiles, channels, bots, Mailketing ESP logins and their sender identities) unique per live (provider, external id) ACROSS tenants; a brand is a business scope (no new ABAC attribute); provider connections for OAuth 2.0 (single-use state bound to tenant and person, S256 PKCE where offered, fixed server-side redirect URI, verified callback leaving a durable hand-off, server-side refresh lease with bounded backoff, revocation that erases ciphertext and revokes the bound accounts), API tokens, bot tokens and device keys; per-account capability that is FAIL-CLOSED (a missing row is denied, a granted row needs evidence, and the code mirror of the provider matrix v1, held equal to docs/awcms/omnichannel-foundation.md section 3 by a test, has the last word on every use; LinkedIn member data is barred outright); credentials only as `awcms_channel_secrets` references, AES-256-GCM through the shared field-encryption helper behind a `SecretStorePort`, written through a separately grantable, MFA-gated, step-up, idempotent, warning-audited write-only endpoint and never returned, logged, evented or audited; webhook subscription metadata (a provider with no verifiable authentication is status-class only, by CHECK); health; and per-account assignments additive to RBAC/ABAC. It SENDS NOTHING and calls no provider: adapters, the token exchange and dispatch are later issues (#1141-#1152); the operator screen (accounts, connections, capability evidence, health, disconnect, credential replacement, default sender) is /admin/channel-accounts (#1154). Off by default (CHANNEL_ACCOUNTS_ENABLED) and needs CHANNEL_SECRETS_ENCRYPTION_KEYS to store a credential.",
