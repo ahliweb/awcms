@@ -289,3 +289,15 @@ export function verifySyncSignatureV3(
     providedSignature
   );
 }
+
+/**
+ * The shared sync secret, or `undefined` when it is unset or only white space:
+ * `config:validate` reads a blank value as unset, so the routes must too.
+ */
+export function resolveSyncSharedSecret(
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  const secret = env.AWCMS_SYNC_HMAC_SECRET;
+
+  return secret?.trim() ? secret : undefined;
+}

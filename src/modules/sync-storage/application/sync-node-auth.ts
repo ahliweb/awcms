@@ -9,10 +9,10 @@ import {
   decryptFieldToString,
   type KeyRing
 } from "../../../lib/security/field-encryption";
-import { log } from "../../../lib/logging/logger";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { syncNodeKeyFieldContext } from "../domain/sync-node-key-ring";
 import type { SyncAuthScheme } from "./sync-auth";
+import { logSyncThrottled } from "./sync-log-throttle";
 
 /** More than twice the largest time window: a timestamp may lie ahead by it. */
 export const SYNC_NONCE_TTL_MINUTES = 30;
@@ -63,11 +63,12 @@ export async function readLiveSyncNodeKeys(
         )
       });
     } catch {
-      log("error", "sync.node_key_undecryptable", {
-        moduleKey: "sync_storage",
-        tenantId,
-        keyId: row.key_id
-      });
+      logSyncThrottled(
+        "error",
+        "sync.node_key_undecryptable",
+        `${tenantId}:${row.key_id}`,
+        { moduleKey: "sync_storage", tenantId, keyId: row.key_id }
+      );
     }
   }
 

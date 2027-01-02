@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0c2730c8474fa9dd41d09da055a631658aeaa3acda0533b0b6abf1fd36b704de -->
+<!-- i18n-source-hash: sha256:c6fc2fd03b47dc367fe82ed05b6951e9cee9df32d8d06f8367c6c52fb0e4f614 -->
 
 # Sync Storage
 
@@ -124,7 +124,8 @@ tidak merasakan perubahan.
   per menit per node hanya laporan: ia mencatat log dan tidak pernah menolak.
 - `last_contact_at` ditulis paling banyak sekali per jam.
 - Satu tenant punya paling banyak 50 node menunggu (mendaftar sendiri, belum
-  pernah dilayani).
+  pernah dilayani atau diubah). Menyimpan salah satunya lewat
+  `PATCH /api/v1/sync/nodes/{id}` membebaskan tempatnya.
 - `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` adalah ring kuncinya. Deployment dengan ring
   tanpa rahasia bersama diterima.
 - `awcms_app` tidak bisa men-`SELECT` `ciphertext`; ia memanggil

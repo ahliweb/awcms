@@ -30,6 +30,17 @@ import {
   type KeyRing
 } from "../../src/lib/security/field-encryption";
 import {
+  FAILED_CREDENTIAL_LIMIT,
+  presentCredential,
+  presentSignedRequest,
+  resetPresentedCredentialsForTests,
+  runWithCredentialSource
+} from "../../src/lib/auth/presented-credential";
+import { generateSessionToken } from "../../src/lib/auth/session-token";
+import { getDatabaseClient } from "../../src/lib/database/client";
+import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { checkRateLimit } from "../../src/lib/security/rate-limit";
+import {
   computeSyncSignature,
   computeSyncSignatureV2,
   computeSyncSignatureV3
@@ -155,6 +166,13 @@ const v3 = (key: NodeKey, options: Send = {}) =>
       })
     };
   });
+
+/** `v2` as a handler answer, for a caller that takes a `Response`. */
+async function v2Response(): Promise<Response> {
+  const answer = await v2(SHARED);
+
+  return new Response(null, { status: answer.status });
+}
 
 const OK = { status: 200, code: undefined };
 const REFUSED = { status: 401, code: "AUTH_REQUIRED" };
@@ -481,5 +499,84 @@ suite("ADR-0200 slice 2: one check for the node routes", () => {
       403
     );
     expect(await count("awcms_sync_nodes")).toBe(total + 1);
+  });
+
+  test("an administrator who saves a waiting node frees its place", async () => {
+    await admin()`
+      INSERT INTO awcms_sync_nodes (tenant_id, node_code, node_name, status)
+      SELECT ${TENANT_A}, 'forged-' || n, 'forged', 'inactive'
+      FROM generate_series(1, ${MAX_WAITING_SYNC_NODES}) AS n
+    `;
+    const total = await count("awcms_sync_nodes");
+
+    await v2(SHARED, { node: "real-node" });
+    expect(await count("awcms_sync_nodes")).toBe(total);
+
+    // What PATCH /api/v1/sync/nodes/{id} writes.
+    await admin()`
+      UPDATE awcms_sync_nodes SET status = 'inactive', updated_at = now()
+      WHERE tenant_id = ${TENANT_A} AND node_code = 'forged-1'
+    `;
+    await v2(SHARED, { node: "real-node" });
+
+    expect(await count("awcms_sync_nodes")).toBe(total + 1);
+    expect(await count("awcms_sync_nodes", "node_code = 'real-node'")).toBe(1);
+  });
+
+  test("a valid shared signature does not wait in the lane of a failing source", async () => {
+    const source = { key: () => "test:sync-lane", count: checkRateLimit };
+
+    resetPresentedCredentialsForTests();
+
+    try {
+      for (let i = 0; i <= FAILED_CREDENTIAL_LIMIT; i += 1) {
+        await runWithCredentialSource(source, async () => {
+          presentSignedRequest(`wrong-${i}`);
+
+          return new Response(null, { status: 401 });
+        });
+      }
+
+      // An unknown credential of the same source takes the lane and keeps it.
+      let release!: () => void;
+      let entered!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const holding = new Promise<void>((resolve) => (entered = resolve));
+      const holder = runWithCredentialSource(source, async () => {
+        presentCredential(generateSessionToken());
+        await withTenantOrThrow(getDatabaseClient(), TENANT_A, async () => {
+          entered();
+          await gate;
+        });
+
+        return new Response(null, { status: 200 });
+      });
+
+      await holding;
+
+      try {
+        // Without the early acceptance this waits for the lane and gets 429.
+        const answer = await runWithCredentialSource(source, v2Response);
+
+        expect(answer.status).toBe(200);
+      } finally {
+        release();
+        await holder;
+      }
+    } finally {
+      resetPresentedCredentialsForTests();
+    }
+  });
+
+  test("a blank shared secret is no secret, and node keys still work", async () => {
+    const key = await issueKey(TENANT_A, nodes.a!);
+    process.env.AWCMS_SYNC_HMAC_SECRET = "   ";
+
+    try {
+      expect(await v2("   ", { node: "node-b" })).toEqual(REFUSED);
+      expect(await v3(key)).toEqual(OK);
+    } finally {
+      process.env.AWCMS_SYNC_HMAC_SECRET = SHARED;
+    }
   });
 });

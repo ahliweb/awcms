@@ -18,7 +18,6 @@ import {
   normalizeTenantId,
   withTenant
 } from "../../../lib/database/tenant-context";
-import { log } from "../../../lib/logging/logger";
 import type { KeyRing } from "../../../lib/security/field-encryption";
 import { checkSharedRateLimit } from "../../../lib/security/rate-limit";
 import {
@@ -30,6 +29,7 @@ import {
   buildSyncSignatureMaterialV3,
   isTimestampWithinSkew,
   resolveSyncMaxSkewSeconds,
+  resolveSyncSharedSecret,
   SYNC_KEY_ID_HEADER,
   SYNC_NONCE_HEADER,
   SYNC_SIGNATURE_VERSION_HEADER,
@@ -40,6 +40,7 @@ import {
   type SyncSignatureV3Input
 } from "../domain/sync-hmac";
 import { resolveSyncNodeKeyRing } from "../domain/sync-node-key-ring";
+import { logSyncThrottled } from "./sync-log-throttle";
 import {
   findSyncNode,
   resolveOrRegisterSyncNode,
@@ -84,32 +85,17 @@ export type SyncRouteOptions<T> = {
  */
 export const SYNC_NODE_BUDGET = { maxAttempts: 600, windowMs: 60_000 };
 
-const FAILURE_LOG_INTERVAL_MS = 3_600_000;
-const FAILURE_LOG_MAX_ENTRIES = 1000;
-const loggedAt = new Map<string, number>();
-
-/** At most once an hour per key. The node code is the caller's own text. */
-function logOnceAnHour(
-  event: string,
-  tenantId: string,
-  nodeCode: string,
-  fields: Record<string, string>
-): void {
+/** A refusal line. The node code is the caller's own text, so it is capped. */
+function logRefusal(tenantId: string, nodeCode: string, reason: string): void {
   const code = nodeCode.slice(0, 128);
-  const key = `${event}:${tenantId}:${code}:${fields.reason ?? ""}`;
-  const now = Date.now();
-  const last = loggedAt.get(key);
 
-  if (last !== undefined && now - last < FAILURE_LOG_INTERVAL_MS) return;
-  if (loggedAt.size >= FAILURE_LOG_MAX_ENTRIES) loggedAt.clear();
-
-  loggedAt.set(key, now);
-  log("warning", event, {
-    moduleKey: "sync_storage",
-    tenantId,
-    nodeCode: code,
-    ...fields
-  });
+  logSyncThrottled(
+    "warning",
+    "sync.signature_refused",
+    `${tenantId}:${code}:${reason}`,
+    { moduleKey: "sync_storage", tenantId, nodeCode: code, reason },
+    { refusal: true }
+  );
 }
 
 /** One answer for an unknown node, a missing or revoked key and a wrong signature. */
@@ -154,7 +140,7 @@ function classifyRequest<T>(
     return fail(403, "ACCESS_DENIED", "Sync is disabled.");
   }
 
-  const secret = process.env.AWCMS_SYNC_HMAC_SECRET;
+  const secret = resolveSyncSharedSecret();
   const ring = resolveSyncNodeKeyRing();
 
   if (!secret && !ring.ok) {
@@ -198,7 +184,7 @@ function classifyRequest<T>(
       rawBody
     );
   const refuse = (reason: string): Response => {
-    logOnceAnHour("sync.signature_refused", tenantId, nodeCode, { reason });
+    logRefusal(tenantId, nodeCode, reason);
 
     return invalidSignature();
   };
@@ -229,7 +215,12 @@ function classifyRequest<T>(
   }
 
   if (version === SYNC_SIGNATURE_VERSION_V2) {
-    if (secret && shared().ok) return { kind: "shared" };
+    if (secret && shared().ok) {
+      // Verified: it must not wait in the lane of a failing source.
+      acceptSignedRequest();
+
+      return { kind: "shared" };
+    }
     if (ring.ok) return { kind: "node-v2", ring, timestamp, signature };
 
     return refuse("wrong_signature");
@@ -241,6 +232,8 @@ function classifyRequest<T>(
   const result = shared();
 
   if (!result.ok) return fail(result.status, result.code, result.message);
+
+  acceptSignedRequest();
 
   return { kind: "shared" };
 }
@@ -284,9 +277,12 @@ async function reportNodeBudget(
   );
 
   if (!result.allowed) {
-    logOnceAnHour("sync.node_budget_would_refuse", tenantId, nodeId, {
-      reason: "over_budget"
-    });
+    logSyncThrottled(
+      "warning",
+      "sync.node_budget_would_refuse",
+      `${tenantId}:${nodeId}`,
+      { moduleKey: "sync_storage", tenantId, nodeId }
+    );
   }
 }
 
@@ -340,9 +336,7 @@ export async function handleSyncRequest<T>(
 
         if (node && node.auth_scheme !== "shared") {
           await recordOldSchemeRefusal(tx, tenantId, node.id);
-          logOnceAnHour("sync.signature_refused", tenantId, nodeCode, {
-            reason: "shared_secret_after_move"
-          });
+          logRefusal(tenantId, nodeCode, "shared_secret_after_move");
 
           return nodeKeyRequired();
         }
@@ -359,9 +353,7 @@ export async function handleSyncRequest<T>(
         key = signingKey(credential, facts, keys);
 
         if (!key) {
-          logOnceAnHour("sync.signature_refused", tenantId, nodeCode, {
-            reason: "no_live_key_matches"
-          });
+          logRefusal(tenantId, nodeCode, "no_live_key_matches");
 
           return invalidSignature();
         }
@@ -375,9 +367,7 @@ export async function handleSyncRequest<T>(
             credential.input.nonce
           ))
         ) {
-          logOnceAnHour("sync.signature_refused", tenantId, nodeCode, {
-            reason: "nonce_replayed"
-          });
+          logRefusal(tenantId, nodeCode, "nonce_replayed");
 
           return invalidSignature();
         }
@@ -390,9 +380,7 @@ export async function handleSyncRequest<T>(
           node.auth_scheme === "node-v3"
         ) {
           await recordOldSchemeRefusal(tx, tenantId, node.id);
-          logOnceAnHour("sync.signature_refused", tenantId, nodeCode, {
-            reason: "version_2_after_version_3"
-          });
+          logRefusal(tenantId, nodeCode, "version_2_after_version_3");
 
           return nodeKeyRequired();
         }

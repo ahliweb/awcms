@@ -282,7 +282,8 @@ The five routes now share one check (`application/sync-request.ts`). No node has
 - **Nonces** are stored for version 3 only, because version 2 carries none.
 - **A lower version after `node-v3`:** version 2 with the node's own key, and a correct signature, answers `401 SYNC_NODE_KEY_REQUIRED` and sets `old_scheme_refused_at`. So does the shared secret after a node has moved.
 - **The budget per node** is report-only and starts at 600 requests a minute, the `machine_bulk` number of ADR-0193. It logs and never refuses. A failing signature counts against its source.
-- **A waiting node** is inactive and has never pushed, pulled or contacted. A tenant has at most 50.
+- **A waiting node** is inactive, has never pushed, pulled or contacted, and was not changed since it registered (`updated_at = created_at`). A tenant has at most 50. Forged first contacts can fill the list and nothing clears it by itself; an administrator frees a place by saving a node with `PATCH /api/v1/sync/nodes/{id}` (for example `{"status":"inactive"}`).
+- **Upgrade:** a self-registered node that was never changed or served counts against the 50 from the upgrade on, however old it is. A tenant with 50 or more of them refuses new registrations until an administrator saves some of them.
 - **A ring without the shared secret** is accepted by `config:validate` and `security:readiness`.
 
 ### Moved to slice 3: activation only with an own key

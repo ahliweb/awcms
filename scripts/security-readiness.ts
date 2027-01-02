@@ -44,6 +44,7 @@
  */
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import { resolveSyncNodeKeyRing } from "../src/modules/sync-storage/domain/sync-node-key-ring";
+import { resolveSyncSharedSecret } from "../src/modules/sync-storage/domain/sync-hmac";
 import {
   closeProbeConnection,
   openProbeConnection,
@@ -15353,7 +15354,7 @@ export function checkSyncHmacSecretNotDefault(
     };
   }
 
-  const secret = env.AWCMS_SYNC_HMAC_SECRET;
+  const secret = resolveSyncSharedSecret(env);
 
   // ADR-0200: with a node key ring the shared secret is optional.
   if (!secret && resolveSyncNodeKeyRing(env).ok) {

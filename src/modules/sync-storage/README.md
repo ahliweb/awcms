@@ -114,7 +114,8 @@ against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s).
 - A signature that fails counts against its source. The budget of 600 requests a
   minute per node is report-only: it logs and never refuses.
 - `last_contact_at` is written at most once an hour.
-- A tenant has at most 50 waiting (self-registered, never served) nodes.
+- A tenant has at most 50 waiting (self-registered, never served, never
+  changed) nodes. Saving one with `PATCH /api/v1/sync/nodes/{id}` frees its place.
 - `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` is the key ring. A deployment with a ring and
   no shared secret is accepted.
 - `awcms_app` cannot select `ciphertext`; it calls

@@ -225,6 +225,16 @@ describe("verifySyncHeaders (versioned)", () => {
     }
   });
 
+  test("a blank secret is treated as unset", () => {
+    process.env.AWCMS_SYNC_HMAC_SECRET = "   ";
+    const ts = freshTimestamp();
+    const sig = computeSyncSignatureV2("   ", TENANT_A, NODE, ts, "{}");
+    const result = verifySyncHeaders(TENANT_A, NODE, ts, sig, "2", "{}");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(500);
+  });
+
   test("v1: refused by default, with the header that v2 needs named", () => {
     const ts = freshTimestamp();
     const body = "{}";

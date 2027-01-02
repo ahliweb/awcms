@@ -2,10 +2,12 @@ import { log } from "../../../lib/logging/logger";
 import {
   isTimestampWithinSkew,
   resolveSyncMaxSkewSeconds,
+  resolveSyncSharedSecret,
   SYNC_SIGNATURE_VERSION_V2,
   verifySyncSignature,
   verifySyncSignatureV2
 } from "../domain/sync-hmac";
+import { logSyncThrottled } from "./sync-log-throttle";
 
 export type SyncAuthFailure = {
   ok: false;
@@ -82,7 +84,7 @@ export function verifySyncHeaders(
     };
   }
 
-  const secret = process.env.AWCMS_SYNC_HMAC_SECRET;
+  const secret = resolveSyncSharedSecret();
 
   if (!secret) {
     return {
@@ -200,8 +202,9 @@ export async function resolveOrRegisterSyncNode(
   if (existing) return existing;
 
   // ADR-0200 section 7: a bounded number of nodes may wait. A waiting node is
-  // inactive and was never served. The lock keeps parallel first contacts from
-  // passing the count together.
+  // inactive, was never served and was never touched since it registered, so
+  // an administrator who saves it (PATCH) frees its place. The lock keeps
+  // parallel first contacts from passing the count together.
   await tx`
     SELECT pg_advisory_xact_lock(
       hashtextextended(${`sync_node_register:${tenantId}`}, 0)
@@ -212,15 +215,21 @@ export async function resolveOrRegisterSyncNode(
     SELECT count(*)::int AS waiting FROM awcms_sync_nodes
     WHERE tenant_id = ${tenantId} AND status = 'inactive'
       AND last_pushed_at IS NULL AND last_pulled_at IS NULL
-      AND last_contact_at IS NULL
+      AND last_contact_at IS NULL AND updated_at = created_at
   `) as { waiting: number }[];
 
   if (waiting[0]!.waiting >= MAX_WAITING_SYNC_NODES) {
-    log("warning", "sync.node_registration_refused", {
-      moduleKey: "sync_storage",
+    logSyncThrottled(
+      "warning",
+      "sync.node_registration_refused",
       tenantId,
-      limit: MAX_WAITING_SYNC_NODES
-    });
+      {
+        moduleKey: "sync_storage",
+        tenantId,
+        limit: MAX_WAITING_SYNC_NODES
+      },
+      { refusal: true }
+    );
 
     return null;
   }
