@@ -16109,9 +16109,6 @@ msgstr "Berkas tidak dapat dibaca dari disk. Tidak ada yang diunggah."
 msgid "Could not restore the media object. Please try again."
 msgstr "Objek media tidak dapat dipulihkan. Silakan coba lagi."
 
-msgid "this object"
-msgstr "objek ini"
-
 msgid "Purge {label}? This removes its registry row permanently and cannot be undone. The stored file is removed later by the reconciliation job."
 msgstr "Hapus permanen {label}? Baris registrinya dihapus permanen dan tidak dapat dibatalkan. Berkas tersimpan dihapus kemudian oleh tugas rekonsiliasi."
 

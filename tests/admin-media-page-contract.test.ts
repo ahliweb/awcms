@@ -306,7 +306,7 @@ describe("/admin/media behaviour", () => {
     const deleteButton = page.slice(
       page.indexOf("data-reason-action={`/api/v1/media/objects/${item.id}`}")
     );
-    expect(deleteButton.slice(0, deleteButton.indexOf("</button>"))).toContain(
+    expect(deleteButton.slice(0, deleteButton.indexOf("/>"))).toContain(
       "data-reason-idempotent"
     );
   });
@@ -438,7 +438,7 @@ describe("/admin/media private objects (ADR-0186 slice S4)", () => {
     expect(source).toContain("evaluatePrivateMediaReadiness().ready");
 
     const block = page.slice(page.indexOf("{showDownload &&\n"));
-    const button = block.slice(0, block.indexOf("</button>"));
+    const button = block.slice(0, block.indexOf("/>"));
 
     expect(button).toContain('item.visibility === "private"');
     expect(button).toContain('item.status === "verified"');

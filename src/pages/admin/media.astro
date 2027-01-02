@@ -610,7 +610,6 @@ const columnCount = canActOnAny ? 10 : 9;
       "Could not restore the media object. Please try again."
     )}
     data-msg-restoring={t("Restoring…")}
-    data-msg-this-object={t("this object")}
     data-msg-purge-question={t(
       "Purge {label}? This removes its registry row permanently and cannot be undone. The stored file is removed later by the reconciliation job."
     )}
@@ -1329,7 +1328,7 @@ const columnCount = canActOnAny ? 10 : 9;
     // (reserved height in CSS) so text appearing in them does not move the
     // form. Clearing is `textContent = ""`, never `hidden`.
     const setText = (element: HTMLElement | null, text: string) => {
-      if (element instanceof HTMLElement) element.textContent = text;
+      if (element) element.textContent = text;
     };
     const showProgress = (text: string) => setText(progress, text);
     const showCompression = (text: string) => setText(compressionNote, text);
@@ -1496,7 +1495,8 @@ const columnCount = canActOnAny ? 10 : 9;
   onAction(".media-purge-btn", async (button) => {
     const id = button.dataset.mediaId;
     if (!id) return;
-    const label = button.dataset.mediaLabel ?? text.msgThisObject ?? "";
+    // Every purge button is rendered with `data-media-label`.
+    const label = button.dataset.mediaLabel ?? "";
 
     // The one action on this screen that cannot be undone.
     const question = (text.msgPurgeQuestion ?? "").replace(
@@ -1533,7 +1533,7 @@ const columnCount = canActOnAny ? 10 : 9;
    */
   const rightsForm = document.getElementById("media-rights-fields");
 
-  if (rightsForm instanceof HTMLFormElement) {
+  if (rightsForm) {
     const rightsError = messageBox("media-rights-error");
 
     onSubmit("media-rights-fields", async () => {

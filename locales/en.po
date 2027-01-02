@@ -16190,9 +16190,6 @@ msgstr ""
 msgid "Could not restore the media object. Please try again."
 msgstr ""
 
-msgid "this object"
-msgstr ""
-
 msgid "Purge {label}? This removes its registry row permanently and cannot be undone. The stored file is removed later by the reconciliation job."
 msgstr ""
 
