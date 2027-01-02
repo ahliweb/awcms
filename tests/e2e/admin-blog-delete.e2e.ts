@@ -133,10 +133,7 @@ test.describe("deleting from the blog lists", () => {
     await createDraft(page, "/api/v1/blog/posts", title);
     await page.goto("/admin/blog");
     const row = page.locator("tr", { hasText: title });
-    const deleteButton = row.getByRole("button", {
-      name: "Delete",
-      exact: true
-    });
+    const deleteButton = row.locator(".post-delete-btn");
 
     // Keyboard only.
     await deleteButton.focus();

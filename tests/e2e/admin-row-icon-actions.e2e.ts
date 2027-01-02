@@ -8,6 +8,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 
+import { LOCALES, say } from "./support/catalogue-text";
+
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
   process.env.E2E_LOGIN_IDENTIFIER &&
@@ -70,179 +72,187 @@ function contrast(target: Locator): Promise<number> {
   });
 }
 
-test.describe("icon row actions on the post list", () => {
-  test.skip(!seeded, "requires a seeded tenant");
+for (const locale of LOCALES) {
+  test.describe(`icon row actions on the post list, in ${locale}`, () => {
+    test.skip(!seeded, "requires a seeded tenant");
 
-  test("names, glyphs, keyboard order and the shared tooltip", async ({
-    page
-  }) => {
-    const violations: string[] = [];
-    page.on("console", (message) => {
-      if (message.text().includes("Content Security Policy")) {
-        violations.push(message.text());
-      }
+    test.beforeEach(async ({ context, baseURL }) => {
+      await context.addCookies([
+        { name: "awcms_locale", value: locale, url: baseURL! }
+      ]);
     });
-    const title = `Ikon ${run}`;
-    const row = await draftRow(page, title);
-    const group = row.locator("[data-row-icons]");
-    await expect(group).toHaveClass(/is-icons/);
 
-    const actions = group.locator("[data-icon]");
-    await expect(actions).toHaveCount(ACTIONS.length);
-    for (const [index, name] of ACTIONS.entries()) {
-      const action = actions.nth(index);
-      await expect(action).toHaveAccessibleName(name);
-      await expect(action).toHaveAccessibleDescription(new RegExp(title));
-      await expect(action.locator("svg")).toBeVisible();
-      await expect(action).not.toHaveAttribute("title");
-      await expect(action).not.toHaveAttribute("aria-label");
-      const box = (await action.boundingBox())!;
-      expect(box.width).toBeGreaterThanOrEqual(36);
-      expect(box.height).toBeGreaterThanOrEqual(36);
-    }
+    test("names, glyphs, keyboard order and the shared tooltip", async ({
+      page
+    }) => {
+      const violations: string[] = [];
+      page.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) {
+          violations.push(message.text());
+        }
+      });
+      const title = `Ikon ${locale} ${run}`;
+      const row = await draftRow(page, title);
+      const group = row.locator("[data-row-icons]");
+      await expect(group).toHaveClass(/is-icons/);
 
-    const tip = page.locator(".row-tooltip");
-    const remove = group.locator('[data-icon="delete"]');
-    await remove.hover();
-    await expect(tip).toHaveText("Delete");
-    await expect(tip).toBeVisible();
-    // The pointer may move onto the tooltip without losing it.
-    await tip.hover();
-    await page.waitForTimeout(400);
-    await expect(tip).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(tip).toBeHidden();
-
-    // Keyboard: every action is a tab stop, in order, and says its name.
-    await page.mouse.move(0, 0);
-    await actions.first().focus();
-    for (const [index, name] of ACTIONS.entries()) {
-      if (index > 0) await page.keyboard.press("Tab");
-      await expect(actions.nth(index)).toBeFocused();
-      if (index > 0) {
-        await expect(tip).toHaveText(name);
-        await expect(tip).toBeVisible();
-        await expect(actions.nth(index)).toHaveCSS("outline-style", "solid");
-      }
-    }
-    // The tooltip is not clipped by the scrolling table.
-    const box = (await tip.boundingBox())!;
-    const viewport = page.viewportSize()!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-    await page.keyboard.press("Escape");
-    await expect(tip).toBeHidden();
-    await expect(remove).toBeFocused();
-
-    expect(violations).toEqual([]);
-  });
-
-  test("glyphs and tooltip have contrast in the light and dark theme", async ({
-    page
-  }) => {
-    const title = `Kontras ${run}`;
-    const row = await draftRow(page, title);
-
-    for (const theme of ["light", "dark"]) {
-      await page.evaluate(
-        (value) => localStorage.setItem("awcms_theme", value),
-        theme
-      );
-      await page.reload();
-
-      for (const icon of ["edit", "publish", "delete"]) {
-        const action = row.locator(`[data-icon="${icon}"]`);
-        expect(await contrast(action)).toBeGreaterThanOrEqual(3);
-        await action.hover();
-        expect(await contrast(action)).toBeGreaterThanOrEqual(3);
-        expect(
-          await contrast(page.locator(".row-tooltip"))
-        ).toBeGreaterThanOrEqual(4.5);
+      const actions = group.locator("[data-icon]");
+      await expect(actions).toHaveCount(ACTIONS.length);
+      for (const [index, name] of ACTIONS.entries()) {
+        const action = actions.nth(index);
+        await expect(action).toHaveAccessibleName(say(locale, name));
+        await expect(action).toHaveAccessibleDescription(new RegExp(title));
+        await expect(action.locator("svg")).toBeVisible();
+        await expect(action).not.toHaveAttribute("title");
+        await expect(action).not.toHaveAttribute("aria-label");
+        const box = (await action.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(36);
+        expect(box.height).toBeGreaterThanOrEqual(36);
       }
 
-      const { violations } = await new AxeBuilder({ page })
-        .include("#blog-posts-table")
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect(violations).toEqual([]);
-    }
-  });
+      const tip = page.locator(".row-tooltip");
+      const remove = group.locator('[data-icon="delete"]');
+      await remove.hover();
+      await expect(tip).toHaveText(say(locale, "Delete"));
+      await expect(tip).toBeVisible();
+      // The pointer may move onto the tooltip without losing it.
+      await tip.hover();
+      await page.waitForTimeout(400);
+      await expect(tip).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(tip).toBeHidden();
 
-  test("a busy action keeps its glyph and gets its words back", async ({
-    page
-  }) => {
-    const title = `Sibuk ${run}`;
-    const row = await draftRow(page, title);
-    const publish = row.locator('[data-icon="publish"]');
-
-    let answer: () => void = () => {};
-    const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route(
-      /\/api\/v1\/blog\/posts\/[^/]+\/publish$/,
-      async (route) => {
-        await held;
-        await route.fulfill({ status: 500, json: { success: false } });
+      // Keyboard: every action is a tab stop, in order, and says its name.
+      await page.mouse.move(0, 0);
+      await actions.first().focus();
+      for (const [index, name] of ACTIONS.entries()) {
+        if (index > 0) await page.keyboard.press("Tab");
+        await expect(actions.nth(index)).toBeFocused();
+        if (index > 0) {
+          await expect(tip).toHaveText(say(locale, name));
+          await expect(tip).toBeVisible();
+          await expect(actions.nth(index)).toHaveCSS("outline-style", "solid");
+        }
       }
-    );
-
-    await publish.click();
-    await page.locator("#confirm-dialog-confirm").click();
-
-    await expect(publish).toBeDisabled();
-    await expect(publish.locator("svg")).toBeVisible();
-    await expect(publish).not.toHaveAccessibleName("Publish");
-
-    answer();
-    await expect(publish).toBeEnabled();
-    await expect(publish).toHaveAccessibleName("Publish");
-    await expect(publish.locator("svg")).toBeVisible();
-  });
-
-  test("at 360 px the targets are 44 px and the page does not scroll sideways", async ({
-    page
-  }) => {
-    await page.setViewportSize({ width: 360, height: 800 });
-    const row = await draftRow(page, `Sempit ${run}`);
-
-    for (const action of await row.locator("[data-icon]").all()) {
-      const box = (await action.boundingBox())!;
-      expect(box.width).toBe(44);
-      expect(box.height).toBe(44);
+      // The tooltip is not clipped by the scrolling table.
+      const box = (await tip.boundingBox())!;
+      const viewport = page.viewportSize()!;
       expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(360);
-    }
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth)
-    ).toBeLessThanOrEqual(360);
-  });
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      await page.keyboard.press("Escape");
+      await expect(tip).toBeHidden();
+      await expect(remove).toBeFocused();
 
-  test("without JavaScript the row is text buttons and links", async ({
-    page,
-    browser
-  }) => {
-    const title = `Teks ${run}`;
-    await draftRow(page, title);
-    const context = await browser.newContext({
-      javaScriptEnabled: false,
-      storageState: await page.context().storageState()
+      expect(violations).toEqual([]);
     });
 
-    try {
-      const plain = await context.newPage();
-      await plain.goto("/admin/blog");
-      const group = plain
-        .locator("tr[data-post-row]", { hasText: title })
-        .locator("[data-row-icons]");
+    test("glyphs and tooltip have contrast in the light and dark theme", async ({
+      page
+    }) => {
+      const title = `Kontras ${locale} ${run}`;
+      const row = await draftRow(page, title);
 
-      await expect(group).not.toHaveClass(/is-icons/);
-      for (const name of ACTIONS) {
-        const words = group.getByText(name, { exact: true });
-        await expect(words).toBeVisible();
-        expect((await words.boundingBox())!.width).toBeGreaterThan(10);
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(
+          (value) => localStorage.setItem("awcms_theme", value),
+          theme
+        );
+        await page.reload();
+
+        for (const icon of ["edit", "publish", "delete"]) {
+          const action = row.locator(`[data-icon="${icon}"]`);
+          expect(await contrast(action)).toBeGreaterThanOrEqual(3);
+          await action.hover();
+          expect(await contrast(action)).toBeGreaterThanOrEqual(3);
+          expect(
+            await contrast(page.locator(".row-tooltip"))
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+
+        const { violations } = await new AxeBuilder({ page })
+          .include("#blog-posts-table")
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+          .analyze();
+        expect(violations).toEqual([]);
       }
-      await expect(group.locator("svg").first()).toBeHidden();
-    } finally {
-      await context.close();
-    }
+    });
+
+    test("a busy action keeps its glyph and gets its words back", async ({
+      page
+    }) => {
+      const title = `Sibuk ${locale} ${run}`;
+      const row = await draftRow(page, title);
+      const publish = row.locator('[data-icon="publish"]');
+
+      let answer: () => void = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route(
+        /\/api\/v1\/blog\/posts\/[^/]+\/publish$/,
+        async (route) => {
+          await held;
+          await route.fulfill({ status: 500, json: { success: false } });
+        }
+      );
+
+      await publish.click();
+      await page.locator("#confirm-dialog-confirm").click();
+
+      await expect(publish).toBeDisabled();
+      await expect(publish.locator("svg")).toBeVisible();
+      await expect(publish).not.toHaveAccessibleName(say(locale, "Publish"));
+
+      answer();
+      await expect(publish).toBeEnabled();
+      await expect(publish).toHaveAccessibleName(say(locale, "Publish"));
+      await expect(publish.locator("svg")).toBeVisible();
+    });
+
+    test("at 360 px the targets are 44 px and the page does not scroll sideways", async ({
+      page
+    }) => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      const row = await draftRow(page, `Sempit ${locale} ${run}`);
+
+      for (const action of await row.locator("[data-icon]").all()) {
+        const box = (await action.boundingBox())!;
+        expect(box.width).toBe(44);
+        expect(box.height).toBe(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(360);
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth)
+      ).toBeLessThanOrEqual(360);
+    });
+
+    test("without JavaScript the row is text buttons and links", async ({
+      page,
+      browser
+    }) => {
+      const title = `Teks ${locale} ${run}`;
+      await draftRow(page, title);
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await page.context().storageState()
+      });
+
+      try {
+        const plain = await context.newPage();
+        await plain.goto("/admin/blog");
+        const group = plain
+          .locator("tr[data-post-row]", { hasText: title })
+          .locator("[data-row-icons]");
+
+        await expect(group).not.toHaveClass(/is-icons/);
+        for (const name of ACTIONS) {
+          const words = group.getByText(say(locale, name), { exact: true });
+          await expect(words).toBeVisible();
+          expect((await words.boundingBox())!.width).toBeGreaterThan(10);
+        }
+        await expect(group.locator("svg").first()).toBeHidden();
+      } finally {
+        await context.close();
+      }
+    });
   });
-});
+}
