@@ -286,8 +286,8 @@ module health checks (90 days after `checked_at`).
   engine under the tenant's retention lock, and by the purge function itself, so
   a direct call deletes nothing of a held tenant.
 - **Identity data holds** (owner decision of 2 January 2027, `sql/1630`). The
-  links are identity data, so any active hold on an `identity_access.*` or
-  `profile_identity.*` key keeps them, as it does for account erasure. A kept
+  links are identity data, so any active hold on an `identity_access.*` key (for example `identity_access.sessions` or `identity_access.auth_providers`) or on the tenant
+  keeps them, as it does for account erasure. A kept
   link keeps its provider. A provider without a link still waits only for a hold
   on `identity_access.auth_providers` or on the tenant. Such a hold is applied by
   the functions: the purge leaves the links, and the dry run counts them and
@@ -323,8 +323,9 @@ Before you resume it:
 - **Check the legal holds of every tenant.** List the active holds
   (`GET /api/v1/data-lifecycle/legal-holds?status=active`, or the Data Lifecycle
   screen). With `sql/1630` applied, a hold on the whole tenant or on an
-  `identity_access.*` or `profile_identity.*` key keeps these links, so no extra
-  hold is needed for them.
+  `identity_access.*` key (such as `identity_access.sessions` or
+  `identity_access.auth_providers`) keeps these links, so no extra hold is needed
+  for them.
 - **Run the display-name backfill first if it is still pending**
   (`bun run identity-access:sso-jit-display-name:backfill`, then `--commit`). It
   finds the accounts of SSO first sign-ins through their links (see

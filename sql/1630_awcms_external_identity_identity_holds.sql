@@ -181,3 +181,6 @@ BEGIN
   RETURN v_links + v_providers;
 END;
 $function$;
+
+COMMENT ON FUNCTION awcms_auth_providers_retention_purge(uuid, timestamptz, integer) IS
+  'Issue #1397: deletes the external identity links of SSO providers of the transaction tenant removed more than 180 days ago, except those of a restricted person and except while an active legal hold covers the tenant or identity data (identity_access.*, profile_identity.*), then the providers that no link and no sign-in request refers to, unless a hold on the tenant or on identity_access.auth_providers keeps them.';

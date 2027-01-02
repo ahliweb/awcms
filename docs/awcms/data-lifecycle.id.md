@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:c5d41cce63e263ef84be2d8177dd925ee64ea43feba7270dc05186ffe8b2c6b9 -->
+<!-- i18n-source-hash: sha256:e622cd51fb045b4b85116fbcfa25241cad09d5a780b3ad5fcd0d5a6c4562638b -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -291,9 +291,8 @@ health check modul (90 hari setelah `checked_at`).
   oleh engine di bawah kunci retensi tenant, dan oleh fungsi purge itu sendiri,
   sehingga panggilan langsung tidak menghapus apa pun milik tenant yang ditahan.
 - **Hold atas data identitas** (keputusan pemilik 2 Januari 2027, `sql/1630`).
-  Tautan adalah data identitas, jadi hold aktif apa pun atas kunci
-  `identity_access.*` atau `profile_identity.*` menahannya, sama seperti pada
-  penghapusan akun. Tautan yang ditahan mempertahankan penyedianya. Penyedia
+  Tautan adalah data identitas, jadi hold aktif apa pun atas kunci `identity_access.*` (misalnya `identity_access.sessions` atau `identity_access.auth_providers`) atau
+  atas tenant menahannya, sama seperti pada penghapusan akun. Tautan yang ditahan mempertahankan penyedianya. Penyedia
   tanpa tautan tetap hanya menunggu hold atas `identity_access.auth_providers`
   atau atas tenant. Hold seperti itu diterapkan oleh fungsinya: purge membiarkan
   tautannya, dan dry run menghitung tautan beserta penyedianya sebagai ditahan.
@@ -331,8 +330,9 @@ Sebelum melanjutkannya:
 - **Periksa legal hold setiap tenant.** Daftarkan hold yang aktif
   (`GET /api/v1/data-lifecycle/legal-holds?status=active`, atau layar Data
   Lifecycle). Setelah `sql/1630` diterapkan, hold atas seluruh tenant atau atas
-  kunci `identity_access.*` atau `profile_identity.*` menahan tautan ini, jadi
-  tidak perlu hold tambahan untuknya.
+  kunci `identity_access.*` (seperti `identity_access.sessions` atau
+  `identity_access.auth_providers`) menahan tautan ini, jadi tidak perlu hold
+  tambahan untuknya.
 - **Jalankan dulu backfill nama tampilan bila masih tertunda**
   (`bun run identity-access:sso-jit-display-name:backfill`, lalu `--commit`). Ia
   menemukan akun dari proses masuk SSO pertama lewat tautannya (lihat
