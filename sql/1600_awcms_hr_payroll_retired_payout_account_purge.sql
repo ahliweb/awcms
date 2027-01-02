@@ -240,8 +240,8 @@ END;
 $awcms_hr_payroll$;
 
 -- The purge, and with `p_dry_run` only its count. At most `p_limit` rows (1 to
--- 1000), the ones retired longest ago first. The caller holds the tenant's
--- shared retention lock, so no legal hold or restriction is recorded meanwhile.
+-- 1000), the ones retired longest ago first. It takes the tenant's shared
+-- retention lock itself, so no legal hold or restriction is recorded meanwhile.
 CREATE OR REPLACE FUNCTION awcms_hr_payroll_purge_retired_payout_accounts(
   p_tenant_id uuid, p_limit integer, p_dry_run boolean
 )
@@ -260,6 +260,11 @@ BEGIN
     RAISE EXCEPTION 'payout accounts are purged only for the transaction tenant'
       USING ERRCODE = '42501';
   END IF;
+
+  -- The shared form of the tenant's retention lock (sql/1160): creating a hold
+  -- takes the exclusive form, so none can appear until this transaction ends,
+  -- whoever calls this function.
+  PERFORM pg_advisory_xact_lock_shared(890417234, hashtext(p_tenant_id::text));
 
   SELECT coalesce(array_agg(x.id), '{}') INTO v_due
     FROM (

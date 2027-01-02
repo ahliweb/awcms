@@ -73,6 +73,7 @@ A deparsed atomic body is produced by the server's deparser, not stored verbatim
 
 - `PAYROLL_DEFINER_OWNER_GRANTS` (`src/modules/_shared/payroll-data-boundary.ts`) lists, per definer owner role, the functions it may own and every payroll privilege it may hold: relation, table-level privilege, and the columns it may `SELECT`. The catalog layer accepts exactly those. The role is **not** added to `PAYROLL_ALLOWED_GRANTEES`; any other privilege on a payroll relation, any other family function it owns and any member of it is a finding.
 - The first and only entry is `awcms_payroll_retention` (`sql/1600`): `NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS`, six columns and `DELETE` on the payout accounts, four columns of run lines, five columns of runs. Outside the family it reads three columns of employments, legal holds and processing restrictions, and it may execute the purge predicate. Row-level security applies to it.
+- `PAYROLL_WORKER_EXECUTE_ALLOWLIST` names a function by full signature, and the worker may execute it only when its owner is the role listed here for it. An overload of an allow-listed name is a finding.
 - `security:readiness` pins the role (attributes, memberships, every ACL, ownership) and the function (owner, executors, search path, body).
 - The static layer accepts the ownership change only for `sql/1600`, through `PAYROLL_OWNER_CHANGE_ALLOWLIST`.
 - A new entry, or a wider one, needs an owner decision recorded here. Q1 above governs `PAYROLL_SECURITY_DEFINER_ALLOWLIST` only.

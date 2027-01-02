@@ -107,8 +107,10 @@ export const PAYROLL_ALLOWED_GRANTEES: readonly string[] = ["awcms_app"];
  * rows would a purge touch), never a row.
  *
  * A function qualifies when ALL hold: it is named in
- * {@link PAYROLL_WORKER_EXECUTE_ALLOWLIST} (bare function names;
- * an issue that needs a count adds its function here, in a PR that says why),
+ * {@link PAYROLL_WORKER_EXECUTE_ALLOWLIST} by full signature
+ * (`schema.name(identity arguments)`, so an overload is not covered; an issue
+ * that needs a count adds its function here, in a PR that says why), it is owned
+ * by the role that {@link PAYROLL_DEFINER_OWNER_GRANTS} lists for it,
  * it does not return a set, it returns one of
  * {@link PAYROLL_WORKER_SCALAR_RETURN_TYPES}, and no payroll row type appears
  * in its signature.
@@ -119,7 +121,7 @@ export const PAYROLL_WORKER_EXECUTE_ALLOWLIST: readonly string[] = [
   // Issue #959 (sql/1600): deletes, or counts, the retired payout accounts that
   // never paid anybody once their 180 days are over. It answers with a count,
   // and the worker holds nothing on the table.
-  "awcms_hr_payroll_purge_retired_payout_accounts"
+  "public.awcms_hr_payroll_purge_retired_payout_accounts(p_tenant_id uuid, p_limit integer, p_dry_run boolean)"
 ];
 
 /**

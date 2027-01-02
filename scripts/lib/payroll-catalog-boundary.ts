@@ -1251,10 +1251,16 @@ export function analysePayrollCatalog(
   for (const fn of familyFunctions) {
     if (!fn.securityDefiner || fn.returnsTrigger) continue;
 
-    // The worker may run a COUNT, never a row: allow-listed by name, not a
-    // set, a scalar integer/boolean result, no payroll row type in the signature.
+    // The worker may run a COUNT, never a row: allow-listed by full signature,
+    // owned by the definer owner listed for it, not a set, a scalar
+    // integer/boolean result, no payroll row type in the signature.
+    const signature = functionSignature(fn);
     const workerMayExecute =
-      workerAllowlist.includes(bare(fn.name)) &&
+      workerAllowlist.includes(signature) &&
+      definerOwners.some(
+        (entry) =>
+          entry.role === fn.owner && entry.functions.includes(signature)
+      ) &&
       !fn.returnsSet &&
       PAYROLL_WORKER_SCALAR_RETURN_TYPES.includes(fn.returnType) &&
       !fn.rowTypeRelations.some(isPayrollFamily);

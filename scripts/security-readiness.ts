@@ -19949,7 +19949,7 @@ export async function checkPayrollRetentionRoleGuards(): Promise<SecurityCheckRe
       returns: "integer",
       body: {
         sha256:
-          "3ee8454e358114e02d41f463982052e4a51db4d0a33c75646cd55ce532de98f4"
+          "e653189bb8717a2940b9e40e3bb4109e20d6b2570b3cf808befaead6c91ceffa"
       }
     });
 

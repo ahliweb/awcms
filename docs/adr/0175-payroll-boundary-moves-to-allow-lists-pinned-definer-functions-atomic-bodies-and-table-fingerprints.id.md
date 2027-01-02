@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0175-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.md)
 
-<!-- i18n-source-hash: sha256:48b2dfa0cc6292301d5818c2b87d6111d287a1e21085dd913bb413b01c55cef7 -->
+<!-- i18n-source-hash: sha256:4cfa20458988046124d6c0a85b498107f14481915b0c77e21cb22856bdc5b8cb -->
 
 # ADR-0175 — Batas payroll pindah ke allow-list: fungsi SECURITY DEFINER yang dipatok, badan atomik yang dibaca, tabel bersidik jari
 
@@ -75,6 +75,7 @@ Badan atomik hasil deparse dihasilkan oleh deparser server, bukan disimpan apa a
 
 - `PAYROLL_DEFINER_OWNER_GRANTS` (`src/modules/_shared/payroll-data-boundary.ts`) mencantumkan, per role pemilik definer, fungsi yang boleh ia miliki dan setiap hak payroll yang boleh ia pegang: relasi, hak tingkat tabel, dan kolom yang boleh ia `SELECT`. Lapisan katalog menerima persis itu. Role ini **tidak** ditambahkan ke `PAYROLL_ALLOWED_GRANTEES`; hak lain atas relasi payroll, fungsi keluarga lain yang ia miliki, dan anggota mana pun darinya adalah temuan.
 - Entri pertama dan satu-satunya adalah `awcms_payroll_retention` (`sql/1600`): `NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS`, enam kolom dan `DELETE` pada rekening pembayaran, empat kolom baris run, lima kolom run. Di luar keluarga ia membaca tiga kolom kepegawaian, penahanan hukum, dan pembatasan pemrosesan, serta boleh mengeksekusi predikat purge. Row-level security berlaku atasnya.
+- `PAYROLL_WORKER_EXECUTE_ALLOWLIST` menyebut fungsi dengan tanda tangan lengkap, dan worker hanya boleh mengeksekusinya bila pemiliknya adalah role yang dicantumkan di sini untuknya. Overload dari nama yang terdaftar adalah temuan.
 - `security:readiness` mematok role itu (atribut, keanggotaan, setiap ACL, kepemilikan) dan fungsinya (pemilik, pengeksekusi, search path, badan).
 - Lapisan statis menerima perubahan kepemilikan hanya untuk `sql/1600`, lewat `PAYROLL_OWNER_CHANGE_ALLOWLIST`.
 - Entri baru, atau yang diperlebar, memerlukan keputusan pemilik yang dicatat di sini. Q1 di atas hanya mengatur `PAYROLL_SECURITY_DEFINER_ALLOWLIST`.

@@ -915,6 +915,52 @@ suite("payout account database invariants (Issue #959)", () => {
       expect(await purge()).toBe(1);
     });
 
+    // One test for each end of a run, so that each line of the predicate that
+    // compares that stamp with the approval of the account is held on its own.
+    test.each(["paid", "cancelled"] as const)(
+      "a run %s after the account came into force keeps it",
+      async (end) => {
+        const period = await createPeriod(TENANT, maker.userId, "2099-01");
+        const run = await createRun(TENANT, maker.userId, period);
+        await addLine(TENANT, maker.userId, run, employment);
+        await move(TENANT, maker.userId, run, CALCULATE);
+
+        const used = await add(maker.userId, employment);
+        await approve(checker.userId, used);
+        await move(TENANT, checker.userId, run, approveRun(1));
+        if (end === "paid") {
+          const payer = await seedLogin(TENANT);
+          await move(TENANT, checker.userId, run, finalize(1));
+          await move(TENANT, payer.userId, run, PAY);
+        } else {
+          await move(TENANT, checker.userId, run, cancel());
+        }
+        await retire(maker.userId, used);
+        await age(used, 181);
+        // The run keeps its place between the approval and the retirement.
+        await getAdminSql().begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`
+            UPDATE awcms_hr_payroll_runs
+            SET approved_at = approved_at - make_interval(days => 181),
+                finalized_at = finalized_at - make_interval(days => 181),
+                paid_at = paid_at - make_interval(days => 181),
+                cancelled_at = cancelled_at - make_interval(days => 181)
+            WHERE id = ${run}`;
+        });
+        expect(
+          await getAdminSql()`
+            SELECT 1 FROM awcms_hr_payroll_runs r
+            JOIN awcms_hr_payout_accounts a ON a.id = ${used}
+            WHERE r.id = ${run} AND r.approved_at < a.retired_at
+              AND coalesce(r.paid_at, r.cancelled_at) >= a.approved_at`
+        ).toHaveLength(1);
+
+        expect(await purge()).toBe(0);
+        expect(await ids()).toEqual([used]);
+      }
+    );
+
     test("a legal hold on an hr_payroll descriptor or on the tenant keeps everything", async () => {
       await retired();
 

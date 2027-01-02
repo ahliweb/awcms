@@ -103,7 +103,7 @@ The table, the routes and the two key rings are built (`sql/1390`, `sql/1391`, `
 - **Duplicate on another employment** is recorded in the audit row and does not refuse the add. By the owner decision of the same day it stays allowed; an approval needs an explicit acknowledgement when another employee has the account.
 - **Rate limit:** 10 reveals per login in a rolling hour, counted from the audit rows of section 4.
 - **Missing keys** are reported by `config:validate` and `security:readiness`. The module contract has no "degraded" state, so the module's health check does not say it.
-- **After retirement** the owner decided the period on 31 December 2026: as long as the payroll records that used the account, and 180 days for one that never paid anybody. The second part is built (`sql/1600`, `hr-payroll:payout-accounts:purge`, which does nothing while payroll is switched off): the database deletes only a retired account that never paid anybody, and reads "never" narrowly because no run line or payslip names the account it used (#961). The first part is not built (#1447). ADR-0201 section 3 does not say this yet.
+- **After retirement** the owner decided the period on 31 December 2026: as long as the payroll records that used the account, and 180 days for one that never paid anybody. The second part is built (`sql/1600`, `hr-payroll:payout-accounts:purge`, which does nothing while payroll is switched off): the database deletes only a retired account that never paid anybody, and reads "never" narrowly because no run line or payslip names the account it used (#961). The first part is not built (#1447).
 - **Subject export:** the export names the table as withheld and hands out no account; whoever answers the person uses these routes.
 
 ## Consequences
