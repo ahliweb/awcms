@@ -1,9 +1,10 @@
 /**
  * Issue #1397. The purge runs as `awcms_worker`, which holds no right on these
- * three tables, so the functions of sql/1610, their guards and their floors are
- * what is tested. Ages use the database clock. Rows are seeded with the foreign
- * keys suspended: no parent is under test here. Gated on `DATABASE_URL`
- * (harness section Gating).
+ * tables, so the functions of sql/1610 and sql/1620, their guards and their
+ * floors are what is tested. Ages use the database clock. Rows are seeded with
+ * the foreign keys suspended: no parent is under test here, except the identity
+ * of a link, which the purge reads. Gated on `DATABASE_URL` (harness section
+ * Gating).
  */
 import {
   afterAll,
@@ -65,9 +66,9 @@ async function insert(
 }
 
 /** `removed` is the age of `deleted_at`; null is a live row. */
-function provider(removed: number | null) {
+function provider(removed: number | null, tenant = TENANT) {
   return insert("awcms_auth_providers", {
-    tenant_id: text(TENANT),
+    tenant_id: text(tenant),
     provider_key: text(unique("sso")),
     display_name: text("SSO"),
     issuer_url: text("https://issuer.example.test"),
@@ -78,11 +79,33 @@ function provider(removed: number | null) {
   });
 }
 
-function linkedIdentity(providerId: string) {
+/** A link of a person of their own. `restricted` records an open request. */
+async function linkedIdentity(
+  providerId: string,
+  { restricted = false, tenant = TENANT } = {}
+) {
+  const profileId = crypto.randomUUID();
+  const identityId = await insert("awcms_identities", {
+    tenant_id: text(tenant),
+    profile_id: text(profileId),
+    login_identifier: text(`${unique("person")}@example.test`),
+    password_hash: text("unusable")
+  });
+
+  if (restricted) {
+    await insert("awcms_processing_restrictions", {
+      tenant_id: text(tenant),
+      profile_id: text(profileId),
+      received_at: "now()",
+      request_note: text("Asked by letter."),
+      recorded_by: uuid
+    });
+  }
+
   return insert("awcms_external_identities", {
-    tenant_id: text(TENANT),
+    tenant_id: text(tenant),
     provider_id: text(providerId),
-    identity_id: uuid,
+    identity_id: text(identityId),
     issuer: text("https://issuer.example.test"),
     subject: text(unique("subject"))
   });
@@ -199,15 +222,18 @@ suite("definer retention purges (#1397)", () => {
   }
 
   workerTest(
-    "a removed provider goes after 180 days; live, young and referenced ones stay",
+    "a removed provider goes after 180 days, with its links; live, young and pending ones stay",
     async () => {
       const old = await provider(181);
       const young = await provider(179);
       const live = await provider(null);
       const linked = await provider(181);
-      await linkedIdentity(linked);
       const pending = await provider(181);
       await signInRequest(pending);
+      const gone = await linkedIdentity(linked);
+      const ofYoung = await linkedIdentity(young);
+      const ofLive = await linkedIdentity(live);
+      const ofPending = await linkedIdentity(pending);
 
       expect((await run()).descriptorFailures).toEqual([]);
 
@@ -219,9 +245,86 @@ suite("definer retention purges (#1397)", () => {
           linked,
           pending
         ])
-      ).toEqual([young, live, linked, pending]);
+      ).toEqual([young, live, pending]);
+      expect(
+        await present("awcms_external_identities", [
+          gone,
+          ofYoung,
+          ofLive,
+          ofPending
+        ])
+      ).toEqual([ofYoung, ofLive, ofPending]);
     }
   );
+
+  workerTest(
+    "a restricted person keeps their link and its provider; the others go",
+    async () => {
+      const removed = await provider(181);
+      const held = await linkedIdentity(removed, { restricted: true });
+      const free = await linkedIdentity(removed);
+
+      expect((await run()).descriptorFailures).toEqual([]);
+
+      expect(await present("awcms_auth_providers", [removed])).toEqual([
+        removed
+      ]);
+      expect(await present("awcms_external_identities", [held, free])).toEqual([
+        held
+      ]);
+    }
+  );
+
+  workerTest("the counts name the links and the held rows", async () => {
+    const removed = await provider(181);
+    await linkedIdentity(removed, { restricted: true });
+    await linkedIdentity(removed);
+    await provider(181);
+
+    const count = async (suffix: string) =>
+      (
+        await asWorker(
+          `SELECT awcms_auth_providers_retention_${suffix}('${TENANT}', now()) AS result`
+        )
+      )[0]!.result;
+
+    // Two links and two providers; the restriction keeps one of each.
+    expect(await count("count")).toBe(4);
+    expect(await count("held_count")).toBe(2);
+    expect(await count("linked_count")).toBe(2);
+  });
+
+  workerTest("one batch deletes at most its limit, links first", async () => {
+    const removed = await provider(181);
+    await linkedIdentity(removed);
+    await linkedIdentity(removed);
+
+    const purge = async () =>
+      (
+        await asWorker(
+          `SELECT awcms_auth_providers_retention_purge('${TENANT}', now(), 2) AS result`
+        )
+      )[0]!.result;
+
+    expect(await purge()).toBe(2);
+    expect(await present("awcms_auth_providers", [removed])).toEqual([removed]);
+    expect(await purge()).toBe(1);
+    expect(await present("awcms_auth_providers", [removed])).toEqual([]);
+  });
+
+  workerTest("a purge leaves the links of another tenant alone", async () => {
+    const theirs = await provider(181, OTHER_TENANT);
+    const theirLink = await linkedIdentity(theirs, { tenant: OTHER_TENANT });
+
+    await asWorker(
+      `SELECT awcms_auth_providers_retention_purge('${TENANT}', now(), 1000) AS result`
+    );
+
+    expect(await present("awcms_auth_providers", [theirs])).toEqual([theirs]);
+    expect(await present("awcms_external_identities", [theirLink])).toEqual([
+      theirLink
+    ]);
+  });
 
   workerTest(
     "a removed domain goes after 180 days; live, young and listed ones stay",
@@ -253,11 +356,13 @@ suite("definer retention purges (#1397)", () => {
 
   workerTest("a dry run deletes nothing", async () => {
     const removed = await provider(181);
+    const link = await linkedIdentity(removed);
     const check = await healthCheck(91);
 
     expect((await run(true)).descriptorFailures).toEqual([]);
 
     expect(await present("awcms_auth_providers", [removed])).toEqual([removed]);
+    expect(await present("awcms_external_identities", [link])).toEqual([link]);
     expect(await present("awcms_module_health_checks", [check])).toEqual([
       check
     ]);
@@ -265,6 +370,7 @@ suite("definer retention purges (#1397)", () => {
 
   workerTest("a legal hold wins over the age", async () => {
     const heldProvider = await provider(400);
+    const heldLink = await linkedIdentity(heldProvider);
     const heldDomain = await domain(400);
     await legalHold("identity_access.auth_providers");
     await legalHold("tenant_domain.tenant_domains");
@@ -273,6 +379,9 @@ suite("definer retention purges (#1397)", () => {
 
     expect(await present("awcms_auth_providers", [heldProvider])).toEqual([
       heldProvider
+    ]);
+    expect(await present("awcms_external_identities", [heldLink])).toEqual([
+      heldLink
     ]);
     expect(await present("awcms_tenant_domains", [heldDomain])).toEqual([
       heldDomain
@@ -298,9 +407,14 @@ suite("definer retention purges (#1397)", () => {
     workerTest(`a direct call keeps held rows: a hold ${kind}`, async () => {
       const heldProvider = await provider(400);
       const heldDomain = await domain(400);
+      const heldLink = await linkedIdentity(heldProvider);
       for (const key of keys) await legalHold(key);
 
       await purgeDirectly();
+
+      expect(await present("awcms_external_identities", [heldLink])).toEqual([
+        heldLink
+      ]);
 
       expect(await present("awcms_auth_providers", [heldProvider])).toEqual([
         heldProvider
@@ -331,6 +445,8 @@ suite("definer retention purges (#1397)", () => {
     for (const call of [
       `awcms_auth_providers_retention_count('${TENANT}', NULL)`,
       `awcms_auth_providers_retention_purge('${TENANT}', NULL, 1000)`,
+      `awcms_auth_providers_retention_held_count('${TENANT}', NULL)`,
+      `awcms_auth_providers_retention_linked_count('${TENANT}', NULL)`,
       `awcms_tenant_domains_retention_count('${TENANT}', NULL)`,
       `awcms_tenant_domains_retention_purge('${TENANT}', NULL, 1000)`,
       "awcms_module_health_checks_retention_count(NULL)",
@@ -347,9 +463,10 @@ suite("definer retention purges (#1397)", () => {
     ]);
   });
 
-  workerTest("the worker holds no DELETE on the three tables", async () => {
+  workerTest("the worker holds no DELETE on these tables", async () => {
     for (const table of [
       "awcms_auth_providers",
+      "awcms_external_identities",
       "awcms_tenant_domains",
       "awcms_module_health_checks"
     ]) {
@@ -387,15 +504,14 @@ suite("definer retention purges (#1397)", () => {
   workerTest("a tenant function refuses another tenant", async () => {
     const old = await provider(181);
 
-    for (const name of [
-      "awcms_auth_providers_retention_purge",
-      "awcms_tenant_domains_retention_purge"
+    for (const call of [
+      `awcms_auth_providers_retention_purge('${TENANT}', now(), 1000)`,
+      `awcms_tenant_domains_retention_purge('${TENANT}', now(), 1000)`,
+      `awcms_auth_providers_retention_held_count('${TENANT}', now())`,
+      `awcms_auth_providers_retention_linked_count('${TENANT}', now())`
     ]) {
       await expect(
-        asWorker(
-          `SELECT ${name}('${TENANT}', now(), 1000) AS result`,
-          OTHER_TENANT
-        )
+        asWorker(`SELECT ${call} AS result`, OTHER_TENANT)
       ).rejects.toThrow(/tenant/);
     }
 

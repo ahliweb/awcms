@@ -19456,7 +19456,7 @@ export async function checkSyncNodeKeyAccess(): Promise<SecurityCheckResult> {
   }
 }
 
-/** Every pin of sql/1610: per table, the owner role and its two functions. */
+/** Every pin of sql/1610 and sql/1620: per table, the owner role and its functions. */
 export async function findDefinerRetentionPurgeFindings(
   db: Bun.SQL
 ): Promise<string[]> {
@@ -19474,7 +19474,7 @@ export async function findDefinerRetentionPurgeFindings(
         role: boundary.role,
         grants: boundary.grants,
         ownedFunctions: boundary.functions.map((pin) => pin.signature),
-        tableDeletes: [boundary.table],
+        tableDeletes: boundary.deletes,
         mayLogIn: false
       }))
     );
@@ -19501,7 +19501,7 @@ export async function checkDefinerRetentionPurges(): Promise<SecurityCheckResult
           name,
           severity,
           status: "pass",
-          evidence: `The count and purge functions of ${DEFINER_PURGE_BOUNDARIES.map((boundary) => boundary.table).join(", ")} match their pins, and each owner role holds only its reviewed columns and DELETE on its one table.`
+          evidence: `The count and purge functions of ${DEFINER_PURGE_BOUNDARIES.map((boundary) => boundary.table).join(", ")} match their pins, and each owner role holds only its reviewed columns and DELETE on its reviewed tables.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

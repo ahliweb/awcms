@@ -1389,24 +1389,36 @@ export type LifecycleRetentionClass =
  * `data_lifecycle`'s generic bounded archive/purge execution (table name,
  * tenant column, cursor column, batch limit — all declared right here, by the
  * owner, so this is never an unsanctioned cross-module schema access).
- * `"definer"` — `data_lifecycle` purges the table, but only through two SECURITY
+ * `"definer"` — `data_lifecycle` purges the table, but only through SECURITY
  * DEFINER functions of a migration (`definerPurge`), so that the job gets no
- * right on the table: `awcms_worker` may only execute the two functions
+ * right on the table: `awcms_worker` may only execute the named functions
  * (`awcms_app` keeps whatever it already holds). The functions hold the
  * condition and the age floor.
  */
 export type LifecycleExecutionMode = "delegated" | "generic" | "definer";
 
 /**
- * The two database functions of a `definer` descriptor. For a `tenant` table
- * they take `(tenant_id, cutoff)` and `(tenant_id, cutoff, limit)`, for a
- * `global` one the same without the tenant; both return one integer.
+ * The database functions of a `definer` descriptor. For a `tenant` table the
+ * purge takes `(tenant_id, cutoff, limit)` and every count `(tenant_id,
+ * cutoff)`, for a `global` one the same without the tenant; all return one
+ * integer.
  */
 export type LifecycleDefinerPurge = {
   /** `awcms_..._retention_count`: the rows the purge would delete. */
   countFunction: string;
   /** `awcms_..._retention_purge`: deletes at most `limit` of them. */
   purgeFunction: string;
+  /**
+   * `awcms_..._retention_held_count`: of the counted rows, those the purge
+   * keeps for a reason of their own (a processing restriction). A dry run
+   * reports them as held. Left out when the functions keep no counted row.
+   */
+  heldCountFunction?: string;
+  /**
+   * `awcms_..._retention_linked_count`: of the counted rows, those of a linked
+   * table that go with a row of this one. A dry run reports them separately.
+   */
+  linkedCountFunction?: string;
   /** Which old rows the functions delete, and which they keep. */
   reason: string;
 };
@@ -2351,8 +2363,12 @@ export type SubjectDataDescriptor = {
  * `4.44.0` (Issue #1397): added the execution mode `definer` with
  * `HighVolumeTableDescriptor.definerPurge`. MINOR: a new alternative, no
  * existing descriptor changes meaning.
+ *
+ * `4.45.0` (Issue #1397): added the optional
+ * `LifecycleDefinerPurge.heldCountFunction` and `linkedCountFunction`. MINOR:
+ * additive, and without them a dry run reports as before.
  */
-export const MODULE_CONTRACT_VERSION = "4.44.0";
+export const MODULE_CONTRACT_VERSION = "4.45.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

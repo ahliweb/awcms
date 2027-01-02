@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:44e65ad7834c257bc8ae79900b14df61b71511687ace8ffe8972c6dd3b199f32 -->
+<!-- i18n-source-hash: sha256:cc9e989a08f549e4544fb24c991bda87469249816db99f7c283f87af18cece8c -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -211,7 +211,7 @@ sudah dipurge tidak dapat dipulihkan.
 | `seo_distribution.redirects`                 |                                                |
 | `email.templates`                            |                                                |
 | `reporting.scheduled_exports`                | selama salah satu run ekspornya masih ada      |
-| `identity_access.auth_providers`             | selama ada identitas tertaut atau proses masuk |
+| `identity_access.auth_providers`             | selama ada proses masuk atau tautan dibatasi   |
 | `tenant_domain.tenant_domains`               | selama ada sumber website yang mencantumkannya |
 
 Dua yang terakhir adalah purge definer (lihat di bawah).
@@ -256,48 +256,65 @@ Dua batas yang perlu direncanakan:
 
 ### Purge definer (Isu #1397)
 
-Baris tiga tabel dihapus lewat fungsi, bukan dengan hak peran job (`sql/1610`):
-penyedia SSO dan domain tenant yang dihapus (180 hari setelah `deleted_at`) dan
+Baris tabel-tabel ini dihapus lewat fungsi, bukan dengan hak peran job
+(`sql/1610`, `sql/1620`): penyedia SSO yang dihapus beserta tautan identitas
+eksternalnya dan domain tenant yang dihapus (180 hari setelah `deleted_at`), serta
 health check modul (90 hari setelah `checked_at`).
 
-| Tabel                        | Fungsi                                               | Peran pemilik                |
-| ---------------------------- | ---------------------------------------------------- | ---------------------------- |
-| `awcms_auth_providers`       | `awcms_auth_providers_retention_{count,purge}`       | `awcms_auth_provider_purger` |
-| `awcms_tenant_domains`       | `awcms_tenant_domains_retention_{count,purge}`       | `awcms_tenant_domain_purger` |
-| `awcms_module_health_checks` | `awcms_module_health_checks_retention_{count,purge}` | `awcms_module_health_purger` |
+| Tabel                        | Fungsi                                                                 | Peran pemilik                |
+| ---------------------------- | ---------------------------------------------------------------------- | ---------------------------- |
+| `awcms_auth_providers`       | `awcms_auth_providers_retention_{count,purge,held_count,linked_count}` | `awcms_auth_provider_purger` |
+| `awcms_tenant_domains`       | `awcms_tenant_domains_retention_{count,purge}`                         | `awcms_tenant_domain_purger` |
+| `awcms_module_health_checks` | `awcms_module_health_checks_retention_{count,purge}`                   | `awcms_module_health_purger` |
 
 - **Tidak ada hak baru untuk peran job.** `awcms_worker` mendapat `EXECUTE` atas
-  enam fungsi itu dan tidak mendapat apa pun atas ketiga tabel. Tiap peran pemilik
-  tidak bisa login, hanya membaca kolom yang dibandingkan fungsinya, dan hanya
-  menghapus dari satu tabelnya. `security:readiness` mem-pin fungsi dan peran itu.
+  fungsi-fungsi itu dan tidak mendapat apa pun atas tabelnya. Tiap peran pemilik
+  tidak bisa login dan hanya membaca kolom yang dibandingkan fungsinya. Ia hanya
+  menghapus dari satu tabelnya; peran penyedia juga menghapus dari
+  `awcms_external_identities`. `security:readiness` mem-pin fungsi dan peran itu.
 - **Database memegang batas umur.** Fungsi menurunkan cutoff apa pun menjadi
-  paling lambat 180 atau 90 hari sebelum sekarang, mengambil paling banyak 1.000
-  baris per panggilan, dan dua fungsi tenant menolak panggilan yang tenantnya
-  bukan tenant sesi.
-- **Yang tetap tinggal.** Penyedia SSO yang dihapus tetap ada selama masih dirujuk
-  identitas eksternal tertaut atau permintaan masuk. Menghapus penyedia tidak
-  menghapus identitas tertaut, sehingga penyedia yang pernah ditautkan seseorang
-  tetap ada. Domain yang dihapus tetap ada selama masih dicantumkan sumber
-  website.
+  paling lambat 180 atau 90 hari sebelum sekarang, menghapus paling banyak 1.000
+  baris per panggilan, dan fungsi tenant menolak panggilan yang tenantnya bukan
+  tenant sesi.
+- **Tautan identitas eksternal** (keputusan pemilik 2 Januari 2027, `sql/1620`).
+  Tautan milik penyedia yang dihapus ikut dihapus bersamanya, 180 hari setelah
+  penghapusan, dihitung pada penyedianya. Tautan milik penyedia yang masih hidup
+  atau milik tenant lain tidak dapat dihapus oleh fungsi-fungsi ini. Tautan ke
+  penyedia yang dihapus sudah tidak bisa memasukkan siapa pun: penyedia yang
+  dihapus tidak dapat dipulihkan, dan penyedia baru mendapat id baru. Satu batch
+  mengambil tautan dulu, lalu penyedia yang tidak punya tautan.
+- **Yang tetap tinggal.** Penyedia SSO yang dihapus beserta tautannya tetap ada
+  selama ada permintaan masuk yang merujuk penyedia itu. Domain yang dihapus
+  tetap ada selama masih dicantumkan sumber website.
 - **Hold.** Legal hold atas deskriptor atau tenant menghentikan kedua purge
-  tenant. Hold ditanyakan dua kali: oleh engine di bawah kunci retensi tenant, dan
-  oleh fungsi purge itu sendiri, sehingga panggilan langsung tidak menghapus apa
-  pun milik tenant yang ditahan. Fungsi hitung tidak menanyakannya, sehingga dry
-  run melaporkan baris yang ditahan sebagai ditahan. Permintaan pembatasan pemrosesan tidak ditanyakan: baris-baris ini hanya
+  tenant; untuk penyedia, `identity_access.auth_providers` juga mencakup
+  tautannya. Hold ditanyakan dua kali: oleh engine di bawah kunci retensi tenant,
+  dan oleh fungsi purge itu sendiri, sehingga panggilan langsung tidak menghapus
+  apa pun milik tenant yang ditahan. Tautan milik orang yang pemrosesannya
+  dibatasi, atau yang memintanya, juga tetap ada
+  ([ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)),
+  demikian pula penyedianya; tautan lain tetap dihapus. Tautan yang identitasnya
+  tidak ditemukan di tenant itu tetap ada. Baris lain tabel-tabel ini hanya
   menyebut orang sebagai administrator yang bertindak, dan ADR-0203 menahan untuk
   pelaku hanya pada tiga riwayat yang diarsipkan.
+- **Dry run.** `eligibleCount` memuat penyedia dan tautan, `linkedCount` tautan
+  di antaranya, `heldCount` yang ditahan pembatasan atau legal hold. Dry run job
+  terjadwal mencatat jumlah yang memenuhi syarat dan yang ditahan, bukan
+  `linkedCount`.
 - `awcms_app` juga boleh menjalankan fungsi itu: ia melayani API dry-run, dan job
   tersambung sebagai peran itu bila `WORKER_DATABASE_URL` tidak diatur. Peran itu
-  juga masih memegang `DELETE`-nya sendiri atas ketiga tabel (default privilege
+  juga masih memegang `DELETE`-nya sendiri atas tabel-tabel itu (default privilege
   `sql/019`); fungsi, batas umur, dan hold-nya tidak membatasi hak itu.
 - Cutoff `NULL` ditolak.
 
-**Langkah deploy untuk `sql/1610`: tahan purge sampai Anda melihat hasilnya,**
-dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run pertama
-menghapus setiap penyedia dan domain yang dihapus lebih dari 180 hari lalu dan
-tidak dirujuk apa pun, serta setiap health check yang lebih tua dari 90 hari.
-Legal hold tidak dapat menahan health check: salin yang harus disimpan sebelum
-melanjutkan job.
+**Langkah deploy untuk `sql/1610` dan `sql/1620`: tahan purge sampai Anda melihat
+hasilnya,** dengan lima langkah yang sama seperti untuk `sql/1430` di atas. Run
+pertama menghapus setiap penyedia yang dihapus lebih dari 180 hari lalu beserta
+tautan identitas eksternalnya, setiap domain yang dihapus selama itu dan tidak
+dicantumkan apa pun, serta setiap health check yang lebih tua dari 90 hari.
+Tautan yang sudah dihapus tidak dapat dipulihkan kecuali dari backup. Legal hold
+tidak dapat menahan health check: salin yang harus disimpan sebelum melanjutkan
+job.
 
 ### Riwayat append-only
 

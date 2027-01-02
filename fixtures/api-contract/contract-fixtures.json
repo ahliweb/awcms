@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "51836811736b990e6357d8bfed228bf54140037d6eeb4143eb0ec709ffe53425",
-  "contentSha256": "2155a5649813dfe03c04711bfd8f7f6999280ef90962c1b7306c689196a947f4",
+  "contractSha256": "58b1a8a993099ae6c954ae8524d91e1987e665cb7cbbc0e02fa4bcd638ea8c46",
+  "contentSha256": "7af202ffdcf97e4a04e0ae6d26c52c12762edc14ebe80a668e786d4d31d7ed85",
   "summary": {
     "operations": 856,
     "fixtures": 2237,
@@ -20593,7 +20593,8 @@
                 "blockedCount": 1,
                 "matchedHoldIds": [
                   "00000000-0000-4000-8000-000000000000"
-                ]
+                ],
+                "linkedCount": 1
               }
             }
           }
@@ -21351,6 +21352,8 @@
                   "definerPurge": {
                     "countFunction": "example",
                     "purgeFunction": "example",
+                    "heldCountFunction": "example",
+                    "linkedCountFunction": "example",
                     "reason": "example"
                   },
                   "purgeableRows": {

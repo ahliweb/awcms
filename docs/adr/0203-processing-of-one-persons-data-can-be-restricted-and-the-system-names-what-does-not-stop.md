@@ -237,6 +237,12 @@ changes and the caller retries.
   - Out of scope: a lead without a link and every other row that is not tied to a person
     without a new identity rule (section 7 point 9), and records of authority and of who acted
     (point 10; the three archived histories of point 12 are the exception).
+- **External identity links of a removed SSO provider (#1397, `sql/1620`):** deleted 180
+  days after the removal of the provider. This is deletion by age, so section 7 point 1
+  applies: the link of a restricted person stays, found through its identity and profile,
+  and so does the provider. The others still go. A link whose identity cannot be found
+  stays. The condition is inside the purge function, before its `LIMIT`, and the dry run
+  counts those rows as held.
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume

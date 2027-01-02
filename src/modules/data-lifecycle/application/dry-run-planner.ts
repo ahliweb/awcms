@@ -34,7 +34,11 @@ import {
 } from "../domain/known-unreadable-delegated";
 import { purgeCandidates } from "../domain/purgeable-rows";
 import { findArchivedThroughCursor } from "./manifest-store";
-import { countDefinerEligible } from "./definer-purge";
+import {
+  countDefinerEligible,
+  countDefinerHeld,
+  countDefinerLinked
+} from "./definer-purge";
 import { releasedForeignAccounts } from "./restriction-hold-accounts";
 
 function clampRetentionDays(
@@ -60,6 +64,11 @@ export type LifecycleDryRunResult = {
   purgeableCount: number;
   blockedCount: number;
   matchedHoldIds: string[];
+  /**
+   * Of `eligibleCount`, the rows of a linked table that the purge deletes with
+   * the rows of the descriptor (a `definer` descriptor that declares it).
+   */
+  linkedCount?: number;
 };
 
 /**
@@ -86,8 +95,8 @@ export async function planLifecycleDryRun(
   const retentionDays = clampRetentionDays(descriptor, retentionDaysOverride);
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
 
-  // Only a function may read these rows: it counts them, and holds nothing back
-  // but what it would not delete either.
+  // Only a function may read these rows: it counts them, what it keeps of them
+  // and how many belong to a linked table.
   if (descriptor.executionMode === "definer") {
     const eligible = await countDefinerEligible(
       tx,
@@ -95,17 +104,21 @@ export async function planLifecycleDryRun(
       tenantId,
       cutoff
     );
+    const kept = await countDefinerHeld(tx, descriptor, tenantId, cutoff);
+    const linked = await countDefinerLinked(tx, descriptor, tenantId, cutoff);
     const hold = evaluateLegalHoldForDescriptor(activeHolds, descriptor.key);
+    const held = hold.held ? eligible : kept;
 
     return {
       descriptorKey: descriptor.key,
       cutoffAt: cutoff,
       eligibleCount: eligible,
-      heldCount: hold.held ? eligible : 0,
+      heldCount: held,
       archivedCount: 0,
-      purgeableCount: hold.held ? 0 : eligible,
+      purgeableCount: eligible - held,
       blockedCount: 0,
-      matchedHoldIds: hold.held ? hold.matchedHoldIds : []
+      matchedHoldIds: hold.held ? hold.matchedHoldIds : [],
+      ...(linked === undefined ? {} : { linkedCount: linked })
     };
   }
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0a0f76f94bace7d01781a06b8658fc211c05b5a9ac4ce68a8448fd1adc5f11ca -->
+<!-- i18n-source-hash: sha256:3dafe05b7be400a1ca01b249d5f9281b98557f8e131bc11f86d9d2386aec0fd9 -->
 
 # Data Lifecycle
 
@@ -98,9 +98,11 @@ diubah.
   batch, dan baris mana yang boleh dihapus). TIDAK BOLEH sekaligus
   mendeklarasikan `existingAdopter`.
 - **`"definer"`** — seperti `"generic"`, tetapi untuk tabel yang tidak memberi
-  peran job hak apa pun (Isu #1397). Deskriptor menyebut dua fungsi
-  `SECURITY DEFINER` di `definerPurge`: satu menghitung baris yang jatuh tempo,
-  satu menghapus sebatch. Fungsi itu yang memutuskan baris mana yang boleh dihapus
+  peran job hak apa pun (Isu #1397). Deskriptor menyebut fungsi-fungsi
+  `SECURITY DEFINER`-nya di `definerPurge`: satu menghitung baris yang jatuh tempo,
+  satu menghapus sebatch, dan dua yang opsional menghitung baris yang ditahan purge
+  (`heldCountFunction`) serta baris tabel tertaut yang ikut dihapus
+  (`linkedCountFunction`), keduanya untuk dry run. Fungsi itu yang memutuskan baris mana yang boleh dihapus
   dan memegang batas umur, sehingga deskriptor tidak mendeklarasikan
   `purgeableRows`, `restrictionHolds`, `existingAdopter`, maupun arsip. Hanya mode
   ini yang boleh `scope: "global"` dan berefek: engine menjalankannya sekali per

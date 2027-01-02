@@ -470,6 +470,7 @@ describe("the contract version records the addition", () => {
     // 4.42.0 (Issue #1397) adds `requiresConfiguredStore`; nothing here.
     // 4.43.0 (Issue #1397) adds `restrictionHolds`; nothing here.
     // 4.44.0 (Issue #1397) adds the "definer" execution mode; nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.44.0");
+    // 4.45.0 (Issue #1397) adds the extra counts of "definer"; nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.45.0");
   });
 });
