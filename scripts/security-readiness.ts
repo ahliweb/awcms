@@ -101,6 +101,7 @@ import {
 } from "./lib/channel-secret-access-readiness";
 import {
   findSyncNodeKeyRightFindings,
+  SYNC_NODE_KEY_APP_INSERT_COLUMNS,
   SYNC_NODE_KEY_APP_UPDATE_COLUMNS,
   SYNC_NODE_KEY_FUNCTION,
   SYNC_NODE_KEY_GUARD_TRIGGER,
@@ -1158,6 +1159,14 @@ const NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<
   [SYNC_NODE_KEY_TABLE]: SYNC_NODE_KEY_APP_UPDATE_COLUMNS
 };
 
+/** The same for INSERT: a narrowed table whose INSERT is column-level. */
+const NARROWED_TABLE_APP_COLUMN_INSERT_GRANTS: Record<
+  string,
+  readonly string[]
+> = {
+  [SYNC_NODE_KEY_TABLE]: SYNC_NODE_KEY_APP_INSERT_COLUMNS
+};
+
 /**
  * Tenant-scoped tables whose runtime privileges are deliberately NARROWER than
  * the default, with the exact set `awcms_app` may still hold.
@@ -2159,6 +2168,26 @@ export async function checkRuntimeRoleGrants(
       }
     }
 
+    const insertableColumns = new Map<string, string[]>();
+    const insertRows = (await sql`
+      SELECT c.relname, a.attname
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid
+        AND a.attnum > 0 AND NOT a.attisdropped
+      WHERE c.relname = ANY(${sql.array(Object.keys(NARROWED_TABLE_APP_COLUMN_INSERT_GRANTS), "text")})
+        AND c.relkind IN ('r', 'p') AND n.nspname = current_schema()
+        AND has_column_privilege(${LEAST_PRIVILEGE_APP_ROLE}, c.oid, a.attnum, 'INSERT')
+      ORDER BY c.relname, a.attname
+    `) as { relname: string; attname: string }[];
+
+    for (const columnRow of insertRows) {
+      const list = insertableColumns.get(columnRow.relname) ?? [];
+
+      list.push(columnRow.attname);
+      insertableColumns.set(columnRow.relname, list);
+    }
+
     const held = (row: RoleGrantRow): Record<string, boolean> => ({
       SELECT: row.sel,
       INSERT: row.ins,
@@ -2271,8 +2300,31 @@ export async function checkRuntimeRoleGrants(
         if (row.trig) excess.push("TRIGGER");
         if (row.refs) excess.push("REFERENCES");
         if (row.col_refs && !row.refs) excess.push("column-level REFERENCES");
-        if (row.col_ins && !privileges.INSERT)
-          excess.push("column-level INSERT");
+        const insertColumns =
+          NARROWED_TABLE_APP_COLUMN_INSERT_GRANTS[row.relname];
+
+        if (insertColumns === undefined) {
+          if (row.col_ins && !privileges.INSERT)
+            excess.push("column-level INSERT");
+        } else {
+          const actual = insertableColumns.get(row.relname) ?? [];
+          const extra = actual.filter(
+            (column) => !insertColumns.includes(column)
+          );
+          const absent = insertColumns.filter(
+            (column) => !actual.includes(column)
+          );
+
+          if (extra.length > 0) {
+            excess.push(`INSERT on column(s) ${extra.join(", ")}`);
+          }
+          if (absent.length > 0) {
+            underGranted.push(
+              `${row.relname} (missing column-level INSERT on ${absent.join(", ")})`
+            );
+          }
+        }
+
         const narrowedColumns =
           NARROWED_TABLE_APP_COLUMN_UPDATE_GRANTS[row.relname];
 
