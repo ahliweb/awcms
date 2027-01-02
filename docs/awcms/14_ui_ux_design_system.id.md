@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:9d3b8d8e553b0d7b7d4cbc11d36f5ada273eeda49eaa707e1194ad30b7079905 -->
+<!-- i18n-source-hash: sha256:0e6ff26d931771d19edcf6d5b181a2dedda6165de013f8ab32c92b8df0e5e8c8 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -446,7 +446,7 @@ Sebuah layar selesai bila keempat belas butir ini benar.
    hasil (berbeda dari kosong, dengan "Hapus pencarian"), dan galat (banner,
    coba lagi, id korelasi).
 8. **Aksi baris.** Daftar konten yang dianotasi menurut [ADR-0211](../adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md)
-   (hari ini: daftar pos, halaman, lembaga, iklan, beranda, taksonomi, dan tampilan) menggambar setiap aksi sebagai tombol ikon yang selalu
+   (hari ini: daftar pos, halaman, lembaga, iklan, beranda, taksonomi, tampilan, dan media) menggambar setiap aksi sebagai tombol ikon yang selalu
    terlihat dengan satu tooltip bersama. Daftar yang belum dianotasi menampilkan
    satu kata kerja sekunder dan sisanya di bawah "Lainnya". Di keduanya, aksi
    destruktif diletakkan terakhir dan membuka dialog konfirmasi dengan alasan

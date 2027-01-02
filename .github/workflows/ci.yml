@@ -211,7 +211,23 @@ jobs:
           SOCIAL_PUBLISHING_ENABLED: "true"
           E2E_SOCIAL_PUBLISHING: "1"
           E2E_CRM: "1"
+          # Issue #2208. The Download action of `/admin/media` renders only
+          # where private media is configured, and the uploader only where
+          # media R2 is. Placeholder names: nothing in this job reaches R2 (the
+          # specs mock the upload and download calls). The key pairs are
+          # generated at run time below.
+          NEWS_MEDIA_R2_ENABLED: "true"
+          NEWS_MEDIA_R2_ACCOUNT_ID: e2e-account
+          NEWS_MEDIA_R2_BUCKET: e2e-media-public
+          NEWS_MEDIA_R2_PRIVATE_BUCKET: e2e-media-private
+          NEWS_MEDIA_R2_PUBLIC_BASE_URL: https://media.example.com
         run: |
+          NEWS_MEDIA_R2_ACCESS_KEY_ID="$(openssl rand -hex 16)"
+          NEWS_MEDIA_R2_SECRET_ACCESS_KEY="$(openssl rand -hex 32)"
+          NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID="$(openssl rand -hex 16)"
+          NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY="$(openssl rand -hex 32)"
+          export NEWS_MEDIA_R2_ACCESS_KEY_ID NEWS_MEDIA_R2_SECRET_ACCESS_KEY
+          export NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY
           CHANNEL_SECRETS_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
           export CHANNEL_SECRETS_ENCRYPTION_KEYS
           CRM_LEADS_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"

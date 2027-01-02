@@ -130,6 +130,8 @@ import { logAdminPageError } from "../../lib/logging/error-log";
 import { decodeKeysetCursor } from "../../modules/_shared/keyset-pagination";
 import { MAX_DELETE_REASON_LENGTH } from "../../modules/media-library/domain/media-lifecycle-validation";
 import ReasonPanel from "../../components/ReasonPanel.astro";
+import RowIconAction from "../../components/RowIconAction.astro";
+import RowIconActions from "../../components/RowIconActions.astro";
 import { getTranslatorFor } from "../../lib/i18n";
 import type { CopyrightStatus } from "../../modules/media-library/domain/media-rights-policy";
 import { LOCALE_INTL_TAG } from "../../lib/i18n/locales";
@@ -915,6 +917,7 @@ const columnCount = canActOnAny ? 10 : 9;
                           this file's header. */}
                     <span
                       class="cell-strong"
+                      id={`media-name-${item.id}`}
                       set:text={item.originalFilename ?? item.objectKey}
                     />{" "}
                     <span class="cell-muted" set:text={item.objectKey} />
@@ -986,87 +989,89 @@ const columnCount = canActOnAny ? 10 : 9;
                   </td>
                   {canActOnAny && (
                     <td data-label={t("Actions")}>
-                      <div class="row-actions">
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the object's name, so its row is announced. */}
+                      <RowIconActions>
                         {/* Issue #615 — a link, not a button: the editor is
-                              server-rendered from `?rights=<id>`, so the URL of
-                              a specific photo's credit can be shared. Offered
-                              only for a live object; a soft-deleted one's rights
-                              record is evidence about something withdrawn. */}
+                            server-rendered from `?rights=<id>`, so the URL of
+                            a specific photo's credit can be shared. Offered
+                            only for a live object; a soft-deleted one's rights
+                            record is evidence about something withdrawn. */}
                         {canUpdate && item.deletedAt === null && (
-                          <a
-                            class="btn-inline"
+                          <RowIconAction
+                            icon="edit"
+                            label={t("Edit rights")}
+                            aria-describedby={`media-name-${item.id}`}
                             href={`${linkWith({ rights: item.id })}#media-rights-form`}
-                          >
-                            {t("Edit rights")}
-                          </a>
+                          />
                         )}
                         {/* ADR-0186 S4 — only a live, verified, PRIVATE row, and
-                              only where the caller holds media.download and the
-                              deployment can serve it. The label names the object
-                              and starts with the visible word, so the accessible
-                              name contains it. */}
+                            only where the caller holds media.download and the
+                            deployment can serve it. The label names the object
+                            and starts with the visible word, so the accessible
+                            name contains it. This `aria-label` is a recorded
+                            deviation from ADR-0211. */}
                         {showDownload &&
                           item.visibility === "private" &&
                           item.status === "verified" &&
                           item.deletedAt === null && (
-                            <button
-                              type="button"
-                              class="btn-inline media-download-btn"
-                              data-media-id={item.id}
+                            <RowIconAction
+                              icon="download"
+                              label={t("Download")}
                               aria-label={t("Download {label}", {
                                 label: item.originalFilename ?? item.objectKey
                               })}
-                            >
-                              {t("Download")}
-                            </button>
+                              aria-describedby={`media-name-${item.id}`}
+                              class="media-download-btn"
+                              data-media-id={item.id}
+                            />
                           )}
-                        {item.deletedAt === null
-                          ? canDelete && (
-                              <button
-                                type="button"
-                                class="btn-inline media-delete-btn"
-                                data-reason-title={t("Delete {label}?", {
-                                  label: item.originalFilename ?? item.objectKey
-                                })}
-                                data-reason-description={t(
-                                  "Every reference to it stops resolving immediately — a published page pointing at it loses its image. Restore undoes this."
-                                )}
-                                data-reason-action={`/api/v1/media/objects/${item.id}`}
-                                data-reason-method="DELETE"
-                                data-reason-label={t("Delete")}
-                                data-reason-max-length={
-                                  MAX_DELETE_REASON_LENGTH
-                                }
-                                data-reason-idempotent
-                                data-reason-danger
-                              >
-                                {t("Delete")}
-                              </button>
-                            )
-                          : [
-                              canRestore && (
-                                <button
-                                  type="button"
-                                  class="btn-inline media-restore-btn"
-                                  data-media-id={item.id}
-                                >
-                                  {t("Restore")}
-                                </button>
-                              ),
-                              canPurge && (
-                                <button
-                                  type="button"
-                                  class="btn-inline btn-inline--danger media-purge-btn"
-                                  data-media-id={item.id}
-                                  data-media-label={
-                                    item.originalFilename ?? item.objectKey
-                                  }
-                                >
-                                  {t("Purge")}
-                                </button>
-                              )
-                            ]}
-                      </div>
+                        {item.deletedAt !== null && canRestore && (
+                          <RowIconAction
+                            icon="restore"
+                            label={t("Restore")}
+                            aria-describedby={`media-name-${item.id}`}
+                            class="media-restore-btn"
+                            data-media-id={item.id}
+                          />
+                        )}
+                        {item.deletedAt === null && canDelete && (
+                          <RowIconAction
+                            icon="delete"
+                            danger
+                            label={t("Delete")}
+                            aria-describedby={`media-name-${item.id}`}
+                            class="media-delete-btn"
+                            data-reason-title={t("Delete {label}?", {
+                              label: item.originalFilename ?? item.objectKey
+                            })}
+                            data-reason-description={t(
+                              "Every reference to it stops resolving immediately — a published page pointing at it loses its image. Restore undoes this."
+                            )}
+                            data-reason-action={`/api/v1/media/objects/${item.id}`}
+                            data-reason-method="DELETE"
+                            data-reason-label={t("Delete")}
+                            data-reason-max-length={String(
+                              MAX_DELETE_REASON_LENGTH
+                            )}
+                            data-reason-idempotent
+                            data-reason-danger
+                          />
+                        )}
+                        {item.deletedAt !== null && canPurge && (
+                          <RowIconAction
+                            icon="purge"
+                            danger
+                            label={t("Purge")}
+                            aria-describedby={`media-name-${item.id}`}
+                            class="media-purge-btn"
+                            data-media-id={item.id}
+                            data-media-label={
+                              item.originalFilename ?? item.objectKey
+                            }
+                          />
+                        )}
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>
@@ -1287,6 +1292,7 @@ const columnCount = canActOnAny ? 10 : 9;
     fillMessage,
     formatByteSize
   } from "../../lib/ui/media-image-compression-plan";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
 
   const text: DOMStringMap =
     document.getElementById("media-script-text")?.dataset ?? {};
@@ -1433,6 +1439,7 @@ const columnCount = canActOnAny ? 10 : 9;
   // max length, and the `Idempotency-Key` opt-in, so no page-specific
   // handler remains here.
   initReasonPanel();
+  initRowActions();
 
   /**
    * ADR-0186 S4 — Download a private object. Present only when the server
@@ -1496,7 +1503,8 @@ const columnCount = canActOnAny ? 10 : 9;
       "{label}",
       () => label
     );
-    if (!question || !(await confirmAction(question))) return;
+    if (!question) return;
+    if (!(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,

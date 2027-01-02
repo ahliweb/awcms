@@ -5,7 +5,7 @@ description: Implementasikan layar/komponen UI AWCMS sesuai design system. Gunak
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:0a8ff45f51dec924d2a28564679a292b793882cff95565e42c6e59a61cd71790 -->
+<!-- i18n-source-hash: sha256:517cbde58308e21ef3bafb4721d4dd466814d7214591cbe39b66bd84eb0a5a55 -->
 
 # AWCMS — UI Screen / Component
 
@@ -68,7 +68,7 @@ Layout shell (admin/POS/portal) dan tabel route→persona→API ada di doc 14 §
 
 <!-- aspirational:mulai -->
 
-> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Standar aksi baris keluarga internal diadopsi hanya sebagai **target**. [ADR-0211](../../../docs/adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md) mengubah aturan 8 UX: daftar konten yang dianotasi (hari ini daftar pos, halaman, lembaga, iklan, beranda, taksonomi, dan tampilan) memakai `RowIconActions` dan `RowIconAction` (setiap aksi sebuah glyph, aksi merusak paling akhir dengan `danger`, `aria-describedby` ke nama baris); daftar lain tetap memakai `RowActions` sampai dianotasi, dengan `tests/admin-row-actions-contract.test.ts` untuk keduanya. Tanpa tooltip `title=` mentah, tanpa set ikon per layar. Jangan mengklaim kepatuhan di PR atau dokumen.
+> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Standar aksi baris keluarga internal diadopsi hanya sebagai **target**. [ADR-0211](../../../docs/adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md) mengubah aturan 8 UX: daftar konten yang dianotasi (hari ini daftar pos, halaman, lembaga, iklan, beranda, taksonomi, tampilan, dan media) memakai `RowIconActions` dan `RowIconAction` (setiap aksi sebuah glyph, aksi merusak paling akhir dengan `danger`, `aria-describedby` ke nama baris); daftar lain tetap memakai `RowActions` sampai dianotasi, dengan `tests/admin-row-actions-contract.test.ts` untuk keduanya. Tanpa tooltip `title=` mentah, tanpa set ikon per layar. Jangan mengklaim kepatuhan di PR atau dokumen.
 
 <!-- aspirational:selesai -->
 
