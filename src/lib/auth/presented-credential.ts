@@ -130,6 +130,36 @@ export function presentCredential(token: string): string | null {
   return token;
 }
 
+/**
+ * A signed request (a sync node, ADR-0200 section 7) is counted and laned like a
+ * credential, by the same source. It is never remembered as verified: every
+ * request has its own signature, and remembering them would push the session
+ * entries out.
+ */
+export function presentSignedRequest(signature: string): void {
+  const current = scope.getStore();
+
+  if (!current) return;
+
+  current.presented = {
+    hash: hashSessionToken(`signed:${signature}`),
+    knownAs: null,
+    verified: false,
+    rejected: false,
+    releaseLane: null
+  };
+}
+
+/** The signature of this request holds. Frees the lane of its source. */
+export function acceptSignedRequest(): void {
+  const presented = scope.getStore()?.presented;
+
+  if (!presented || presented.verified) return;
+
+  presented.verified = true;
+  presented.releaseLane?.();
+}
+
 function knownKey(tenantId: string | null, tokenHash: string): string {
   return `${tenantId?.toLowerCase() ?? ""}:${tokenHash}`;
 }

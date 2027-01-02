@@ -1,18 +1,6 @@
 import type { APIRoute } from "astro";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import {
-  withTenant,
-  normalizeTenantId
-} from "../../../../../lib/database/tenant-context";
-import {
-  bodyTooLargeResponse,
-  readTextBody
-} from "../../../../../lib/security/request-body-limit";
-import {
-  resolveOrRegisterSyncNode,
-  verifySyncHeaders
-} from "../../../../../modules/sync-storage/application/sync-auth";
+import { handleSyncRequest } from "../../../../../modules/sync-storage/application/sync-request";
 import { validateObjectSyncEnqueueRequestBody } from "../../../../../modules/sync-storage/domain/object-queue";
 import { resolveObjectSyncConfig } from "../../../../../modules/sync-storage/domain/object-sync-config";
 import {
@@ -21,38 +9,12 @@ import {
 } from "../../../../../lib/security/confined-path";
 import { log } from "../../../../../lib/logging/logger";
 
-export const POST: APIRoute = async ({ request }) => {
-  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
-  const nodeCode = request.headers.get("x-awcms-node-id");
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!nodeCode) {
-    return fail(400, "VALIDATION_ERROR", "X-AWCMS-Node-ID header is required.");
-  }
-
-  const bodyRead = await readTextBody(request, "large");
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const rawBody = bodyRead.value;
-  const authResult = verifySyncHeaders(
-    tenantId,
-    nodeCode,
-    request.headers.get("x-awcms-timestamp"),
-    request.headers.get("x-awcms-signature"),
-    request.headers.get("x-awcms-signature-version"),
-    rawBody
-  );
-
-  if (!authResult.ok) {
-    return fail(authResult.status, authResult.code, authResult.message);
-  }
-
+export const POST: APIRoute = ({ request }) =>
+  handleSyncRequest(request, {
+    path: "/api/v1/sync/objects",
+    method: "POST",
+    bodyTier: "large",
+    prepare(rawBody, { tenantId, nodeCode }) {
   let parsedBody: unknown = null;
 
   if (rawBody.length > 0) {
@@ -122,6 +84,9 @@ export const POST: APIRoute = async ({ request }) => {
     );
   }
 
+  return validation.value;
+    },
+    async work({ tx, tenantId, node, value }) {
   // Dedupe by objectKey (last one wins) before the batched INSERT below —
   // `ON CONFLICT DO UPDATE` errors ("cannot affect row a second time") if the
   // same conflict target appears twice in one statement. The previous
@@ -130,21 +95,10 @@ export const POST: APIRoute = async ({ request }) => {
   // same last-write-wins behavior while still batching into one round trip.
   const objects = [
     ...new Map(
-      validation.value.objects.map((object) => [object.objectKey, object])
+      value.objects.map((object) => [object.objectKey, object])
     ).values()
   ];
   const requiresUpload = process.env.R2_ENABLED === "true";
-  const sql = getDatabaseClient();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const node = await resolveOrRegisterSyncNode(tx, tenantId, nodeCode);
-
-      if (!node || node.status !== "active") {
-        return fail(403, "ACCESS_DENIED", "Sync node is not active.");
-      }
 
       // Batched (single round trip via unnest) instead of one INSERT per
       // object — Issue #435 N+1 audit (skill `awcms-performance`
@@ -186,7 +140,5 @@ export const POST: APIRoute = async ({ request }) => {
       `;
 
       return ok({ queued: objects.length });
-    },
-    { workClass: "background_sync" }
-  );
-};
+    }
+  });

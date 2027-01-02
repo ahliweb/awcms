@@ -2547,31 +2547,6 @@
       "source": "default"
     },
     {
-      "path": "src/pages/api/v1/sync/objects/index.ts",
-      "workClass": "background_sync",
-      "source": "explicit"
-    },
-    {
-      "path": "src/pages/api/v1/sync/objects/status.ts",
-      "workClass": "background_sync",
-      "source": "explicit"
-    },
-    {
-      "path": "src/pages/api/v1/sync/pull.ts",
-      "workClass": "background_sync",
-      "source": "explicit"
-    },
-    {
-      "path": "src/pages/api/v1/sync/push.ts",
-      "workClass": "background_sync",
-      "source": "explicit"
-    },
-    {
-      "path": "src/pages/api/v1/sync/status.ts",
-      "workClass": "background_sync",
-      "source": "explicit"
-    },
-    {
       "path": "src/pages/api/v1/tax/quote.ts",
       "workClass": "interactive",
       "source": "factory"

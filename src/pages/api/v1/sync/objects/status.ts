@@ -1,65 +1,15 @@
 import type { APIRoute } from "astro";
-import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import {
-  withTenant,
-  normalizeTenantId
-} from "../../../../../lib/database/tenant-context";
-import {
-  bodyTooLargeResponse,
-  readTextBody
-} from "../../../../../lib/security/request-body-limit";
-import {
-  resolveOrRegisterSyncNode,
-  verifySyncHeaders
-} from "../../../../../modules/sync-storage/application/sync-auth";
+import { ok } from "../../../../../modules/_shared/api-response";
+import { handleSyncRequest } from "../../../../../modules/sync-storage/application/sync-request";
 
 const LIMIT = 100;
 
-export const GET: APIRoute = async ({ request }) => {
-  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
-  const nodeCode = request.headers.get("x-awcms-node-id");
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!nodeCode) {
-    return fail(400, "VALIDATION_ERROR", "X-AWCMS-Node-ID header is required.");
-  }
-
-  const bodyRead = await readTextBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const rawBody = bodyRead.value;
-  const authResult = verifySyncHeaders(
-    tenantId,
-    nodeCode,
-    request.headers.get("x-awcms-timestamp"),
-    request.headers.get("x-awcms-signature"),
-    request.headers.get("x-awcms-signature-version"),
-    rawBody
-  );
-
-  if (!authResult.ok) {
-    return fail(authResult.status, authResult.code, authResult.message);
-  }
-
-  const sql = getDatabaseClient();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const node = await resolveOrRegisterSyncNode(tx, tenantId, nodeCode);
-
-      if (!node || node.status !== "active") {
-        return fail(403, "ACCESS_DENIED", "Sync node is not active.");
-      }
-
+export const GET: APIRoute = ({ request }) =>
+  handleSyncRequest(request, {
+    path: "/api/v1/sync/objects/status",
+    method: "GET",
+    prepare: () => null,
+    async work({ tx, tenantId, node }) {
       const rows = await tx`
       SELECT object_key, status, retry_count, next_retry_at, last_error, byte_size, requires_upload
       FROM awcms_object_sync_queue
@@ -89,7 +39,5 @@ export const GET: APIRoute = async ({ request }) => {
       }));
 
       return ok({ objects });
-    },
-    { workClass: "background_sync" }
-  );
-};
+    }
+  });

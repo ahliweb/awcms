@@ -180,6 +180,22 @@ components:
       description: HMAC-SHA256 signature over "<timestamp>.<body>".
       schema:
         type: string
+    SyncKeyId:
+      name: X-AWCMS-Key-ID
+      in: header
+      required: false
+      description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+      schema:
+        type: string
+        pattern: "^[0-9a-f]{32}$"
+    SyncNonce:
+      name: X-AWCMS-Nonce
+      in: header
+      required: false
+      description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_.:-]{16,128}$"
   headers:
     RetryAfter:
       description: "Whole seconds until the request is worth retrying (RFC 9110 delay-seconds). Sent on rate-limit refusals. An account-lockout `429` on the same operation does not always carry it, so a client falls back to its own backoff when it is absent."

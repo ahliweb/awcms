@@ -371,6 +371,21 @@ export async function readTextBody(
   return { tooLarge: false, value: textResult.text };
 }
 
+/** The body bytes as received, capped at `tier`'s limit. */
+export async function readByteBody(
+  request: Request,
+  tier: BodySizeTier = "default"
+): Promise<BodyReadResult<Uint8Array>> {
+  const limitBytes = resolveLimitBytes(tier);
+  const result = await readCappedBytes(request, limitBytes);
+
+  if (result.tooLarge) {
+    return { tooLarge: true, limitBytes };
+  }
+
+  return { tooLarge: false, value: result.bytes };
+}
+
 export function bodyTooLargeResponse(limitBytes: number): Response {
   return fail(
     413,

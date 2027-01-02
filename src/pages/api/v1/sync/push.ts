@@ -1,18 +1,6 @@
 import type { APIRoute } from "astro";
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import {
-  withTenant,
-  normalizeTenantId
-} from "../../../../lib/database/tenant-context";
-import {
-  bodyTooLargeResponse,
-  readTextBody
-} from "../../../../lib/security/request-body-limit";
-import {
-  resolveOrRegisterSyncNode,
-  verifySyncHeaders
-} from "../../../../modules/sync-storage/application/sync-auth";
+import { handleSyncRequest } from "../../../../modules/sync-storage/application/sync-request";
 import {
   evaluatePushEventConflict,
   type SyncConflictType
@@ -20,38 +8,12 @@ import {
 import { advanceAggregateVersion } from "../../../../modules/sync-storage/application/aggregate-version-store";
 import { validateSyncPushRequestBody } from "../../../../modules/sync-storage/domain/sync-validation";
 
-export const POST: APIRoute = async ({ request }) => {
-  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
-  const nodeCode = request.headers.get("x-awcms-node-id");
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!nodeCode) {
-    return fail(400, "VALIDATION_ERROR", "X-AWCMS-Node-ID header is required.");
-  }
-
-  const bodyRead = await readTextBody(request, "large");
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const rawBody = bodyRead.value;
-  const authResult = verifySyncHeaders(
-    tenantId,
-    nodeCode,
-    request.headers.get("x-awcms-timestamp"),
-    request.headers.get("x-awcms-signature"),
-    request.headers.get("x-awcms-signature-version"),
-    rawBody
-  );
-
-  if (!authResult.ok) {
-    return fail(authResult.status, authResult.code, authResult.message);
-  }
-
+export const POST: APIRoute = ({ request }) =>
+  handleSyncRequest(request, {
+    path: "/api/v1/sync/push",
+    method: "POST",
+    bodyTier: "large",
+    prepare(rawBody) {
   let parsedBody: unknown = null;
 
   if (rawBody.length > 0) {
@@ -78,18 +40,10 @@ export const POST: APIRoute = async ({ request }) => {
     );
   }
 
-  const { batchId, events } = validation.value;
-  const sql = getDatabaseClient();
-
-  return withTenant(
-    sql,
-    tenantId,
-    async (tx) => {
-      const node = await resolveOrRegisterSyncNode(tx, tenantId, nodeCode);
-
-      if (!node || node.status !== "active") {
-        return fail(403, "ACCESS_DENIED", "Sync node is not active.");
-      }
+  return validation.value;
+    },
+    async work({ tx, tenantId, node, value }) {
+      const { batchId, events } = value;
 
       const existingBatch = await tx`
       SELECT event_count, conflicted_count FROM awcms_sync_push_batches
@@ -271,7 +225,5 @@ export const POST: APIRoute = async ({ request }) => {
         conflicted: conflictedCount,
         duplicate: false
       });
-    },
-    { workClass: "background_sync" }
-  );
-};
+    }
+  });
