@@ -451,6 +451,15 @@ describe("ci:local ↔ the e2e-smoke start/seed script it reimplements", () => {
         new RegExp(`${name}="[a-z0-9]+:\\$\\(openssl rand -base64 32\\)"`)
       );
     }
+    // Issue #2208: the media R2 key pairs, generated the same way.
+    for (const name of [
+      "NEWS_MEDIA_R2_ACCESS_KEY_ID",
+      "NEWS_MEDIA_R2_SECRET_ACCESS_KEY",
+      "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
+      "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY"
+    ]) {
+      expect(script).toMatch(new RegExp(`${name}="\\$\\(openssl rand -hex`));
+    }
   });
 
   test("the seed body is the JSON the workflow posts", () => {

@@ -136,7 +136,14 @@ export const E2E_STATIC_ENV: Readonly<Record<string, string>> = {
   // Issue #1634: the social_publishing screens are off by default;
   // `auth.setup.ts` seeds one inert publication when `E2E_SOCIAL_PUBLISHING=1`.
   SOCIAL_PUBLISHING_ENABLED: "true",
-  E2E_SOCIAL_PUBLISHING: "1"
+  E2E_SOCIAL_PUBLISHING: "1",
+  // Issue #2208: the media Download action and uploader render only with media
+  // R2 configured. Placeholder names; the specs mock every storage call.
+  NEWS_MEDIA_R2_ENABLED: "true",
+  NEWS_MEDIA_R2_ACCOUNT_ID: "e2e-account",
+  NEWS_MEDIA_R2_BUCKET: "e2e-media-public",
+  NEWS_MEDIA_R2_PRIVATE_BUCKET: "e2e-media-private",
+  NEWS_MEDIA_R2_PUBLIC_BASE_URL: "https://media.example.com"
 };
 
 /** The one neutral channel account the workflow seeds by `psql` (Issue #1154). */
@@ -1254,6 +1261,11 @@ const e2eServerStep: NativeStep = {
       // The OAuth callback origin follows the picked port (the workflow pins 4321).
       APP_URL: baseUrl,
       // Generated at run time, as in the workflow: never a committed literal.
+      // The public and private media pairs must differ.
+      NEWS_MEDIA_R2_ACCESS_KEY_ID: crypto.randomUUID(),
+      NEWS_MEDIA_R2_SECRET_ACCESS_KEY: crypto.randomUUID(),
+      NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID: crypto.randomUUID(),
+      NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY: crypto.randomUUID(),
       CHANNEL_SECRETS_ENCRYPTION_KEYS: `k1:${Buffer.from(
         crypto.getRandomValues(new Uint8Array(32))
       ).toString("base64")}`,

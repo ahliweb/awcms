@@ -5355,7 +5355,6 @@ export const ID_CATALOG: CompiledCatalog = {
   "this institution": ["lembaga ini"],
   "this item": ["item ini"],
   "this node": ["node ini"],
-  "this object": ["objek ini"],
   "this observation": ["temuan ini"],
   "this office": ["kantor ini"],
   "this page": ["halaman ini"],

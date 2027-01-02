@@ -46,7 +46,8 @@ const ICON_SCREENS: Record<string, number> = {
   "src/pages/admin/blog-ads.astro": 1,
   "src/pages/admin/blog-homepage.astro": 1,
   "src/pages/admin/blog-presentation.astro": 1,
-  "src/pages/admin/blog-taxonomy.astro": 1
+  "src/pages/admin/blog-taxonomy.astro": 1,
+  "src/pages/admin/media.astro": 2
 };
 
 // Issue #1796: System screens deliberately NOT converted, and why. The sweep is

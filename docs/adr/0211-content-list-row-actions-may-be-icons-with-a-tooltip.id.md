@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0211-content-list-row-actions-may-be-icons-with-a-tooltip.md)
 
-<!-- i18n-source-hash: sha256:d10131ceb507e9bcedb1b874f03562d8e6e99cc634940ce4e1fcb6fc967f0bdc -->
+<!-- i18n-source-hash: sha256:1edeb78b98bd2f0e188880f7642c57e6cb012eba23749209db9a20d1929b0c43 -->
 
 # ADR-0211 — Aksi baris daftar konten boleh berupa ikon yang selalu terlihat dengan tooltip
 
@@ -56,9 +56,17 @@ More") bertentangan dengannya, dan ADR-0198 mewajibkan ADR yang mengubah aturan
 - Daftar pos (`/admin/blog`) dianotasi lebih dulu, lalu daftar halaman dan
   lembaga (`/admin/blog-pages`, `/admin/blog-institutions`, slice S3,
   2027-01-02), kemudian daftar iklan, beranda, taksonomi, dan tampilan (templat,
-  menu, widget) (slice S4). Daftar konten lain berpindah satu layar sekali,
-  masing-masing dengan ujinya (slice S5 sampai S7 dari #2208). Ini **bukan** klaim kepatuhan
+  menu, widget) (slice S4), lalu pustaka media (`/admin/media`, slice S5), yang
+  menambah glyph `download`; "Edit rights" di sana memakai glyph `edit` dengan
+  kata-katanya sendiri. Daftar lain berpindah satu layar sekali, masing-masing
+  dengan ujinya (slice S6 dan S7 dari #2208). Ini **bukan** klaim kepatuhan
   terhadap standar.
+- **Satu penyimpangan dari keputusan 4**, diputuskan pemilik repositori pada
+  2027-01-02 (dialog pilihan di sesi orkestrator): tombol Download di
+  `/admin/media` mempertahankan `aria-label` "Download {nama berkas}", sehingga
+  nama aksesibelnya sama seperti sebelum ada ikon. Label itu diawali kata yang
+  terlihat. Tombol itu juga dijelaskan oleh sel nama, dan tooltip-nya berbunyi
+  "Download". Aksi lain tidak boleh menirunya tanpa keputusan.
 - Baris pos draf menampilkan tujuh glyph. Pengguna yang melihat dan tidak
   mengenal sebuah glyph harus mengarahkan penunjuk atau memfokuskannya. Layar
   sentuh tidak punya keduanya, sehingga di sana glyph sendiri yang membawa arti.

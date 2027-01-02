@@ -1,8 +1,8 @@
 // @e2e-wave: write
 /**
  * The icon row actions (ADR-0211) of the post, page, institution, ad,
- * homepage, taxonomy and presentation lists, in Chromium on the real stylesheet and under the real CSP: names, keyboard, the
- * shared tooltip, target size, contrast in both themes, the busy state, 360 px,
+ * homepage, taxonomy, presentation and media lists, in Chromium on the real
+ * stylesheet and under the real CSP: names, keyboard, the shared tooltip, target size, contrast in both themes, the busy state, 360 px,
  * and the text buttons that remain without JavaScript.
  */
 import AxeBuilder from "@axe-core/playwright";
@@ -667,4 +667,232 @@ for (const locale of LOCALES) {
       });
     });
   }
+}
+
+// The media library (#2208, slice S5). The Download action exists only on a
+// private object, and only where private media is configured.
+const privateMedia = Boolean(process.env.NEWS_MEDIA_R2_PRIVATE_BUCKET);
+
+const MEDIA_ICONS: Record<string, string> = {
+  "Edit rights": "edit",
+  Download: "download",
+  Delete: "delete",
+  Restore: "restore",
+  Purge: "purge"
+};
+
+async function mediaRow(
+  page: Page,
+  filename: string,
+  visibility: "public" | "private"
+): Promise<Locator> {
+  await addVerifiedImage({ visibility, filename });
+  await page.goto("/admin/media");
+  return page.locator("#media-objects-table tbody tr", { hasText: filename });
+}
+
+/** Download names its object, the one `aria-label` of these rows (ADR-0211). */
+const mediaName = (locale: Locale, name: string, filename: string): string =>
+  name === "Download"
+    ? say(locale, "Download {label}", { label: filename })
+    : say(locale, name);
+
+async function expectMediaActions(
+  row: Locator,
+  locale: Locale,
+  filename: string,
+  names: string[]
+): Promise<void> {
+  await expect(row.locator("[data-row-icons]")).toHaveClass(/is-icons/);
+  const actions = row.locator("[data-icon]");
+  await expect(actions).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) {
+    const action = actions.nth(index);
+    await expect(action).toHaveAttribute("data-icon", MEDIA_ICONS[name]!);
+    await expect(action).toHaveAccessibleName(
+      mediaName(locale, name, filename)
+    );
+    await expect(action).toHaveAccessibleDescription(new RegExp(filename));
+    await expect(action).not.toHaveAttribute("title");
+    if (name !== "Download") {
+      await expect(action).not.toHaveAttribute("aria-label");
+    }
+    await expect(action.locator("svg")).toBeVisible();
+  }
+}
+
+for (const locale of LOCALES) {
+  test.describe(`icon row actions on the media list, in ${locale}`, () => {
+    test.skip(!seeded, "requires a seeded tenant");
+
+    test.beforeEach(async ({ context, baseURL }) => {
+      await context.addCookies([
+        { name: "awcms_locale", value: locale, url: baseURL! }
+      ]);
+    });
+
+    // A private object is the row with the most actions.
+    const visibility = privateMedia ? "private" : "public";
+    const live = privateMedia
+      ? ["Edit rights", "Download", "Delete"]
+      : ["Edit rights", "Delete"];
+
+    test("names, keyboard, tooltip, contrast and CSP", async ({ page }) => {
+      const violations: string[] = [];
+      page.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) {
+          violations.push(message.text());
+        }
+      });
+      const filename = `ikon-${locale}-${run}.png`;
+      const row = await mediaRow(page, filename, visibility);
+      await expectMediaActions(row, locale, filename, live);
+
+      const actions = row.locator("[data-icon]");
+      const tip = page.locator(".row-tooltip");
+      for (const [index, name] of live.entries()) {
+        const action = actions.nth(index);
+        const box = (await action.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(36);
+        expect(box.height).toBeGreaterThanOrEqual(36);
+
+        await action.hover();
+        await expect(tip).toHaveText(say(locale, name));
+        await expect(tip).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(tip).toBeHidden();
+      }
+
+      await page.mouse.move(0, 0);
+      await actions.first().focus();
+      for (const [index, name] of live.entries()) {
+        if (index === 0) continue;
+        await page.keyboard.press("Tab");
+        await expect(actions.nth(index)).toBeFocused();
+        await expect(tip).toHaveText(say(locale, name));
+        await expect(actions.nth(index)).toHaveCSS("outline-style", "solid");
+      }
+
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(
+          (value) => localStorage.setItem("awcms_theme", value),
+          theme
+        );
+        await page.reload();
+
+        for (const name of live) {
+          const action = row.locator(`[data-icon="${MEDIA_ICONS[name]}"]`);
+          expect(await contrast(action)).toBeGreaterThanOrEqual(3);
+          await action.hover();
+          expect(await contrast(action)).toBeGreaterThanOrEqual(3);
+          expect(await contrast(tip)).toBeGreaterThanOrEqual(4.5);
+        }
+
+        const result = await new AxeBuilder({ page })
+          .include("#media-objects-table")
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+          .analyze();
+        expect(result.violations).toEqual([]);
+      }
+
+      expect(violations).toEqual([]);
+    });
+
+    test("at 360 px the targets are 44 px, and without JavaScript the words stay", async ({
+      page,
+      browser
+    }) => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      const filename = `sempit-${locale}-${run}.png`;
+      const row = await mediaRow(page, filename, visibility);
+      await expectMediaActions(row, locale, filename, live);
+
+      for (const action of await row.locator("[data-icon]").all()) {
+        const box = (await action.boundingBox())!;
+        expect(box.width).toBe(44);
+        expect(box.height).toBe(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(360);
+      }
+
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await page.context().storageState()
+      });
+      try {
+        const plain = await context.newPage();
+        await plain.goto("/admin/media");
+        const group = plain
+          .locator("#media-objects-table tbody tr", { hasText: filename })
+          .locator("[data-row-icons]");
+        await expect(group).not.toHaveClass(/is-icons/);
+        for (const name of live) {
+          const words = group.getByText(say(locale, name), { exact: true });
+          await expect(words).toBeVisible();
+          expect((await words.boundingBox())!.width).toBeGreaterThan(10);
+        }
+        await expect(group.locator("svg").first()).toBeHidden();
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("every action still asks as before", async ({ page }) => {
+      const filename = `tanya-${locale}-${run}.png`;
+      const row = await mediaRow(page, filename, "public");
+      // A public object has nothing to download through a private link.
+      await expectMediaActions(row, locale, filename, [
+        "Edit rights",
+        "Delete"
+      ]);
+      const action = (icon: string) => row.locator(`[data-icon="${icon}"]`);
+      const dialog = page.locator("#confirm-dialog-confirm");
+      const reason = page.locator("[data-reason-panel-textarea]");
+
+      await expect(action("edit")).toHaveAttribute("href", /[?&]rights=/);
+      await expectAsks(page, action("delete"), reason);
+      await action("delete").click();
+      await reason.fill("Row action check");
+      await page.locator("[data-reason-panel-submit]").click();
+      await expect(row).toHaveCount(0);
+
+      await page.goto("/admin/media?deletion=deleted");
+      await expectMediaActions(row, locale, filename, ["Restore", "Purge"]);
+      await expectAsks(page, action("purge"), dialog);
+      // Restore asks nothing, as before: one activation brings the row back.
+      await action("restore").click();
+      await expect(row).toHaveCount(0);
+    });
+
+    test("a busy Download keeps its glyph and gets its words back", async ({
+      page
+    }) => {
+      test.skip(!privateMedia, "private media is not configured");
+      const filename = `sibuk-${locale}-${run}.png`;
+      const row = await mediaRow(page, filename, "private");
+      const download = row.locator('[data-icon="download"]');
+      const words = download.locator("[data-row-label]");
+
+      let answer: () => void = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/download-url", async (route) => {
+        await held;
+        await route.fulfill({
+          status: 429,
+          json: { success: false, error: { code: "RATE_LIMITED" } }
+        });
+      });
+
+      await download.click();
+      await expect(download).toBeDisabled();
+      await expect(download.locator("svg")).toBeVisible();
+      await expect(words).toHaveText(say(locale, "Preparing…"));
+
+      answer();
+      await expect(download).toBeEnabled();
+      await expect(words).toHaveText(say(locale, "Download"));
+      await expect(download.locator("svg")).toBeVisible();
+      await expect(page.locator("#media-action-error")).toBeVisible();
+    });
+  });
 }
