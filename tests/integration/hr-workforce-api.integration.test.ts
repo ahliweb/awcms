@@ -38,6 +38,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { withMfaFeature, withTemporaryFactor } from "./erasure-session";
 import {
   generateSessionToken,
   hashSessionToken
@@ -384,13 +385,19 @@ async function hire(
 }
 
 function link(id: string, tenantUserId: string | null, token?: string) {
-  return call<{ replayed: boolean; employment: Employment }>(assignAccount, {
-    method: "PUT",
-    path: `/api/v1/hr-workforce/employments/${id}/account`,
-    params: { id },
-    body: { tenantUserId },
-    token
-  });
+  const send = () =>
+    call<{ replayed: boolean; employment: Employment }>(assignAccount, {
+      method: "PUT",
+      path: `/api/v1/hr-workforce/employments/${id}/account`,
+      params: { id },
+      body: { tenantUserId },
+      token
+    });
+
+  // The action requires an enrolled factor (ADR-0141 section 9). The default
+  // caller (the owner) holds one only for this request; an explicit caller is
+  // sent exactly as the test arranged it.
+  return token === undefined ? withTemporaryFactor(env.token, send) : send();
 }
 
 function changeTermsOf(
@@ -692,7 +699,10 @@ suite("hr_workforce HTTP surface (Issue #945)", () => {
       const probes: Probe[] = [
         {
           key: "hr_workforce.employments.assign",
-          run: (token) => link(employment.id, subject.tenantUserId, token)
+          run: (token) =>
+            withTemporaryFactor(token, () =>
+              link(employment.id, subject.tenantUserId, token)
+            )
         },
         {
           key: "hr_workforce.settings.configure",
@@ -994,6 +1004,36 @@ suite("hr_workforce HTTP surface (Issue #945)", () => {
   // --- the login link -------------------------------------------------------------------
 
   describe("the login link (assign)", () => {
+    test("a holder with no enrolled factor is refused even a first link (ADR-0141 section 9)", async () => {
+      if (!handlerReady) return;
+      const assigner = await seedUser(env.tenantId, "no-factor", [
+        "hr_workforce.employments.assign"
+      ]);
+      const person = await seedUser(env.tenantId, "no-factor-person", []);
+      const employment = await hire("no-factor-emp", {}, person.profileId);
+
+      // With the feature on, the refusal is about THIS person, not about a
+      // deployment where nobody can enrol.
+      const refused = await withMfaFeature(() =>
+        link(employment.id, person.tenantUserId, assigner.token)
+      );
+      expect(refused.status).toBe(403);
+      expect(refused.body.error?.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(refused.body.error?.details).toMatchObject({
+        reason: "not_enrolled"
+      });
+      expect((await getOne(employment.id)).body.data!.accountLinked).toBe(
+        false
+      );
+      expect(await accountAudits(employment.id)).toHaveLength(0);
+
+      // Enrolling is all it takes; nothing else about the caller changes.
+      await enrol(assigner);
+      expect(
+        (await link(employment.id, person.tenantUserId, assigner.token)).status
+      ).toBe(200);
+    });
+
     test("replay is a no-op; an unknown user and a login of ANOTHER person are refused", async () => {
       if (!handlerReady) return;
       const user = await seedUser(env.tenantId, "login", []);
@@ -1024,6 +1064,7 @@ suite("hr_workforce HTTP surface (Issue #945)", () => {
       ]);
       const colleague = await hire("colleague");
       const mine = await hire("assigner-own", {}, assigner.profileId);
+      await enrol(assigner);
 
       // Refused, with the specific reason, and nothing changed or audited.
       const refused = await link(
@@ -1190,19 +1231,21 @@ suite("hr_workforce HTTP surface (Issue #945)", () => {
                 'ps14-history')
       `;
 
-      // 1. An assigner with NO enrolled factor is not locked out: the re-link
-      //    succeeds and the audit row records WHY no step-up was demanded.
+      // 1. An assigner with NO enrolled factor is refused outright: the
+      //    permission requires one (ADR-0141 section 9). The link is untouched.
       const unenrolled = await seedUser(env.tenantId, "assign-plain", [
         "hr_workforce.employments.assign"
       ]);
-      expect(
-        (await link(employment.id, next.tenantUserId, unenrolled.token)).status
-      ).toBe(200);
-      expect((await lastAudit(employment.id)).attributes).toMatchObject({
-        hadHistory: true,
-        stepUp: "not_enrolled"
-      });
-      expect((await link(employment.id, person.tenantUserId)).status).toBe(200);
+      const untouched = (await accountAudits(employment.id)).length;
+      const noFactor = await link(
+        employment.id,
+        next.tenantUserId,
+        unenrolled.token
+      );
+      expect(noFactor.status).toBe(403);
+      expect(noFactor.body.error?.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect((await getOne(employment.id, person.token)).status).toBe(200);
+      expect(await accountAudits(employment.id)).toHaveLength(untouched);
 
       // 2. An ENROLLED assigner with a stale (aal1) session is refused, the
       //    link is untouched and nothing is audited.

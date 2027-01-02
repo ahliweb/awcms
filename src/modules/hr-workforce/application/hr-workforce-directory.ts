@@ -649,9 +649,11 @@ export type AssignAccountOutcome =
 
 /**
  * The result of the caller-supplied conditional step-up check (ADR-0141 §4):
- * `satisfied` (enrolled, fresh), `not_enrolled` (no second factor exists, so
- * none is demanded — recorded in the audit row), or `required` (enrolled but
- * stale: refuse).
+ * `satisfied` (enrolled, fresh), `not_enrolled` (no factor at the time of the
+ * step-up read — recorded in the audit row), or `required` (enrolled but
+ * stale: refuse). `employments.assign` already requires an enrolled factor
+ * (§9), so the chokepoint has refused a holder without one; `not_enrolled`
+ * remains only for a factor removed between that check and this one.
  */
 export type StepUpState = "satisfied" | "not_enrolled" | "required";
 
@@ -749,9 +751,11 @@ async function recordLinkRefusal(
  * 3. **A re-link is not a first link.** Changing or removing an existing link
  *    is audited at `critical` with the before/after login UUIDs (no free
  *    text), and, when the employment already has attendance history (later also
- *    released payslips), requires the CONDITIONAL step-up: a holder with no
- *    second factor is not locked out (ADR-0141 §4), and the audit row records
- *    which case applied. A first link stays `warning`; an employment that has
+ *    released payslips), requires the CONDITIONAL step-up of ADR-0141 §4: an
+ *    enrolled caller needs a fresh one, and the audit row records which case
+ *    applied. The permission requires an enrolled factor (§9), so a holder
+ *    without one is refused before this function, for a first link too. A
+ *    first link stays `warning`; an employment that has
  *    EVER been linked (`last_tenant_user_id`) counts as re-linked, so
  *    unlink-then-link keeps the critical level.
  * 4. **Refusals and stale links leave a trace / are re-checked.** The three
