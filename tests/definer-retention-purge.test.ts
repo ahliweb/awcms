@@ -6,10 +6,11 @@
  *
  * Since `sql/1620` (owner decision of 2 January 2027) the external identity
  * links of a removed provider go with it, except those of a person whose
- * processing is restricted.
+ * processing is restricted. Since `sql/1630` any active legal hold on identity
+ * data keeps the links too.
  *
  * What is provable without a database: the descriptors, the registry rules, the
- * engine against a fake `sql`, and that `sql/1610`, `sql/1620`,
+ * engine against a fake `sql`, and that `sql/1610`, `sql/1620`, `sql/1630`,
  * `security:readiness` and the grant check say the same. The real roles and
  * floors are in `tests/integration/definer-retention-purge.integration.test.ts`.
  */
@@ -46,7 +47,8 @@ const TENANT = "a1397400-0000-4000-8000-00000000000a";
 /** In the order they are applied: a later definition replaces an earlier one. */
 const MIGRATION = [
   "sql/1610_awcms_definer_retention_purges.sql",
-  "sql/1620_awcms_external_identity_retention_purge.sql"
+  "sql/1620_awcms_external_identity_retention_purge.sql",
+  "sql/1630_awcms_external_identity_identity_holds.sql"
 ]
   .map((file) => readFileSync(file, "utf8"))
   .join("\n");
@@ -422,6 +424,27 @@ describe("the engine", () => {
     });
   });
 
+  test("a hold on other identity data is left to the functions", async () => {
+    const { tx } = fake({ due: 7, restricted: 5, linked: 5 });
+
+    expect(
+      await planLifecycleDryRun(
+        tx,
+        descriptorOf("identity_access.auth_providers"),
+        TENANT,
+        [
+          {
+            id: crypto.randomUUID(),
+            tenantId: TENANT,
+            descriptorKey: "identity_access.sessions",
+            status: "active"
+          }
+        ],
+        new Date()
+      )
+    ).toMatchObject({ heldCount: 5, purgeableCount: 2, matchedHoldIds: [] });
+  });
+
   test("a table without linked rows reports no link count", async () => {
     const { tx } = fake({ due: 3 });
     const plan = await planLifecycleDryRun(
@@ -626,6 +649,26 @@ describe("sql/1610", () => {
     "WHERE pr.tenant_id = i.tenant_id AND pr.profile_id = i.profile_id " +
     "AND pr.status IN ('requested', 'applied') )";
 
+  const IDENTITY_HOLD =
+    "SELECT 1 FROM awcms_data_lifecycle_legal_holds h " +
+    "WHERE h.tenant_id = p_tenant_id AND h.status = 'active' " +
+    "AND (h.descriptor_key IS NULL " +
+    "OR h.descriptor_key LIKE 'identity\\_access.%' " +
+    "OR h.descriptor_key LIKE 'profile\\_identity.%') )";
+
+  test("a hold on any identity data keeps the links, as account erasure does", () => {
+    const [links, providers] = flat(
+      bodyOf("awcms_auth_providers_retention_purge")
+    ).split("GET DIAGNOSTICS v_links = ROW_COUNT;") as [string, string];
+
+    expect(links).toContain(`AND NOT EXISTS ( ${IDENTITY_HOLD}`);
+    // A provider with no link left follows its own descriptor only.
+    expect(providers).not.toContain("LIKE");
+    expect(flat(bodyOf("awcms_auth_providers_retention_held_count"))).toContain(
+      `AND ( EXISTS ( ${IDENTITY_HOLD} OR NOT EXISTS (`
+    );
+  });
+
   test("deletes the links of removed providers of the tenant only", () => {
     const purge = flat(bodyOf("awcms_auth_providers_retention_purge"));
     const [links, providers] = purge.split(
@@ -662,6 +705,10 @@ describe("sql/1610", () => {
   });
 
   test("a tenant purge function asks for an active legal hold itself", () => {
+    // sql/1630: the link delete asks the wider identity question instead.
+    const linkDeletes = (table: string): number =>
+      table === "awcms_auth_providers" ? 1 : 0;
+
     for (const { key, table } of EXPECTED.filter((entry) => entry.hold)) {
       const purge = flat(bodyOf(`${table}_retention_purge`));
 
@@ -672,7 +719,7 @@ describe("sql/1610", () => {
             "WHERE h.tenant_id = p_tenant_id AND h.status = 'active' " +
             `AND (h.descriptor_key IS NULL OR h.descriptor_key = '${key}') )`
         ).length - 1
-      ).toBe(purge.split("DELETE FROM").length - 1);
+      ).toBe(purge.split("DELETE FROM").length - 1 - linkDeletes(table));
       // The count keeps held rows, so a dry run can report them as held.
       expect(bodyOf(`${table}_retention_count`)).not.toContain("legal_holds");
       expect(boundaryOf(table).grants.awcms_data_lifecycle_legal_holds).toEqual(

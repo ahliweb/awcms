@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:641e6bf4a33086cfcf71f39b23afb21df6f5e9f6cfde4cc3f5389ca9c18a0ff4 -->
+<!-- i18n-source-hash: sha256:87042382ab23bbdafef60e4c17f54dcba0c9a540cfd4759defb6aae8e88c0e74 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -255,7 +255,9 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
   butir 1 berlaku: tautan milik orang yang dibatasi, yang dicari lewat identitas dan
   profilnya, tetap ada, demikian pula penyedianya. Tautan lain tetap dihapus. Tautan yang
   identitasnya tidak ditemukan tetap ada. Syaratnya ada di dalam fungsi purge, sebelum
-  `LIMIT`-nya, dan dry run menghitung baris itu sebagai ditahan.
+  `LIMIT`-nya, dan dry run menghitung baris itu sebagai ditahan. Di luar pembatasan, legal
+  hold aktif apa pun atas data identitas juga menahan tautan itu (keputusan pemilik
+  2 Januari 2027, `sql/1630`).
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.
