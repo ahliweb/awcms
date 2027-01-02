@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:682876840e9e0d249ac6e1049f95408ec8c4c2560bc9b0ab3bf8cf8d5050d406 -->
+<!-- i18n-source-hash: sha256:1353fb0ae82ff5c913ea670b077c301263e3af967fc750743cc748971e27c7a4 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -326,7 +326,8 @@ WHERE relrowsecurity` untuk FORCE.
      memakai "lupa kata sandi". Setelah perubahan MFA, login berikutnya juga meminta faktor
      baru sebelum menerbitkan sesi, apa pun kebijakan MFA tenantnya (lihat "Masuk kembali"
      di bawah). Pesannya baru terkirim bila
-     `email:dispatch` berjalan, jadi terapkan supresi di langkah 8 lebih dulu. Untuk akun
+     `email:dispatch` berjalan, jadi selesaikan dulu langkah ini: ia memasang lagi supresi
+     (untuk daftar dari sebelum `sql/1700`, terapkan supresi di langkah 8). Untuk akun
      tanpa kotak surat yang berfungsi, cetak tautan sekali pakai di server dan serahkan
      langsung atau lewat saluran lain yang Anda percaya. Jangan simpan keluarannya:
 
@@ -378,6 +379,13 @@ WHERE relrowsecurity` untuk FORCE.
      dihitung `manual` adalah pembatasan lama yang lebih sempit di basis data hasil
      pemulihan, atau profil yang sudah digabung: bandingkan dengan permintaan orangnya lalu
      putuskan;
+
+   - entri daftar supresi surel dan WhatsApp yang ditambahkan sesudah backup juga ada di
+     daftar (ADR-0210) dan dihitung `stopped`. Replay menambah atau memperluas entri di bawah
+     hash yang tersimpan dan tidak menghapus apa pun. Tambahkan `EMAIL_RECIPIENT_HASH_KEYS`
+     dan `WHATSAPP_RECIPIENT_HASH_KEYS` aplikasi ke berkas lingkungan: tanpa kunci suatu
+     entri, ia dihitung `manual`. Entri yang dipulihkan menampilkan
+     `repeated after a restore`, bukan alamat atau nomor tersamar;
 
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
      `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil
@@ -432,7 +440,7 @@ WHERE relrowsecurity` untuk FORCE.
    ```
 
    Langkah 7 mengulang penghentian dan penyingkiran newsletter, persetujuan pemasaran WhatsApp yang ditarik,
-   dan pembatasan pemrosesan. Pemulihan masih mengembalikan supresi surel dan WhatsApp,
+   pembatasan pemrosesan, serta supresi surel dan WhatsApp. Pemulihan masih mengembalikan
    opt-out Telegram, berhenti berlangganan balasan komentar, penghentian tindak lanjut CRM,
    penonaktifan, keanggotaan grup dan permission peran yang dihapus, akses lain yang
    dicabut, serta kode pemulihan MFA yang sudah dipakai. Daftar
@@ -451,17 +459,18 @@ WHERE relrowsecurity` untuk FORCE.
     ORDER BY created_at;
    -- Dua berikut ini, dan pembatasan: untuk backup atau daftar dari sebelum sql/1580.
    SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
-   SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
    SELECT tenant_id, id FROM awcms_newsletter_subscribers
     WHERE unsubscribed_at > :since OR suppressed_at > :since;
    SELECT tenant_id, id, profile_id, status FROM awcms_processing_restrictions
     WHERE created_at > :since OR decided_at > :since;
+   -- Dua berikut ini: untuk backup atau daftar dari sebelum sql/1700 (replay mencatatnya).
+   SELECT tenant_id, id FROM awcms_email_suppression_list
+    WHERE created_at > :since;
+   SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
    SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
     WHERE updated_at > :since;
-   SELECT tenant_id, id FROM awcms_email_suppression_list
-    WHERE created_at > :since;
    SELECT tenant_id, contact_id, purpose FROM awcms_telegram_engagement_consents
     WHERE action = 'opt_out' AND recorded_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
@@ -507,8 +516,8 @@ WHERE relrowsecurity` untuk FORCE.
      (`POST /api/v1/users/{id}/sessions/revoke-all`). Saat orangnya siap, ubah menjadi
      `active` dan minta ia langsung memakai "lupa kata sandi": sampai kata sandi baru
      dipasang, yang lama berlaku lagi. Itu butuh `email:dispatch`, yang selama ditahan hanya
-     mengirim reset kata sandi, dan baru setelah langkah 7 selesai. Terapkan supresi lebih
-     dulu.
+     mengirim reset kata sandi, dan baru setelah langkah 7 selesai. Langkah 7 memasang lagi
+     supresi.
      Bila kata sandi itu diganti karena mungkin sudah diketahui orang lain, biarkan akun
      `inactive` sampai orangnya hadir untuk memasang yang baru. Sesudah diaktifkan, baca audit masuk akun itu (`awcms_audit_events`, action
      `login_succeeded` dan `login_failed`).

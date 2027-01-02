@@ -317,7 +317,8 @@ pg_class WHERE relrowsecurity` for FORCE.
      person uses "forgot password". After an MFA change the next sign-in also asks for a new
      factor before it issues a session, whatever the tenant's MFA policy says (see "Getting
      back in" below). The message leaves only when
-     `email:dispatch` runs, so apply the suppressions of step 8 first. For an account
+     `email:dispatch` runs, so run this step to the end first: it puts the suppressions back
+     (for a list from before `sql/1700`, apply those of step 8). For an account
      without a working mailbox, print a one-time link on the server and hand it over in
      person or over another channel you trust. Do not keep the output:
 
@@ -368,6 +369,13 @@ pg_class WHERE relrowsecurity` for FORCE.
      the restored database, or a profile that was merged: compare it with the person's
      request and decide;
 
+   - entries of the e-mail and WhatsApp suppression lists added after the backup are on the
+     list too (ADR-0210) and are counted as `stopped`. The replay adds or widens an entry
+     under its stored hash and removes none. Add `EMAIL_RECIPIENT_HASH_KEYS` and
+     `WHATSAPP_RECIPIENT_HASH_KEYS` of the application to the environment file: without
+     the key of an entry it is counted `manual`. A restored entry shows
+     `repeated after a restore` instead of the masked address or number;
+
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
      have under that id. That person was added after the backup, or the backup is older than
@@ -417,9 +425,9 @@ pg_class WHERE relrowsecurity` for FORCE.
      --set=ON_ERROR_STOP=1 --file=deploy/backup/end-restored-access.sql
    ```
 
-   Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents and the
-   processing restrictions. The restore still brings back e-mail and WhatsApp
-   suppressions, Telegram opt-outs, comment reply unsubscribes, CRM follow-up stops,
+   Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents the
+   processing restrictions, and the e-mail and WhatsApp suppressions. The restore still
+   brings back Telegram opt-outs, comment reply unsubscribes, CRM follow-up stops,
    deactivations, removed group memberships and role permissions, other
    revoked access and used MFA recovery codes. The list of step 7 does not hold them. Where the database that is about to be overwritten can still be read, run these
    read-only queries on it BEFORE the restore, with the role the backup uses, and apply the
@@ -436,17 +444,18 @@ pg_class WHERE relrowsecurity` for FORCE.
     ORDER BY created_at;
    -- The next two, and the restrictions: for a backup or a list from before sql/1580.
    SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
-   SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
    SELECT tenant_id, id FROM awcms_newsletter_subscribers
     WHERE unsubscribed_at > :since OR suppressed_at > :since;
    SELECT tenant_id, id, profile_id, status FROM awcms_processing_restrictions
     WHERE created_at > :since OR decided_at > :since;
+   -- The next two: for a backup or a list from before sql/1700 (the replay notes it).
+   SELECT tenant_id, id FROM awcms_email_suppression_list
+    WHERE created_at > :since;
+   SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
    SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
     WHERE updated_at > :since;
-   SELECT tenant_id, id FROM awcms_email_suppression_list
-    WHERE created_at > :since;
    SELECT tenant_id, contact_id, purpose FROM awcms_telegram_engagement_consents
     WHERE action = 'opt_out' AND recorded_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
@@ -492,7 +501,7 @@ pg_class WHERE relrowsecurity` for FORCE.
      (`POST /api/v1/users/{id}/sessions/revoke-all`). When the person is ready, set
      `active` and have them use "forgot password" at once: until the new password is set,
      the old one works again. It needs `email:dispatch`, which under the hold sends password
-     resets only, and only once step 7 has completed. Apply the suppressions first.
+     resets only, and only once step 7 has completed. Step 7 puts the suppressions back.
      Where the password was changed because it may have been known to someone else, keep
      the account `inactive` until the person is there to set a new one. After activation, read the sign-in audit of the account
      (`awcms_audit_events`, actions `login_succeeded` and `login_failed`).

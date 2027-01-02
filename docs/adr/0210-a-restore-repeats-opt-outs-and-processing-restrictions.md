@@ -43,6 +43,21 @@ Mail and messages go out again, and processing that was restricted resumes.
    retention of the row does not start again.
 6. A row or profile the restored database does not have counts as `missing`: it
    was added after the backup, so there is nothing to mail or process there.
+7. Suppression lists (added with the second part of #2437; proposed until the
+   pull request that adds it is merged). An address or number put on the e-mail
+   or WhatsApp suppression list is recorded by `sql/1700` (what is listed now,
+   by `sql/1701`) and put back by the replay. The row is gone after a restore,
+   so this is the exception to section 1: the entry carries the row id, the time
+   and the stored hash of the recipient, as ADR-0202 does for an erased WhatsApp
+   number. An e-mail row from before Issue #1663 has an unkeyed SHA-256, which
+   can be guessed from a list of addresses; the exported list is encrypted like
+   a dump. There is still no address, number, masked form or reason. The kind
+   says how far the suppression reaches (all messages, or all but security
+   messages), so a replay does not block the "forgot password" of section 5 of
+   the restore drill where the entry did not. A replayed row shows the masked
+   form `repeated after a restore` and the reason of its strength, not the
+   original one. The replay adds or widens a row and removes none. Without the
+   key of a hash in the ring the entry is counted `manual`.
 
 ## Alternatives
 
@@ -63,6 +78,8 @@ Mail and messages go out again, and processing that was restricted resumes.
   of a repeated request count from the time the entry was recorded.
 - An older release refuses a list with the new kinds as a whole, so replay with
   the release that runs after the restore, on a migrated database.
-- Not repeated yet, still reviewed by hand (#2437): the e-mail and WhatsApp
-  suppression lists, Telegram opt-outs and bindings, comment reply unsubscribes,
+- The hash of a suppressed recipient stays in the ledger and in exported lists
+  for up to 400 days, also after the entry was taken off the list.
+- Not repeated yet, still reviewed by hand (#2437): Telegram opt-outs and
+  bindings, comment reply unsubscribes,
   removed push subscriptions, and the CRM follow-up stops.
