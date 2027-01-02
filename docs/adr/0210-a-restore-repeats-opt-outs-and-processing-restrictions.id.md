@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:0f85b8c9f2c2b94fbf9e667c1494e6a1eefad2dfb656009e228634309d1584ae -->
+<!-- i18n-source-hash: sha256:24b09edc7690276ec0f619b098f10f2e274beee30375fab5c05db1eca1c2633d -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -69,8 +69,8 @@ lagi.
    `repeated after a restore` dan alasan menurut kekuatannya, bukan yang asli.
    Replay menambah atau memperluas baris dan tidak menghapus apa pun. Tanpa kunci
    hash itu di ring, entrinya dihitung `manual`.
-8. Penghentian Telegram (bagian ketiga #2437; **menunggu konfirmasi pemilik
-   repositori**). Tujuan yang ditarik oleh kontak
+8. Penghentian Telegram (bagian ketiga #2437; diterima pemilik repositori pada
+   2027-01-02, lewat dialog pilihan di sesi orkestrator). Tujuan yang ditarik oleh kontak
    pelanggan, dan tautan chat staf yang diakhiri, dicatat oleh `sql/1900` (yang
    terhenti sekarang, oleh `sql/1901`). Ini tetap di dalam bagian 1: entri
    menyebut kontak atau tautannya, dan itu saja yang dibutuhkan replay, tanpa id

@@ -66,7 +66,8 @@
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
-import RowActions from "../../components/RowActions.astro";
+import RowIconAction from "../../components/RowIconAction.astro";
+import RowIconActions from "../../components/RowIconActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -300,7 +301,7 @@ const hasFilter = typeFilter !== undefined;
               terms.map((entry) => (
                 <tr data-term-row={entry.id}>
                   <td data-label={t("Name")}>
-                    <span set:text={entry.name} />
+                    <span id={`term-name-${entry.id}`} set:text={entry.name} />
                     <span class="cell-muted">
                       {" "}
                       · <span class="cell-code">{entry.slug}</span>
@@ -338,30 +339,25 @@ const hasFilter = typeFilter !== undefined;
                   </td>
                   {showsRowActions && (
                     <td data-label={t("Actions")}>
-                      <RowActions
-                        menuId={`term-menu-${entry.id}`}
-                        label={t("More actions for {name}", {
-                          name: String(entry.name)
-                        })}
-                      >
-                        <Fragment slot="primary">
-                          <a
-                            class="btn btn-secondary admin-row-primary"
-                            href={linkWith({ edit: entry.id })}
-                          >
-                            {t("Edit")}
-                          </a>
-                        </Fragment>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="admin-row-menu-item admin-row-menu-item--danger term-delete-btn"
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the name cell, so its row is announced. */}
+                      <RowIconActions>
+                        <RowIconAction
+                          icon="edit"
+                          label={t("Edit")}
+                          aria-describedby={`term-name-${entry.id}`}
+                          href={linkWith({ edit: entry.id })}
+                        />
+                        <RowIconAction
+                          icon="delete"
+                          danger
+                          label={t("Delete")}
+                          aria-describedby={`term-name-${entry.id}`}
+                          class="term-delete-btn"
                           data-term-id={entry.id}
                           data-term-name={entry.name}
-                        >
-                          {t("Delete")}
-                        </button>
-                      </RowActions>
+                        />
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>

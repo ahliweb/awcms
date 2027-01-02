@@ -60,8 +60,8 @@ Mail and messages go out again, and processing that was restricted resumes.
    of its strength, not the original one. The replay adds or widens a row and
    removes none. Without the key of a hash in the ring the entry is counted
    `manual`.
-8. Telegram stops (the third part of #2437; **awaiting the confirmation of the
-   repository owner**). A withdrawn purpose of a customer
+8. Telegram stops (the third part of #2437; accepted by the repository owner on
+   2027-01-02, by a choice dialog in the orchestrator session). A withdrawn purpose of a customer
    contact and an ended staff chat binding are recorded by `sql/1900` (what is
    stopped now, by `sql/1901`). This stays within section 1: the entry names the
    contact or the binding, which is all the replay needs, and holds no chat id,

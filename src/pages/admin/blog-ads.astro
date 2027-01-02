@@ -42,7 +42,8 @@
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
-import RowActions from "../../components/RowActions.astro";
+import RowIconAction from "../../components/RowIconAction.astro";
+import RowIconActions from "../../components/RowIconActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -252,7 +253,10 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                       )}
                     </td>
                     <td data-label={t("Creative")}>
-                      <span set:text={placement.name} />
+                      <span
+                        id={`ad-name-${placement.id}`}
+                        set:text={placement.name}
+                      />
                     </td>
                     <td data-label={t("Rotation")}>
                       <span class="admin-status-pill" data-tone="neutral">
@@ -320,30 +324,25 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                     </td>
                     {canConfigure && (
                       <td data-label={t("Actions")}>
-                        <RowActions
-                          menuId={`ad-menu-${placement.id}`}
-                          label={t("More actions for {name}", {
-                            name: placement.name
-                          })}
-                        >
-                          <Fragment slot="primary">
-                            <a
-                              class="btn btn-secondary admin-row-primary"
-                              href={`/admin/blog-ads?edit=${placement.id}`}
-                            >
-                              {t("Edit")}
-                            </a>
-                          </Fragment>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            class="admin-row-menu-item admin-row-menu-item--danger ad-delete-btn"
+                        {/* Icons with a tooltip (ADR-0211). Each one is described
+                            by the name cell, so its row is announced. */}
+                        <RowIconActions>
+                          <RowIconAction
+                            icon="edit"
+                            label={t("Edit")}
+                            aria-describedby={`ad-name-${placement.id}`}
+                            href={`/admin/blog-ads?edit=${placement.id}`}
+                          />
+                          <RowIconAction
+                            icon="delete"
+                            danger
+                            label={t("Delete")}
+                            aria-describedby={`ad-name-${placement.id}`}
+                            class="ad-delete-btn"
                             data-ad-id={placement.id}
                             data-ad-name={placement.name}
-                          >
-                            {t("Delete")}
-                          </button>
-                        </RowActions>
+                          />
+                        </RowIconActions>
                       </td>
                     )}
                   </tr>

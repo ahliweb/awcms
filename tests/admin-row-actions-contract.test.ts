@@ -32,20 +32,22 @@ const SCREENS = [
   "src/pages/admin/abac-policies.astro",
   "src/pages/admin/booking/resources.astro",
   "src/pages/admin/booking/offerings.astro",
-  "src/pages/admin/blog-ads.astro",
-  "src/pages/admin/blog-taxonomy.astro",
-  "src/pages/admin/blog-homepage.astro",
-  "src/pages/admin/blog-presentation.astro",
   "src/pages/admin/website-engagement/sources.astro"
 ];
 
 // ADR-0211: content lists whose rows are icons with a tooltip. Rule 8's menu
 // no longer applies to them; destructive-last and the confirmation still do.
-const ICON_SCREENS = [
-  "src/pages/admin/blog.astro",
-  "src/pages/admin/blog-institutions.astro",
-  "src/pages/admin/blog-pages.astro"
-];
+// The value is the destructive actions each row block of that screen draws:
+// Delete and Purge, or only Delete where nothing can be purged (slice S4).
+const ICON_SCREENS: Record<string, number> = {
+  "src/pages/admin/blog.astro": 2,
+  "src/pages/admin/blog-institutions.astro": 2,
+  "src/pages/admin/blog-pages.astro": 2,
+  "src/pages/admin/blog-ads.astro": 1,
+  "src/pages/admin/blog-homepage.astro": 1,
+  "src/pages/admin/blog-presentation.astro": 1,
+  "src/pages/admin/blog-taxonomy.astro": 1
+};
 
 // Issue #1796: System screens deliberately NOT converted, and why. The sweep is
 // complete when every System table is either in SCREENS or here.
@@ -194,7 +196,7 @@ describe("Issue #1728: the System screens use it", () => {
 });
 
 describe("ADR-0211: content lists draw every row action as a glyph", () => {
-  for (const file of ICON_SCREENS) {
+  for (const [file, destructive] of Object.entries(ICON_SCREENS)) {
     test(`${file}: every action has a known glyph, danger goes last and is gated`, async () => {
       const source = await readFile(file, "utf8");
       expect(source).not.toContain("<RowActions");
@@ -223,7 +225,7 @@ describe("ADR-0211: content lists draw every row action as a glyph", () => {
 
         const danger = actions.map((a) => /\sdanger(?=[\s/])/.test(a));
         expect(danger).toEqual([...danger].sort());
-        expect(danger.filter(Boolean)).toHaveLength(2);
+        expect(danger.filter(Boolean)).toHaveLength(destructive);
 
         // Each destructive action is gated by its OWN confirmation.
         for (const [i, action] of actions.entries()) {
@@ -238,7 +240,10 @@ describe("ADR-0211: content lists draw every row action as a glyph", () => {
               .find((call) => call.trimStart().startsWith(`".${hook}"`));
           const lifecycle = wiring("wireLifecycle(");
           if (lifecycle) expect(lifecycle).toContain("confirm:");
-          else expect(wiring("onAction(")).toContain("await confirmAction(");
+          else {
+            // The handler stops when the answer is no.
+            expect(wiring("onAction(")).toContain("if (!(await confirmAction(");
+          }
         }
       }
     });
