@@ -84,10 +84,6 @@ test.describe("deleting from the blog lists", () => {
 
       await page.goto(screen);
       const row = page.locator("tr", { hasText: title });
-      // The post list draws icons (ADR-0211); the page list still has a menu.
-      if (kind === "page") {
-        await row.locator("[data-row-menu-trigger]").click();
-      }
       await row.locator(`.${kind}-delete-btn`).click();
 
       const panel = page.locator("[data-reason-panel]");

@@ -36,14 +36,16 @@ const SCREENS = [
   "src/pages/admin/blog-taxonomy.astro",
   "src/pages/admin/blog-homepage.astro",
   "src/pages/admin/blog-presentation.astro",
-  "src/pages/admin/blog-institutions.astro",
-  "src/pages/admin/blog-pages.astro",
   "src/pages/admin/website-engagement/sources.astro"
 ];
 
 // ADR-0211: content lists whose rows are icons with a tooltip. Rule 8's menu
 // no longer applies to them; destructive-last and the confirmation still do.
-const ICON_SCREENS = ["src/pages/admin/blog.astro"];
+const ICON_SCREENS = [
+  "src/pages/admin/blog.astro",
+  "src/pages/admin/blog-institutions.astro",
+  "src/pages/admin/blog-pages.astro"
+];
 
 // Issue #1796: System screens deliberately NOT converted, and why. The sweep is
 // complete when every System table is either in SCREENS or here.
@@ -227,11 +229,16 @@ describe("ADR-0211: content lists draw every row action as a glyph", () => {
         for (const [i, action] of actions.entries()) {
           if (!danger[i] || action.includes("data-reason-action")) continue;
           const hook = action.match(/class="([a-z-]+)"/)?.[1];
-          const wiring = source
-            .split("wireLifecycle(")
-            .find((call) => call.trimStart().startsWith(`".${hook}"`));
-          expect(wiring).toBeDefined();
-          expect(wiring).toContain("confirm:");
+          // Wired through `wireLifecycle` with a question, or through its
+          // own `onAction` handler that asks before it acts.
+          const wiring = (marker: string) =>
+            source
+              .split(marker)
+              .slice(1)
+              .find((call) => call.trimStart().startsWith(`".${hook}"`));
+          const lifecycle = wiring("wireLifecycle(");
+          if (lifecycle) expect(lifecycle).toContain("confirm:");
+          else expect(wiring("onAction(")).toContain("await confirmAction(");
         }
       }
     });

@@ -48,9 +48,11 @@ it, and ADR-0198 requires an ADR amending rule 8 before any icon row appears.
 
 ## Consequences
 
-- Only the post list (`/admin/blog`) is annotated. The other content lists move
-  one screen at a time, each with its tests (slices S3 to S7 of #2208). This is
-  **not** a claim of conformance with the standard.
+- The post list (`/admin/blog`) was annotated first, then the page and
+  institution lists (`/admin/blog-pages`, `/admin/blog-institutions`, slice S3,
+  2027-01-02). The other content lists move one screen at a time, each with its
+  tests (slices S4 to S7 of #2208). This is **not** a claim of conformance with
+  the standard.
 - A row of a draft post shows seven glyphs. A sighted user who does not know a
   glyph has to hover or focus it. A touch screen has neither, so there the glyph
   alone carries the meaning. Delete, Purge, Publish and Archive then ask before
