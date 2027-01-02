@@ -118,6 +118,56 @@ export const moduleManagementModule = defineModule({
    * nine tables are synchronised from code on every boot and name nobody at
    * all; the three that reach a person do so through an operator stamp.
    */
+  /**
+   * Issue #1397: module health check records are deleted after 90 days. The
+   * table is global (no tenant, so no legal hold, which is per tenant), and no
+   * runtime role other than awcms_app holds anything on it: the purge goes
+   * through the functions of sql/1610.
+   */
+  dataLifecycle: [
+    {
+      key: "module_management.module_health_checks",
+      tableName: "awcms_module_health_checks",
+      ownerModuleKey: "module_management",
+      scope: "global",
+      cursorColumn: "checked_at",
+      retentionClass: "system_event",
+      retentionMinDays: 90,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 90,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per health check an operator asks for; the bounded purge on the checked_at index is enough."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A past probe result of a module is not a business record; nothing reads it after the period."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): module health checks are purged after 90 days."
+      },
+      legalHold: { applicable: false, precedence: "not_applicable" },
+      requiredIndexes: [
+        {
+          columns: ["checked_at"],
+          purpose: "awcms_module_health_checks_checked_idx (sql/1610)."
+        }
+      ],
+      batchLimit: 1000,
+      backupRestoreNotes:
+        "A purged row comes back only from a database backup taken before the purge.",
+      executionMode: "definer",
+      definerPurge: {
+        countFunction: "awcms_module_health_checks_retention_count",
+        purgeFunction: "awcms_module_health_checks_retention_purge",
+        reason: "Every record older than the period, by checked_at."
+      }
+    }
+  ],
   subjectData: [
     {
       key: "module_management.tenant_modules",
@@ -190,7 +240,7 @@ export const moduleManagementModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "The latest health probe per module. Machine status with a timestamp and a message about a module, not about a person."
+        "Health probe records of a module, deleted after 90 days. Machine status with a timestamp and a message about a module, not about a person."
     },
     {
       key: "module_management.module_dependencies",

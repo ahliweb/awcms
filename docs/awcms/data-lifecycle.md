@@ -54,7 +54,9 @@ Every owning module declares a `HighVolumeTableDescriptor` in its own
 columns, retention class + safety bounds, partitioning eligibility, archive
 policy, deletion behaviour, legal hold applicability, mandatory indexes,
 batch limits, and execution mode (`"delegated"` — an adopter of an existing
-mechanism; or `"generic"` — executed directly by this engine). A `"generic"`
+mechanism; `"generic"` — executed directly by this engine; or `"definer"` —
+executed by this engine through two `SECURITY DEFINER` functions, for a table
+the job role gets no right on). A `"generic"`
 descriptor also states **which old rows may go** (`purgeableRows`: all, only some,
 or none), because age does not tell whether a row is still in force
 (Issue #2434; rules in the
@@ -206,13 +208,17 @@ the tenant stops the purge.
 | `seo_distribution.redirects`                 |                                                 |
 | `email.templates`                            |                                                 |
 | `reporting.scheduled_exports`                | while one of its export runs exists             |
+| `identity_access.auth_providers`             | while a linked identity or a sign-in refers     |
+| `tenant_domain.tenant_domains`               | while a website source lists it                 |
+
+The last two are definer purges (see below).
 
 - **Other rows.** `blog_content.blog_revisions` keeps the newest 50 revisions of
   each post; an older one goes once it is also a day old. Revisions of pages all
   stay.
 - **The secret of a removed SSO provider** is cleared in the same statement that
   removes the provider. `sql/1450` also clears it for providers removed earlier.
-  Its row stays.
+  Its row stays until the 180 days above have passed.
 - **Three append-only histories are archived, then deleted** (owner decision of
   2 January 2027; it replaces the decision of 1 January 2027 to keep them
   forever). See "Append-only histories" below.
@@ -221,12 +227,12 @@ the tenant stops the purge.
   (`tenant_admin.offices`), which other records still name; a removed menu that
   still has items and a removed ad that still has placements. Every revision of a
   page is kept.
-- **Not built here:** the purge of removed SSO providers and of removed tenant
-  domains (both decided at 180 days; the checks they need would widen what
-  `awcms_worker` can read) and module health checks (decided at 90 days; the
-  worker gets no access to that global catalog). Workflow history is not purged
-  by this engine: it has its own job, and `sql/1480` set its period to 1,825 days
-  (see "Workflow approval records").
+- **Module health checks, 90 days** after `checked_at`
+  (`module_management.module_health_checks`, a definer purge). It is one global
+  table with no tenant column, so it runs once per job run, and no tenant legal
+  hold applies to it.
+- Workflow history is not purged by this engine: it has its own job, and
+  `sql/1480` set its period to 1,825 days (see "Workflow approval records").
 
 **Deploy step for `sql/1450`: hold the purge until you have looked,** with the
 same five steps as for `sql/1430` above. The first run deletes every row that was
@@ -243,6 +249,42 @@ Two limits to plan for:
   out the new code and remove it again.
 - A legal hold on `blog_content.blog_posts` does not cover revisions. To keep
   them, hold `blog_content.blog_revisions` too, or the whole tenant.
+
+### Definer purges (Issue #1397)
+
+The rows of three tables are deleted through functions, not with a right of the
+job role (`sql/1610`): removed SSO providers and removed tenant domains (180 days
+after `deleted_at`) and module health checks (90 days after `checked_at`).
+
+| Table                        | Functions                                            | Owner role                   |
+| ---------------------------- | ---------------------------------------------------- | ---------------------------- |
+| `awcms_auth_providers`       | `awcms_auth_providers_retention_{count,purge}`       | `awcms_auth_provider_purger` |
+| `awcms_tenant_domains`       | `awcms_tenant_domains_retention_{count,purge}`       | `awcms_tenant_domain_purger` |
+| `awcms_module_health_checks` | `awcms_module_health_checks_retention_{count,purge}` | `awcms_module_health_purger` |
+
+- **No new right for the job role.** `awcms_worker` gets `EXECUTE` on the six
+  functions and nothing on the three tables. Each owner role cannot log in, reads
+  only the columns its functions compare, and deletes from its one table.
+  `security:readiness` pins the functions and the roles.
+- **The database holds the floor.** A function lowers any cutoff to at least 180
+  or 90 days before now, takes at most 1,000 rows per call, and the two tenant
+  functions refuse a call whose tenant is not the tenant of the session.
+- **What stays.** A removed SSO provider stays while a linked external identity
+  or a sign-in request refers to it. Removing a provider does not remove the
+  linked identities, so a provider that a person ever linked stays. A removed
+  domain stays while a website source lists it.
+- **Holds.** A legal hold on the descriptor or on the tenant stops the two tenant
+  purges. A request to restrict processing is not asked: these rows name a person
+  only as the administrator who acted, and ADR-0203 holds for an actor only in
+  the three archived histories.
+- `awcms_app` may run the functions too: it serves the dry-run API, and the job
+  connects as it when `WORKER_DATABASE_URL` is not set.
+
+**Deploy step for `sql/1610`: hold the purge until you have looked,** with the
+same five steps as for `sql/1430` above. The first run deletes every provider and
+domain removed more than 180 days ago that nothing refers to, and every health
+check older than 90 days. A legal hold cannot keep health checks: copy what has
+to stay before you resume the job.
 
 ### Append-only histories
 
@@ -387,7 +429,7 @@ Named in the privacy policy only:
 
 No notice, because nothing about a person is erased automatically:
 
-- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `blog_content.blog_revisions` 1, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180 (the last three after a copy in the archive)
+- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30, `site_search.index_runs` 90, `sync_storage.sync_push_batches` 90, `reporting.rebuild_runs` 180, `reporting.reconciliation_runs` 180, `domain_event_runtime.consumer_effects` 180, `domain_event_runtime.activity_daily` 730, `theming.preview_sessions` 7, `visitor_analytics.visitor_daily_rollups` 730, `blog_content.blog_ads` 180, `blog_content.blog_menus` 180, `blog_content.blog_terms` 180, `blog_content.blog_redirects` 180, `blog_content.blog_templates` 180, `blog_content.blog_widgets` 180, `blog_content.news_portal_ad_placements` 180, `blog_content.news_portal_homepage_sections` 180, `seo_distribution.redirects` 180, `email.templates` 180, `reporting.scheduled_exports` 180, `identity_access.auth_providers` 180, `tenant_domain.tenant_domains` 180, `module_management.module_health_checks` 90, `blog_content.blog_revisions` 1, `identity_access.business_scope_assignment_events` 730, `tenant_admin.tenant_status_transitions` 730, `domain_event_runtime.event_replays` 180 (the last three after a copy in the archive)
 - **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.payout_accounts` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.run_calculations` 4018, `hr_payroll.run_findings` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.rule_run_decisions` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `identity_access.roles` 180, `tenant_admin.offices` 180 (kept forever whatever the number says)
 
 An identifier that was deleted on its own, without its profile, is also erased after 90
@@ -781,6 +823,10 @@ waiting for the next invocation).
   batch, both limited to the rows that `purgeableRows` lets go and both bounded
   (`batchLimit` per pass, `maxPasses` safety bound). Only
   `deletion.mode === "hard_delete"` is executed.
+- `"definer"` descriptors: the purge function, one batch per call, the same
+  `maxPasses` bound; the count comes from the count function. A global one runs
+  once per job run, after no tenant in particular, and is reported in the logs
+  (`data_lifecycle.global_descriptor_pass`), not in the per-tenant run history.
 - `"delegated"` descriptors (audit/finance/payroll/integration): a dry-run
   snapshot only, NEVER a mutation — the real purge still goes through each
   existing job (or one that will be built alongside its owning module).
@@ -1092,9 +1138,9 @@ database backups).
 - **The ERP descriptors above are merely illustrative examples** — there is
   no real finance/inventory/HR-payroll/integration module to register yet;
   the actual list will be determined when those modules are built.
-- **`scope: "global"` descriptors** need to be accepted by the registry
-  validator (forward-compatible) but skipped (not wrongly executed) by the
-  dry-run planner and the archive/purge engine once implemented.
+- **`scope: "global"` descriptors** are executed only as `"definer"`
+  descriptors. A global descriptor of another mode is accepted by the registry
+  validator and skipped, not wrongly executed.
 - **No dedicated admin UI screen** is planned as part of the initial
   acceptance criteria — API first, an `/admin/data-lifecycle` screen is a
   sensible follow-up.

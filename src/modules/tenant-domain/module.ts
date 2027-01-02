@@ -1,5 +1,6 @@
 import { defineModule } from "../_shared/module-contract";
 import { PLATFORM_SECTION_TENANT } from "../_shared/platform-sidebar-sections";
+import { softDeletedDefinerLifecycle } from "../_shared/soft-delete-retention";
 
 /**
  * `tenant_domain` — tenant hostname/subdomain -> tenant mapping for host-based
@@ -90,6 +91,19 @@ export const tenantDomainModule = defineModule({
         "Reaches an external DNS provider ONLY when TENANT_DOMAIN_DNS_PROVIDER=cloudflare (plus TENANT_DOMAIN_CLOUDFLARE_*). Default 'manual' keeps it purely local.",
       safeInOfflineLan: true
     }
+  ],
+  /**
+   * Issue #1397: a removed domain is deleted after 180 days, through the
+   * functions of sql/1610. The worker keeps no write on the hostname mapping.
+   */
+  dataLifecycle: [
+    softDeletedDefinerLifecycle({
+      key: "tenant_domain.tenant_domains",
+      tableName: "awcms_tenant_domains",
+      ownerModuleKey: "tenant_domain",
+      indexName: "awcms_tenant_domains_tenant_deleted_idx (sql/046).",
+      kept: "A removed domain stays while a website source still lists it."
+    })
   ],
   /**
    * ADR-0094 wave 2 (Issue #557) — a hostname belongs to the tenant, not to

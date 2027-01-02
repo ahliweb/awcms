@@ -61,6 +61,67 @@ export function isDayCount(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) > 0;
 }
 
+/** The only names the engine puts into SQL for a `definer` descriptor. */
+export const DEFINER_COUNT_FUNCTION_PATTERN =
+  /^awcms_[a-z][a-z0-9_]*_retention_count$/;
+export const DEFINER_PURGE_FUNCTION_PATTERN =
+  /^awcms_[a-z][a-z0-9_]*_retention_purge$/;
+
+/**
+ * What a `definer` descriptor must say, and what it must not: everything its two
+ * functions would silently not honor is refused.
+ */
+function definerPurgeProblems(descriptor: LifecycleDescriptorShape): string[] {
+  const problems: string[] = [];
+  const declared = descriptor.definerPurge;
+
+  if (!declared) {
+    return ['executionMode "definer" requires definerPurge.'];
+  }
+
+  if (!DEFINER_COUNT_FUNCTION_PATTERN.test(declared.countFunction)) {
+    problems.push(
+      `definerPurge.countFunction must match awcms_..._retention_count (got ${JSON.stringify(declared.countFunction)}).`
+    );
+  }
+  if (!DEFINER_PURGE_FUNCTION_PATTERN.test(declared.purgeFunction)) {
+    problems.push(
+      `definerPurge.purgeFunction must match awcms_..._retention_purge (got ${JSON.stringify(declared.purgeFunction)}).`
+    );
+  }
+  if (!declared.reason?.trim()) {
+    problems.push("definerPurge.reason is required.");
+  }
+  if (descriptor.purgeableRows) {
+    problems.push(
+      'executionMode "definer" must not declare purgeableRows: the functions decide which rows go.'
+    );
+  }
+  if (descriptor.existingAdopter) {
+    problems.push(
+      'executionMode "definer" must not also declare existingAdopter.'
+    );
+  }
+  if (descriptor.restrictionHolds) {
+    problems.push(
+      'executionMode "definer" takes no restrictionHolds: the purge function would not honor them.'
+    );
+  }
+  if (descriptor.archive?.archivable) {
+    problems.push('executionMode "definer" is not archivable.');
+  }
+  if (descriptor.deletion && descriptor.deletion.mode !== "hard_delete") {
+    problems.push('executionMode "definer" only deletes (hard_delete).');
+  }
+  if (descriptor.scope === "global" && descriptor.legalHold?.applicable) {
+    problems.push(
+      "a global definer descriptor takes no legalHold: holds are per tenant and the engine could not apply one."
+    );
+  }
+
+  return problems;
+}
+
 /**
  * Whether a `generic` descriptor says, in a form the engine can apply, which
  * rows may go (Issue #2434). Whether the named columns exist, and whether a
@@ -451,10 +512,11 @@ export function validateLifecycleDescriptorShape(
     push("requiredIndexes must declare at least one index.");
   } else if (
     descriptor.scope === "tenant" &&
-    descriptor.executionMode === "generic"
+    (descriptor.executionMode === "generic" ||
+      descriptor.executionMode === "definer")
   ) {
-    // Only enforced for "generic" execution — that is the ONLY mode where
-    // `data_lifecycle`'s own engine issues the bounded
+    // Enforced where `data_lifecycle` deletes: "generic" (its own statements)
+    // and "definer" (the functions it calls). There it issues the bounded
     // `WHERE tenant = ? AND cursor < ?/> ? ORDER BY cursor LIMIT ?` scan/delete
     // queries (`application/archive-purge-job.ts`) that genuinely need this
     // composite index for query-plan safety. A "delegated" descriptor's real
@@ -505,6 +567,10 @@ export function validateLifecycleDescriptorShape(
         'executionMode "delegated" must not declare purgeableRows: the owning module\'s own job decides which rows go, and this statement would not bind it.'
       );
     }
+  } else if (descriptor.executionMode === "definer") {
+    for (const problem of definerPurgeProblems(descriptor)) {
+      push(problem);
+    }
   } else if (descriptor.executionMode === "generic") {
     for (const problem of describePurgeableRowsProblems(descriptor)) {
       push(problem);
@@ -516,8 +582,12 @@ export function validateLifecycleDescriptorShape(
     }
   } else {
     push(
-      `executionMode must be "delegated" or "generic" (got ${JSON.stringify(descriptor.executionMode)}).`
+      `executionMode must be "delegated", "generic" or "definer" (got ${JSON.stringify(descriptor.executionMode)}).`
     );
+  }
+
+  if (descriptor.executionMode !== "definer" && descriptor.definerPurge) {
+    push('definerPurge belongs to executionMode "definer" only.');
   }
 
   return issues;

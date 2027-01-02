@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5faa82efe658346e9a4066b8ccc59c966a6264c34acf5120f55a81211b958793 -->
+<!-- i18n-source-hash: sha256:a4c9c12504069bd251ae9563482cf7a9ffd9e3c2ad20c8cad2e6b1a02c19daa0 -->
 
 # Data Lifecycle
 
@@ -86,7 +86,7 @@ Ini adalah **metadata tepercaya yang hanya hidup di kode** — tidak pernah
 dikendalikan tenant/request, tidak pernah diduplikasi ke tabel setelan yang bisa
 diubah.
 
-### `executionMode`: `"delegated"` vs `"generic"`
+### `executionMode`: `"delegated"`, `"generic"`, dan `"definer"`
 
 - **`"delegated"`** — modul pemilik sudah punya fungsi/job purge rakitan
   tangannya sendiri. Engine `data_lifecycle` boleh MEMBACA tabel itu untuk
@@ -97,6 +97,17 @@ diubah.
   metadata yang dideklarasikan di sini (nama tabel/tenant/kolom cursor, batas
   batch, dan baris mana yang boleh dihapus). TIDAK BOLEH sekaligus
   mendeklarasikan `existingAdopter`.
+- **`"definer"`** — seperti `"generic"`, tetapi untuk tabel yang tidak memberi
+  peran job hak apa pun (Isu #1397). Deskriptor menyebut dua fungsi
+  `SECURITY DEFINER` di `definerPurge`: satu menghitung baris yang jatuh tempo,
+  satu menghapus sebatch. Fungsi itu yang memutuskan baris mana yang boleh dihapus
+  dan memegang batas umur, sehingga deskriptor tidak mendeklarasikan
+  `purgeableRows`, `restrictionHolds`, `existingAdopter`, maupun arsip. Hanya mode
+  ini yang boleh `scope: "global"` dan berefek: engine menjalankannya sekali per
+  run job, dan ia tidak boleh mendeklarasikan legal hold yang berlaku. Gerbang
+  `data-lifecycle:worker-grants:check` menagih fungsi itu di migrasi, dan
+  `security:readiness` mem-pin fungsi beserta peran pemiliknya
+  (`scripts/lib/definer-purge-readiness.ts`).
 
 ### `purgeableRows`: baris lama mana yang boleh dihapus (Issue #2434)
 
@@ -501,12 +512,12 @@ cursor)` saja; RLS tidak diubah (pembatasan tenant bertumpu pada `app.current_te
   terbaca yang tidak punya `SELECT` worker maupun fungsi hitung terpetakan yang
   di-grant ke worker dengan cabang untuk tabelnya, dan untuk entri baseline
   basi. Purge sebenarnya tidak terpengaruh (job milik modul pemiliknya).
-- **Eksekusi lintas-tenant/ber-scope global**: deskriptor `scope: "global"`
-  diterima oleh validator registry (pengetikan kompatibel-ke-depan) tetapi
-  perencana dry-run dan engine archive/purge hanya mengimplementasikan jalur
-  `scope: "tenant"` ujung-ke-ujung — deskriptor ber-scope global dilewati, bukan
-  diam-diam dieksekusi keliru. Tidak ada deskriptor terdaftar hari ini yang
-  mendeklarasikan `scope: "global"`.
+- **Eksekusi lintas-tenant/ber-scope global**: engine archive/purge mengeksekusi
+  deskriptor `scope: "global"` hanya bila `executionMode: "definer"`
+  (`module_management.module_health_checks`), sekali per run job, tanpa baris
+  riwayat run dan tanpa legal hold. Deskriptor global bermode lain diterima
+  validator registry dan dilewati, bukan diam-diam dieksekusi keliru. API dry-run
+  tetap ber-scope tenant.
 - **Seri/nyaris-seri cursor dalam 1ms**: lihat "Presisi timestamp" di atas —
   kasus tepi sempit yang terdokumentasi, tidak terlatih oleh pola tulis nyata
   deskriptor terdaftar mana pun.

@@ -106,6 +106,12 @@ import {
   SYNC_NODE_KEY_READER_ROLE,
   SYNC_NODE_KEY_TABLE
 } from "./lib/sync-node-key-access-readiness";
+import {
+  AUTH_PROVIDER_PURGER_COLUMN_GRANTS,
+  DEFINER_PURGE_BOUNDARIES,
+  MODULE_HEALTH_PURGER_COLUMN_GRANTS,
+  TENANT_DOMAIN_PURGER_COLUMN_GRANTS
+} from "./lib/definer-purge-readiness";
 import { isChannelAccountsEnabled } from "../src/modules/channel-accounts/domain/channel-accounts-constants";
 import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
@@ -1941,6 +1947,9 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
     SYNC_NODE_KEY_READER_COLUMN_GRANTS,
     INVENTORY_RECONCILER_COLUMN_GRANTS,
+    AUTH_PROVIDER_PURGER_COLUMN_GRANTS,
+    TENANT_DOMAIN_PURGER_COLUMN_GRANTS,
+    MODULE_HEALTH_PURGER_COLUMN_GRANTS,
     CRM_LEAD_FUNNEL_BUILDER_COLUMN_GRANTS
   ];
 }
@@ -14662,7 +14671,14 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/1560 (ADR-0200): owns the function through which the web role reads the
   // live keys of one sync node; column SELECT on the key table and on three
   // columns of `awcms_sync_nodes`, nothing else.
-  "awcms_sync_node_key_reader"
+  "awcms_sync_node_key_reader",
+  // sql/1610 (Issue #1397): one owner per table for the count and purge
+  // functions of the removed SSO providers, the removed tenant domains and the
+  // module health checks; column SELECT on what they read and DELETE on that
+  // one table, nothing else.
+  "awcms_auth_provider_purger",
+  "awcms_tenant_domain_purger",
+  "awcms_module_health_purger"
 ];
 
 export async function checkDefinerOwnerRolesNoLogin(
@@ -19430,6 +19446,64 @@ export async function checkSyncNodeKeyAccess(): Promise<SecurityCheckResult> {
   }
 }
 
+/** Every pin of sql/1610: per table, the owner role and its two functions. */
+export async function findDefinerRetentionPurgeFindings(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+
+  for (const boundary of DEFINER_PURGE_BOUNDARIES) {
+    for (const pin of boundary.functions) {
+      const finding = await pinDefinerFunction(db, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(
+      ...(await findNarrowRoleFindings(db, {
+        role: boundary.role,
+        grants: boundary.grants,
+        ownedFunctions: boundary.functions.map((pin) => pin.signature),
+        tableDeletes: [boundary.table],
+        mayLogIn: false
+      }))
+    );
+  }
+
+  return findings;
+}
+
+/** Issue #1397: the purges no runtime role may run with its own DELETE. */
+export async function checkDefinerRetentionPurges(): Promise<SecurityCheckResult> {
+  const name = "Definer retention purges: functions and owner roles pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings =
+      await findDefinerRetentionPurgeFindings(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The count and purge functions of ${DEFINER_PURGE_BOUNDARIES.map((boundary) => boundary.table).join(", ")} match their pins, and each owner role holds only its reviewed columns and DELETE on its one table.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the definer retention purges: ${errorMessage(error)}`
+    };
+  }
+}
+
 /**
  * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
  * workflow retention purge, as a check of its OWN. Nothing is deleted by this
@@ -21093,6 +21167,7 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkSyncNodeKeyAccess(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
+    await checkDefinerRetentionPurges(),
     await checkWorkflowRetentionExpand(),
     await checkCrmLeadWebsiteIntake(),
     await checkEmailTestRecipientsGrants(),

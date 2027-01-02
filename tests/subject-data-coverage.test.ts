@@ -469,6 +469,7 @@ describe("the contract version records the addition", () => {
     // 4.41.0 (Issue #1397) adds a purgeableRows condition; nothing here.
     // 4.42.0 (Issue #1397) adds `requiresConfiguredStore`; nothing here.
     // 4.43.0 (Issue #1397) adds `restrictionHolds`; nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.43.0");
+    // 4.44.0 (Issue #1397) adds the "definer" execution mode; nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.44.0");
   });
 });

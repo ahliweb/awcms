@@ -79,7 +79,7 @@ dataLifecycle: [
 This is **trusted code-only metadata** — never tenant/request-controlled, never
 itself duplicated into a mutable settings table.
 
-### `executionMode`: `"delegated"` vs `"generic"`
+### `executionMode`: `"delegated"`, `"generic"` and `"definer"`
 
 - **`"delegated"`** — the owning module already has its own hand-rolled purge
   function/job. `data_lifecycle`'s engine may READ the table for a dry-run count
@@ -88,6 +88,17 @@ itself duplicated into a mutable settings table.
   `data_lifecycle`'s own bounded archive/purge execution, using ONLY the metadata
   declared right here (table/tenant/cursor column names, batch limit, and which
   rows may go). Must NOT also declare `existingAdopter`.
+
+- **`"definer"`** — like `"generic"`, but for a table the job role gets no right
+  on (Issue #1397). The descriptor names two `SECURITY DEFINER` functions in
+  `definerPurge`: one counts the due rows, one deletes a batch of them. The
+  functions decide which rows may go and hold the age floor, so the descriptor
+  declares no `purgeableRows`, no `restrictionHolds`, no `existingAdopter` and no
+  archive. Only this mode may be `scope: "global"` with an effect: the engine runs
+  it once per job run, and it cannot declare an applicable legal hold. The gate
+  `data-lifecycle:worker-grants:check` asks the migrations for the functions, and
+  `security:readiness` pins them and their owner roles
+  (`scripts/lib/definer-purge-readiness.ts`).
 
 ### `purgeableRows`: which old rows may go (Issue #2434)
 
@@ -471,11 +482,12 @@ column)` only; RLS untouched (tenant scoping relies on the caller's own `app.cur
   descriptor with neither a worker `SELECT` nor a mapped count function granted
   to the worker with a branch for its table, and on a stale baseline entry.
   Real purges are unaffected (each owning module's own job).
-- **Cross-tenant/global-scope execution**: `scope: "global"` descriptors are
-  accepted by the registry validator (forward-compatible typing) but the dry-run
-  planner and archive/purge engine only implement the `scope: "tenant"` path
-  end-to-end — a global-scope descriptor is skipped, not silently mis-executed.
-  No registered descriptor today declares `scope: "global"`.
+- **Cross-tenant/global-scope execution**: the archive/purge engine executes a
+  `scope: "global"` descriptor only as `executionMode: "definer"`
+  (`module_management.module_health_checks`), once per job run, with no run
+  history row and no legal hold. A global descriptor of another mode is accepted
+  by the registry validator and skipped, not silently mis-executed. The dry-run
+  API stays tenant-scoped.
 - **Cursor ties / near-ties within 1ms**: see "Timestamp precision" above — a
   narrow, documented edge case not exercised by any registered descriptor's real
   write pattern.
