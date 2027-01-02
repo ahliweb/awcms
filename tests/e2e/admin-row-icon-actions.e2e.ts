@@ -1,7 +1,7 @@
 // @e2e-wave: write
 /**
- * The icon row actions (ADR-0211) of the post, page and institution lists, in
- * Chromium on the real stylesheet and under the real CSP: names, keyboard, the
+ * The icon row actions (ADR-0211) of the post, page, institution, ad,
+ * homepage, taxonomy and presentation lists, in Chromium on the real stylesheet and under the real CSP: names, keyboard, the
  * shared tooltip, target size, contrast in both themes, the busy state, 360 px,
  * and the text buttons that remain without JavaScript.
  */
@@ -11,6 +11,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import type { Locale } from "../../src/lib/i18n";
 import { buildPortableTextFromBodyText } from "../../src/lib/ui/blog-body-editor";
 import { LOCALES, say } from "./support/catalogue-text";
+import { addVerifiedImage } from "./support/verified-image";
 
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
@@ -317,7 +318,7 @@ for (const locale of LOCALES) {
   });
 }
 
-// The pages and institutions lists (#2208, slice S3).
+// The other content lists (#2208, slices S3 and S4).
 const ACTION_ICONS: Record<string, string> = {
   Edit: "edit",
   Restore: "restore",
@@ -370,11 +371,14 @@ async function createRecord(
 type ListCase = {
   name: string;
   screen: string;
-  bin: string;
+  /** Absent where a delete is one-way and there is no bin to visit. */
+  bin?: string;
   table: string;
   rows: string;
   live: string[];
   create: (page: Page, title: string) => Promise<void>;
+  /** The words that name the row, where they are not the title. */
+  shown?: (title: string) => string;
 };
 
 const slugOf = (title: string) => title.toLowerCase().replaceAll(" ", "-");
@@ -407,6 +411,89 @@ const LIST_CASES: ListCase[] = [
         slug: slugOf(title),
         branch: "legislative"
       })
+  },
+  // Slice S4. Each needs DATABASE_URL only for the ad's image.
+  {
+    name: "ad",
+    screen: "/admin/blog-ads",
+    table: "#blog-ads-table",
+    rows: "tr[data-ad-row]",
+    live: ["Edit", "Delete"],
+    create: async (page, title) =>
+      createRecord(page, "/api/v1/news-portal/ad-placements", {
+        placementKey: "article_top",
+        name: title,
+        mediaObjectId: await addVerifiedImage(),
+        isActive: false
+      })
+  },
+  {
+    name: "homepage section",
+    screen: "/admin/blog-homepage",
+    table: "#homepage-sections-table",
+    rows: "tr[data-section-row]",
+    live: ["Edit", "Delete"],
+    create: (page, title) =>
+      createRecord(page, "/api/v1/news-portal/homepage-sections", {
+        sectionKey: slugOf(title),
+        sectionType: "latest_posts",
+        config: {},
+        isEnabled: false
+      }),
+    shown: slugOf
+  },
+  {
+    name: "term",
+    screen: "/admin/blog-taxonomy",
+    table: "#blog-terms-table",
+    rows: "tr[data-term-row]",
+    live: ["Edit", "Delete"],
+    create: (page, title) =>
+      createRecord(page, "/api/v1/blog/terms", {
+        taxonomyType: "tag",
+        name: title,
+        slug: slugOf(title)
+      })
+  },
+  {
+    name: "template",
+    screen: "/admin/blog-presentation?section=templates",
+    table: "#blog-templates-table",
+    rows: "tr[data-template-row]",
+    live: ["Edit", "Delete"],
+    create: (page, title) =>
+      createRecord(page, "/api/v1/blog/templates", {
+        key: slugOf(title),
+        name: title,
+        layoutJson: { columns: 1, sidebarPosition: "none" },
+        isActive: false
+      })
+  },
+  {
+    name: "menu",
+    screen: "/admin/blog-presentation?section=menus",
+    table: "#blog-menus-table",
+    rows: "tr[data-menu-row]",
+    live: ["Edit", "Delete"],
+    create: (page, title) =>
+      createRecord(page, "/api/v1/blog/menus", {
+        key: slugOf(title),
+        name: title
+      })
+  },
+  {
+    name: "widget",
+    screen: "/admin/blog-presentation?section=widgets",
+    table: "#blog-widgets-table",
+    rows: "tr[data-widget-row]",
+    live: ["Edit", "Delete"],
+    create: (page, title) =>
+      createRecord(page, "/api/v1/blog/widgets", {
+        position: "sidebar",
+        title,
+        bodyText: "Row action check",
+        isActive: false
+      })
   }
 ];
 
@@ -421,10 +508,12 @@ for (const locale of LOCALES) {
         ]);
       });
 
+      const shown = list.shown ?? ((title: string) => title);
+
       const rowOf = async (page: Page, title: string): Promise<Locator> => {
         await list.create(page, title);
         await page.goto(list.screen);
-        return page.locator(list.rows, { hasText: title });
+        return page.locator(list.rows, { hasText: shown(title) });
       };
 
       test("names, keyboard, tooltip, contrast and CSP", async ({ page }) => {
@@ -442,7 +531,9 @@ for (const locale of LOCALES) {
         const tip = page.locator(".row-tooltip");
         for (const [index, name] of list.live.entries()) {
           const action = actions.nth(index);
-          await expect(action).toHaveAccessibleDescription(new RegExp(title));
+          await expect(action).toHaveAccessibleDescription(
+            new RegExp(shown(title))
+          );
           await expect(action).not.toHaveAttribute("title");
           await expect(action).not.toHaveAttribute("aria-label");
           const box = (await action.boundingBox())!;
@@ -516,7 +607,7 @@ for (const locale of LOCALES) {
           const plain = await context.newPage();
           await plain.goto(list.screen);
           const group = plain
-            .locator(list.rows, { hasText: title })
+            .locator(list.rows, { hasText: shown(title) })
             .locator("[data-row-icons]");
           await expect(group).not.toHaveClass(/is-icons/);
           for (const name of list.live) {
@@ -530,9 +621,7 @@ for (const locale of LOCALES) {
         }
       });
 
-      test("every action still asks as before, in the list and in the bin", async ({
-        page
-      }) => {
+      test("every action still asks as before", async ({ page }) => {
         const title = `Tanya ${list.name} ${locale} ${run}`;
         const row = await rowOf(page, title);
         const action = (icon: string) => row.locator(`[data-icon="${icon}"]`);
@@ -561,11 +650,13 @@ for (const locale of LOCALES) {
           await reason.fill("Row action check");
           await page.locator("[data-reason-panel-submit]").click();
         } else {
+          await expect(action("edit")).toHaveAttribute("href", /[?&]edit=/);
           await expectAsks(page, action("delete"), dialog);
           await action("delete").click();
           await dialog.click();
         }
         await expect(row).toHaveCount(0);
+        if (!list.bin) return;
 
         await page.goto(list.bin);
         await expectActions(row, locale, ["Restore", "Purge"]);

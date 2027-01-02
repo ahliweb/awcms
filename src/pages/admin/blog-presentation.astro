@@ -54,7 +54,8 @@
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
-import RowActions from "../../components/RowActions.astro";
+import RowIconAction from "../../components/RowIconAction.astro";
+import RowIconActions from "../../components/RowIconActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -396,7 +397,10 @@ const editingWidget =
               templates.map((entry) => (
                 <tr data-template-row={entry.id}>
                   <td data-label={t("Name")}>
-                    <span set:text={entry.name} />
+                    <span
+                      id={`template-name-${entry.id}`}
+                      set:text={entry.name}
+                    />
                     <span class="cell-muted">
                       {" "}
                       · <span class="cell-code">{entry.key}</span>
@@ -433,31 +437,26 @@ const editingWidget =
                   </td>
                   {canConfigureTemplates && (
                     <td data-label={t("Actions")}>
-                      <RowActions
-                        menuId={`template-menu-${entry.id}`}
-                        label={t("More actions for {name}", {
-                          name: String(entry.name)
-                        })}
-                      >
-                        <Fragment slot="primary">
-                          <a
-                            class="btn btn-secondary admin-row-primary"
-                            href={linkWith({ edit: entry.id })}
-                          >
-                            {t("Edit")}
-                          </a>
-                        </Fragment>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="admin-row-menu-item admin-row-menu-item--danger presentation-delete-btn"
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the name cell, so its row is announced. */}
+                      <RowIconActions>
+                        <RowIconAction
+                          icon="edit"
+                          label={t("Edit")}
+                          aria-describedby={`template-name-${entry.id}`}
+                          href={linkWith({ edit: entry.id })}
+                        />
+                        <RowIconAction
+                          icon="delete"
+                          danger
+                          label={t("Delete")}
+                          aria-describedby={`template-name-${entry.id}`}
+                          class="presentation-delete-btn"
                           data-entity="templates"
                           data-entity-id={entry.id}
                           data-entity-name={entry.name}
-                        >
-                          {t("Delete")}
-                        </button>
-                      </RowActions>
+                        />
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>
@@ -615,7 +614,7 @@ const editingWidget =
               menus.map((entry) => (
                 <tr data-menu-row={entry.id}>
                   <td data-label={t("Name")}>
-                    <span set:text={entry.name} />
+                    <span id={`menu-name-${entry.id}`} set:text={entry.name} />
                     <span class="cell-muted">
                       {" "}
                       · <span class="cell-code">{entry.key}</span>
@@ -628,31 +627,26 @@ const editingWidget =
                   </td>
                   {canConfigureMenus && (
                     <td data-label={t("Actions")}>
-                      <RowActions
-                        menuId={`menu-menu-${entry.id}`}
-                        label={t("More actions for {name}", {
-                          name: String(entry.name)
-                        })}
-                      >
-                        <Fragment slot="primary">
-                          <a
-                            class="btn btn-secondary admin-row-primary"
-                            href={linkWith({ edit: entry.id })}
-                          >
-                            {t("Edit")}
-                          </a>
-                        </Fragment>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="admin-row-menu-item admin-row-menu-item--danger presentation-delete-btn"
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the name cell, so its row is announced. */}
+                      <RowIconActions>
+                        <RowIconAction
+                          icon="edit"
+                          label={t("Edit")}
+                          aria-describedby={`menu-name-${entry.id}`}
+                          href={linkWith({ edit: entry.id })}
+                        />
+                        <RowIconAction
+                          icon="delete"
+                          danger
+                          label={t("Delete")}
+                          aria-describedby={`menu-name-${entry.id}`}
+                          class="presentation-delete-btn"
                           data-entity="menus"
                           data-entity-id={entry.id}
                           data-entity-name={entry.name}
-                        >
-                          {t("Delete")}
-                        </button>
-                      </RowActions>
+                        />
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>
@@ -779,7 +773,10 @@ const editingWidget =
               widgets.map((entry) => (
                 <tr data-widget-row={entry.id}>
                   <td data-label={t("Title")}>
-                    <span set:text={entry.title} />
+                    <span
+                      id={`widget-name-${entry.id}`}
+                      set:text={entry.title}
+                    />
                   </td>
                   <td data-label={t("Position")}>
                     <span>{widgetPositionLabel(t, entry.position)}</span>
@@ -798,31 +795,26 @@ const editingWidget =
                   </td>
                   {canConfigureWidgets && (
                     <td data-label={t("Actions")}>
-                      <RowActions
-                        menuId={`widget-menu-${entry.id}`}
-                        label={t("More actions for {name}", {
-                          name: String(entry.title)
-                        })}
-                      >
-                        <Fragment slot="primary">
-                          <a
-                            class="btn btn-secondary admin-row-primary"
-                            href={linkWith({ edit: entry.id })}
-                          >
-                            {t("Edit")}
-                          </a>
-                        </Fragment>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="admin-row-menu-item admin-row-menu-item--danger presentation-delete-btn"
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the name cell, so its row is announced. */}
+                      <RowIconActions>
+                        <RowIconAction
+                          icon="edit"
+                          label={t("Edit")}
+                          aria-describedby={`widget-name-${entry.id}`}
+                          href={linkWith({ edit: entry.id })}
+                        />
+                        <RowIconAction
+                          icon="delete"
+                          danger
+                          label={t("Delete")}
+                          aria-describedby={`widget-name-${entry.id}`}
+                          class="presentation-delete-btn"
                           data-entity="widgets"
                           data-entity-id={entry.id}
                           data-entity-name={entry.title}
-                        >
-                          {t("Delete")}
-                        </button>
-                      </RowActions>
+                        />
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>
