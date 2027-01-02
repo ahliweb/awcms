@@ -1,13 +1,15 @@
 // @e2e-wave: write
 /**
- * The icon row actions of the post list (ADR-0211), in Chromium on the real
- * stylesheet and under the real CSP: names, keyboard, the shared tooltip,
- * target size, contrast in both themes, the busy state, 360 px, and the text
- * buttons that remain without JavaScript.
+ * The icon row actions (ADR-0211) of the post, page and institution lists, in
+ * Chromium on the real stylesheet and under the real CSP: names, keyboard, the
+ * shared tooltip, target size, contrast in both themes, the busy state, 360 px,
+ * and the text buttons that remain without JavaScript.
  */
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 
+import type { Locale } from "../../src/lib/i18n";
+import { buildPortableTextFromBodyText } from "../../src/lib/ui/blog-body-editor";
 import { LOCALES, say } from "./support/catalogue-text";
 
 const seeded = Boolean(
@@ -313,4 +315,265 @@ for (const locale of LOCALES) {
       }
     });
   });
+}
+
+// The pages and institutions lists (#2208, slice S3).
+const ACTION_ICONS: Record<string, string> = {
+  Edit: "edit",
+  Restore: "restore",
+  Publish: "publish",
+  Archive: "archive",
+  Delete: "delete",
+  Purge: "purge"
+};
+
+/** The row's icon actions are exactly these, in this order, and named. */
+async function expectActions(
+  row: Locator,
+  locale: Locale,
+  names: string[]
+): Promise<void> {
+  await expect(row.locator("[data-row-icons]")).toHaveClass(/is-icons/);
+  const actions = row.locator("[data-icon]");
+  await expect(actions).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) {
+    const action = actions.nth(index);
+    await expect(action).toHaveAttribute("data-icon", ACTION_ICONS[name]!);
+    await expect(action).toHaveAccessibleName(say(locale, name));
+    await expect(action.locator("svg")).toBeVisible();
+  }
+}
+
+/** Each of these asks first, and a dismissed question leaves the focus there. */
+async function expectAsks(
+  page: Page,
+  action: Locator,
+  question: Locator
+): Promise<void> {
+  await action.focus();
+  await page.keyboard.press("Enter");
+  await expect(question).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(question).toBeHidden();
+  await expect(action).toBeFocused();
+}
+
+async function createRecord(
+  page: Page,
+  api: string,
+  data: Record<string, unknown>
+): Promise<void> {
+  const response = await page.request.post(api, { data });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+type ListCase = {
+  name: string;
+  screen: string;
+  bin: string;
+  table: string;
+  rows: string;
+  live: string[];
+  create: (page: Page, title: string) => Promise<void>;
+};
+
+const slugOf = (title: string) => title.toLowerCase().replaceAll(" ", "-");
+
+const LIST_CASES: ListCase[] = [
+  {
+    name: "page",
+    screen: "/admin/blog-pages",
+    bin: "/admin/blog-pages?view=deleted",
+    table: "#blog-pages-table",
+    rows: "tr[data-page-row]",
+    live: ["Edit", "Publish", "Delete"],
+    create: (page, title) =>
+      createRecord(page, "/api/v1/blog/pages", {
+        title,
+        slug: slugOf(title),
+        bodyPortableText: buildPortableTextFromBodyText("Isi halaman.")
+      })
+  },
+  {
+    name: "institution",
+    screen: "/admin/blog-institutions",
+    bin: "/admin/blog-institutions?deleted=1",
+    table: "#blog-institutions-table",
+    rows: "tr[data-institution-row]",
+    live: ["Edit", "Delete"],
+    create: (page, title) =>
+      createRecord(page, "/api/v1/blog/institutions", {
+        name: title,
+        slug: slugOf(title),
+        branch: "legislative"
+      })
+  }
+];
+
+for (const locale of LOCALES) {
+  for (const list of LIST_CASES) {
+    test.describe(`icon row actions on the ${list.name} list, in ${locale}`, () => {
+      test.skip(!seeded, "requires a seeded tenant");
+
+      test.beforeEach(async ({ context, baseURL }) => {
+        await context.addCookies([
+          { name: "awcms_locale", value: locale, url: baseURL! }
+        ]);
+      });
+
+      const rowOf = async (page: Page, title: string): Promise<Locator> => {
+        await list.create(page, title);
+        await page.goto(list.screen);
+        return page.locator(list.rows, { hasText: title });
+      };
+
+      test("names, keyboard, tooltip, contrast and CSP", async ({ page }) => {
+        const violations: string[] = [];
+        page.on("console", (message) => {
+          if (message.text().includes("Content Security Policy")) {
+            violations.push(message.text());
+          }
+        });
+        const title = `Daftar ${list.name} ${locale} ${run}`;
+        const row = await rowOf(page, title);
+        await expectActions(row, locale, list.live);
+
+        const actions = row.locator("[data-icon]");
+        const tip = page.locator(".row-tooltip");
+        for (const [index, name] of list.live.entries()) {
+          const action = actions.nth(index);
+          await expect(action).toHaveAccessibleDescription(new RegExp(title));
+          await expect(action).not.toHaveAttribute("title");
+          await expect(action).not.toHaveAttribute("aria-label");
+          const box = (await action.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(36);
+          expect(box.height).toBeGreaterThanOrEqual(36);
+
+          await action.hover();
+          await expect(tip).toHaveText(say(locale, name));
+          await expect(tip).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(tip).toBeHidden();
+        }
+
+        await page.mouse.move(0, 0);
+        await actions.first().focus();
+        for (const [index, name] of list.live.entries()) {
+          if (index === 0) continue;
+          await page.keyboard.press("Tab");
+          await expect(actions.nth(index)).toBeFocused();
+          await expect(tip).toHaveText(say(locale, name));
+          await expect(actions.nth(index)).toHaveCSS("outline-style", "solid");
+        }
+
+        for (const theme of ["light", "dark"]) {
+          await page.evaluate(
+            (value) => localStorage.setItem("awcms_theme", value),
+            theme
+          );
+          await page.reload();
+
+          for (const name of list.live) {
+            const action = row.locator(`[data-icon="${ACTION_ICONS[name]}"]`);
+            expect(await contrast(action)).toBeGreaterThanOrEqual(3);
+            await action.hover();
+            expect(await contrast(action)).toBeGreaterThanOrEqual(3);
+            expect(await contrast(tip)).toBeGreaterThanOrEqual(4.5);
+          }
+
+          const result = await new AxeBuilder({ page })
+            .include(list.table)
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+            .analyze();
+          expect(result.violations).toEqual([]);
+        }
+
+        expect(violations).toEqual([]);
+      });
+
+      test("at 360 px the targets are 44 px, and without JavaScript the words stay", async ({
+        page,
+        browser
+      }) => {
+        await page.setViewportSize({ width: 360, height: 800 });
+        const title = `Sempit ${list.name} ${locale} ${run}`;
+        const row = await rowOf(page, title);
+        await expectActions(row, locale, list.live);
+
+        for (const action of await row.locator("[data-icon]").all()) {
+          const box = (await action.boundingBox())!;
+          expect(box.width).toBe(44);
+          expect(box.height).toBe(44);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(360);
+        }
+
+        const context = await browser.newContext({
+          javaScriptEnabled: false,
+          storageState: await page.context().storageState()
+        });
+        try {
+          const plain = await context.newPage();
+          await plain.goto(list.screen);
+          const group = plain
+            .locator(list.rows, { hasText: title })
+            .locator("[data-row-icons]");
+          await expect(group).not.toHaveClass(/is-icons/);
+          for (const name of list.live) {
+            const words = group.getByText(say(locale, name), { exact: true });
+            await expect(words).toBeVisible();
+            expect((await words.boundingBox())!.width).toBeGreaterThan(10);
+          }
+          await expect(group.locator("svg").first()).toBeHidden();
+        } finally {
+          await context.close();
+        }
+      });
+
+      test("every action still asks as before, in the list and in the bin", async ({
+        page
+      }) => {
+        const title = `Tanya ${list.name} ${locale} ${run}`;
+        const row = await rowOf(page, title);
+        const action = (icon: string) => row.locator(`[data-icon="${icon}"]`);
+        const dialog = page.locator("#confirm-dialog-confirm");
+        const reason = page.locator("[data-reason-panel-textarea]");
+
+        if (list.name === "page") {
+          await expectAsks(page, action("publish"), dialog);
+          await action("publish").click();
+          await dialog.click();
+          await expectActions(row, locale, ["Edit", "Archive", "Delete"]);
+
+          await expectAsks(page, action("archive"), dialog);
+          await action("archive").click();
+          await dialog.click();
+          await expectActions(row, locale, [
+            "Edit",
+            "Publish",
+            "Delete",
+            "Purge"
+          ]);
+          await expectAsks(page, action("purge"), dialog);
+
+          await expectAsks(page, action("delete"), reason);
+          await action("delete").click();
+          await reason.fill("Row action check");
+          await page.locator("[data-reason-panel-submit]").click();
+        } else {
+          await expectAsks(page, action("delete"), dialog);
+          await action("delete").click();
+          await dialog.click();
+        }
+        await expect(row).toHaveCount(0);
+
+        await page.goto(list.bin);
+        await expectActions(row, locale, ["Restore", "Purge"]);
+        await expectAsks(page, action("purge"), dialog);
+        // Restore asks nothing, as before: one activation brings the row back.
+        await action("restore").click();
+        await expect(row).toHaveCount(0);
+      });
+    });
+  }
 }
