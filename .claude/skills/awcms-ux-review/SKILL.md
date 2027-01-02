@@ -39,7 +39,7 @@ Visibility of system status · match with the real world · user control & freed
 
 <!-- aspirational:mulai -->
 
-> **Target, not yet met ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)).** When auditing a list screen, judge row actions against UX rule 8 (still in force) and the contract test. Record a finding if a screen moves away from the DL-204 target (hand-made icon buttons, raw `title=` tooltips, an action menu unreachable without JavaScript), but do not report "missing icons or tooltips" as a defect: that is the known, tracked gap, and rule 8 forbids the fix until an ADR amends it.
+> **Target, not yet met ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)).** When auditing a list screen, judge row actions against UX rule 8 as amended by [ADR-0211](../../../docs/adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.md) and the contract test. Record a finding if a screen moves away from the target (hand-made icon buttons, raw `title=` tooltips, an action menu unreachable without JavaScript), but do not report a list that is not annotated yet as a defect: that is the known, tracked gap.
 
 <!-- aspirational:selesai -->
 

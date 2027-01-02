@@ -5,7 +5,7 @@ description: Audit dan tingkatkan kualitas UI/UX AWCMS di atas baseline design s
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:3428cc35f85c9c63702dc37481a51559817cf88f940e4ac3c04e1a8841e93b63 -->
+<!-- i18n-source-hash: sha256:628dcf10c4e45ce401c6a128333990dd88754fe5617afecea12a66f1f32f8158 -->
 
 # AWCMS — UI/UX Improvement Review
 
@@ -41,7 +41,7 @@ Visibilitas status sistem · kecocokan dengan dunia nyata · kontrol & kebebasan
 
 <!-- aspirational:mulai -->
 
-> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Saat mengaudit layar daftar, nilai aksi baris terhadap aturan 8 UX (masih berlaku) dan tes kontraknya. Catat temuan bila layar menjauh dari target DL-204 (tombol ikon buatan sendiri, tooltip `title=` mentah, menu aksi yang tak terjangkau tanpa JavaScript), tetapi jangan melaporkan "ikon atau tooltip hilang" sebagai cacat: itu celah yang sudah diketahui dan dilacak, dan aturan 8 melarang perbaikannya sampai sebuah ADR mengubahnya.
+> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Saat mengaudit layar daftar, nilai aksi baris terhadap aturan 8 UX sebagaimana diubah [ADR-0211](../../../docs/adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md) dan tes kontraknya. Catat temuan bila layar menjauh dari target (tombol ikon buatan sendiri, tooltip `title=` mentah, menu aksi yang tak terjangkau tanpa JavaScript), tetapi jangan melaporkan daftar yang belum dianotasi sebagai cacat: itu celah yang sudah diketahui dan dilacak.
 
 <!-- aspirational:selesai -->
 

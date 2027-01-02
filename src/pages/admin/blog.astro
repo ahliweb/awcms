@@ -130,7 +130,8 @@
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
 import ReasonPanel from "../../components/ReasonPanel.astro";
-import RowActions from "../../components/RowActions.astro";
+import RowIconAction from "../../components/RowIconAction.astro";
+import RowIconActions from "../../components/RowIconActions.astro";
 import PortableTextEditor from "../../components/PortableTextEditor.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -661,7 +662,7 @@ const institutionPickerText = {
                     ]}
                     data-label={t("Title")}
                   >
-                    <span set:text={post.title} />
+                    <span id={`post-title-${post.id}`} set:text={post.title} />
                     <span class="cell-muted">
                       {" "}
                       · <span class="cell-code">{post.slug}</span> ·{" "}
@@ -711,119 +712,100 @@ const institutionPickerText = {
                   </td>
                   {showsRowActions && (
                     <td data-label={t("Actions")}>
-                      <RowActions
-                        menuId={`post-menu-${post.id}`}
-                        label={t("More actions for {name}", {
-                          name: post.title
-                        })}
-                        menu={
-                          canReadRevisions ||
-                          (!showsBin &&
-                            (canUpdate ||
-                              (canPublish && post.status !== "published") ||
-                              (canSchedule && post.status !== "published") ||
-                              (canArchive && post.status === "published") ||
-                              canDelete)) ||
-                          (canPurge && (showsBin || post.status === "archived"))
-                        }
-                      >
-                        <Fragment slot="primary">
-                          {/* A binned post cannot be updated — the endpoint
-                              matches `deleted_at IS NULL` — so the editor is
-                              offered on live rows only; Restore (the BIN's
-                              undo, not `status === "archived"`) takes its place. */}
-                          {canUpdate && !showsBin && (
-                            <a
-                              class="btn btn-secondary admin-row-primary"
-                              href={linkWith({ edit: post.id })}
-                            >
-                              {t("Edit")}
-                            </a>
-                          )}
-                          {canRestore && showsBin && (
-                            <button
-                              type="button"
-                              class="btn-secondary admin-row-primary post-restore-btn"
-                              data-post-id={post.id}
-                            >
-                              {t("Restore")}
-                            </button>
-                          )}
-                        </Fragment>
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the title cell, so its row is announced. */}
+                      <RowIconActions>
+                        {/* A binned post cannot be updated — the endpoint
+                            matches `deleted_at IS NULL` — so the editor is
+                            offered on live rows only; Restore (the BIN's
+                            undo, not `status === "archived"`) takes its place. */}
+                        {canUpdate && !showsBin && (
+                          <RowIconAction
+                            icon="edit"
+                            label={t("Edit")}
+                            aria-describedby={`post-title-${post.id}`}
+                            href={linkWith({ edit: post.id })}
+                          />
+                        )}
+                        {canRestore && showsBin && (
+                          <RowIconAction
+                            icon="restore"
+                            label={t("Restore")}
+                            aria-describedby={`post-title-${post.id}`}
+                            class="post-restore-btn"
+                            data-post-id={post.id}
+                          />
+                        )}
                         {canReadRevisions && (
-                          <a
-                            role="menuitem"
-                            class="admin-row-menu-item"
+                          <RowIconAction
+                            icon="history"
+                            label={t("Revisions")}
+                            aria-describedby={`post-title-${post.id}`}
                             href={linkWith({ post: post.id })}
-                          >
-                            {t("Revisions")}
-                          </a>
+                          />
                         )}
                         {/* Issue #592 — the article through the SAME public
                             template. Same guard as Edit. Opens in a new tab
                             because it is a whole page, not a panel. */}
                         {canUpdate && !showsBin && (
-                          <a
-                            role="menuitem"
-                            class="admin-row-menu-item"
+                          <RowIconAction
+                            icon="preview"
+                            label={t("Preview")}
+                            aria-describedby={`post-title-${post.id}`}
                             href={`/admin/blog/${post.id}/preview`}
                             target="_blank"
                             rel="noopener"
-                          >
-                            {t("Preview")}
-                          </a>
+                          />
                         )}
                         {canUpdate && !showsBin && post.status === "draft" && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            class="admin-row-menu-item post-submit-btn"
+                          <RowIconAction
+                            icon="submit"
+                            label={t("Submit for review")}
+                            aria-describedby={`post-title-${post.id}`}
+                            class="post-submit-btn"
                             data-post-id={post.id}
-                          >
-                            {t("Submit for review")}
-                          </button>
+                          />
                         )}
                         {canPublish &&
                           !showsBin &&
                           post.status !== "published" && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="admin-row-menu-item post-publish-btn"
+                            <RowIconAction
+                              icon="publish"
+                              label={t("Publish")}
+                              aria-describedby={`post-title-${post.id}`}
+                              class="post-publish-btn"
                               data-post-id={post.id}
-                            >
-                              {t("Publish")}
-                            </button>
+                            />
                           )}
                         {canSchedule &&
                           !showsBin &&
                           post.status !== "published" && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="admin-row-menu-item post-schedule-btn"
+                            <RowIconAction
+                              icon="schedule"
+                              label={t("Schedule")}
+                              aria-describedby={`post-title-${post.id}`}
+                              class="post-schedule-btn"
                               data-post-id={post.id}
-                            >
-                              {t("Schedule")}
-                            </button>
+                            />
                           )}
                         {canArchive &&
                           !showsBin &&
                           post.status === "published" && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="admin-row-menu-item post-archive-btn"
+                            <RowIconAction
+                              icon="archive"
+                              label={t("Archive")}
+                              aria-describedby={`post-title-${post.id}`}
+                              class="post-archive-btn"
                               data-post-id={post.id}
-                            >
-                              {t("Archive")}
-                            </button>
+                            />
                           )}
                         {canDelete && !showsBin && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            class="admin-row-menu-item admin-row-menu-item--danger post-delete-btn"
+                          <RowIconAction
+                            icon="delete"
+                            danger
+                            label={t("Delete")}
+                            aria-describedby={`post-title-${post.id}`}
+                            class="post-delete-btn"
                             data-reason-title={t("Delete {label}?", {
                               label: `"${post.title}"`
                             })}
@@ -835,25 +817,23 @@ const institutionPickerText = {
                             data-reason-method="DELETE"
                             data-reason-label={t("Delete")}
                             data-reason-danger
-                          >
-                            {t("Delete")}
-                          </button>
+                          />
                         )}
                         {/* `canPurgePost` accepts archived OR soft-deleted,
                             so both views can offer it. */}
                         {canPurge &&
                           (showsBin || post.status === "archived") && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="admin-row-menu-item admin-row-menu-item--danger post-purge-btn"
+                            <RowIconAction
+                              icon="purge"
+                              danger
+                              label={t("Purge")}
+                              aria-describedby={`post-title-${post.id}`}
+                              class="post-purge-btn"
                               data-post-id={post.id}
                               data-post-title={post.title}
-                            >
-                              {t("Purge")}
-                            </button>
+                            />
                           )}
-                      </RowActions>
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>

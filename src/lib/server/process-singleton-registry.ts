@@ -276,6 +276,22 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Runs in the browser, not in a server process; one copy per page view by nature.",
     "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
   ),
+  "src/lib/ui/row-icon-actions-client.ts#owner": pure(
+    "Runs in the browser, not in a server process; one copy per page view by nature.",
+    "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
+  ),
+  "src/lib/ui/row-icon-actions-client.ts#ready": pure(
+    "Runs in the browser, not in a server process; one copy per page view by nature.",
+    "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
+  ),
+  "src/lib/ui/row-icon-actions-client.ts#timer": pure(
+    "Runs in the browser, not in a server process; one copy per page view by nature.",
+    "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
+  ),
+  "src/lib/ui/row-icon-actions-client.ts#tip": pure(
+    "Runs in the browser, not in a server process; one copy per page view by nature.",
+    "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
+  ),
   "src/modules/sync-storage/application/sync-auth.ts#legacyWarnedAt": pure(
     "Throttle of the v1-signature warning, at most one line per node per hour in each process; holds no decision.",
     "Pembatas peringatan tanda tangan v1, paling banyak satu baris per node per jam di tiap proses; tidak menyimpan keputusan apa pun."
