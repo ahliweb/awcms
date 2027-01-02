@@ -36,6 +36,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { withTemporaryFactor } from "./erasure-session";
 import {
   generateSessionToken,
   hashSessionToken
@@ -329,12 +330,15 @@ async function hire(
 }
 
 async function link(employmentId: string, tenantUserId: string) {
-  const response = await call(assignAccount, {
-    method: "PUT",
-    path: `/api/v1/hr-workforce/employments/${employmentId}/account`,
-    params: { id: employmentId },
-    body: { tenantUserId }
-  });
+  // The action requires an enrolled factor (ADR-0141 section 9).
+  const response = await withTemporaryFactor(env.token, () =>
+    call(assignAccount, {
+      method: "PUT",
+      path: `/api/v1/hr-workforce/employments/${employmentId}/account`,
+      params: { id: employmentId },
+      body: { tenantUserId }
+    })
+  );
   expect(response.status).toBe(200);
 }
 

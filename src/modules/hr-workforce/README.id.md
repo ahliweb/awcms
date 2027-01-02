@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1f04a8a1914c94a0393d3e60f5a24ba0d479bda2f7c44356740b22f10e63c76c -->
+<!-- i18n-source-hash: sha256:e6da302068343eb693b6b9c94b5f2c4a0451ca1366cb588338d115c67c45dbda -->
 
 # `hr_workforce`
 
@@ -91,8 +91,9 @@ Layar tulis kepegawaian, layar pengaturan, dan editor roster masih hanya lewat A
   `defineTenantRoute`. Ia hanya MELEBARKAN `employments.read`; ABAC deny, scope,
   dan SoD tetap berlaku, kredensial mesin tidak pernah membawanya, dan id yang
   tidak ada serta baris milik orang lain adalah 403 yang sama. Penautannya sendiri
-  adalah `employments.assign`: berisiko tinggi, diaudit, dan terikat pada profil
-  karyawannya sendiri (lihat "Postur fase 1 yang diketahui").
+  adalah `employments.assign`: berisiko tinggi, diaudit, mewajibkan faktor MFA
+  terdaftar (ADR-0141 bagian 9), dan terikat pada profil karyawannya sendiri
+  (lihat "Postur fase 1 yang diketahui").
 - **Aksi berisiko tinggi** (`create`, perubahan terms, `assign`, `delete`,
   `restore`, `configure`) mewajibkan `Idempotency-Key` dan diaudit tanpa nama,
   jabatan, nomor, atau alasan; satu-satunya pengenal yang dibawanya adalah UUID
@@ -456,10 +457,13 @@ Postur fase 1 yang diketahui:
   profil, menautkan login sendiri ke employment sendiri tetap berfungsi.
   (3) Penautan ulang (mengganti atau menghapus tautan yang ada) diaudit pada
   `critical` (penautan pertama tetap `warning`) dengan UUID login sebelum dan
-  sesudah tanpa teks bebas, dan, bila employment sudah punya event kehadiran,
-  memerlukan step-up KONDISIONAL ADR-0141 bagian 4: pemanggil tanpa faktor
-  terdaftar tidak terkunci (baris audit mencatat `stepUp: "not_enrolled"`),
-  pemanggil terdaftar dengan sesi basi mendapat `403 STEP_UP_REQUIRED`. Penolakan
+  sesudah tanpa teks bebas. Setiap perubahan, termasuk penautan pertama, pada
+  employment yang sudah punya riwayat (event kehadiran, slip gaji baik sudah
+  maupun belum dirilis, atau akrual komisi yang belum selesai) memerlukan step-up
+  BERSYARAT ADR-0141 bagian 4: pemanggil dengan sesi basi mendapat
+  `403 STEP_UP_REQUIRED`. Setiap penautan dan pelepasan tautan juga mewajibkan
+  faktor TERDAFTAR (ADR-0141 bagian 9): pemegang `employments.assign` tanpanya
+  mendapat `403 MFA_ENROLMENT_REQUIRED`. Penolakan
   tidak disimpan di bawah Idempotency-Key, sehingga key yang sama berhasil setelah
   step-up. Pengerasan lanjutan: ketiga penolakan menulis baris audit
   `account_link_refused` (kode alasan dan UUID saja; penolakan adalah `Response`

@@ -1361,15 +1361,12 @@ in a log.
 
 **The account link.** Any change of the login of an employment that has a payslip, released
 or not, a first link included, is history: it needs the conditional step-up of ADR-0141
-section 4, as attendance and unsettled commission do.
+section 4, as attendance and unsettled commission do. Every link or unlink also needs an
+enrolled factor on `hr_workforce.employments.assign` (ADR-0141 section 9).
 
 **Limits and open points:**
 
 - A restriction of processing (ADR-0203) is not asked by these reads, the export or a note.
-- **Open, not decided:** `hr_workforce.employments.assign` does not require an enrolled
-  factor, so whoever holds it can re-link a colleague's employment to a login of the same
-  profile. The prerequisite recorded on #961 (add it to the ADR-0141 enrolment list, or record
-  the residual in ADR-0141 section 6) waits for a decision.
 
 ## 8. State machines
 
@@ -2300,7 +2297,7 @@ Tracked downstream in `ahliweb/awcms-one` `docs/aw-business-platform-dor.md`. Th
 > the design as written** (this pack, ADR-0132, ADR-0136, ADR-0137, ADR-0138)
 > against the security review prompt of doc 12 (secrets, auth, tenant context,
 > ABAC default-deny, RLS, audit, idempotency, masking, safe errors) and the
-> threat table of §13.1. **No payroll code exists (phase 1 employment link excepted, PS-14), so nothing here is a test result. PS-14 is the one finding with code: the phase 1 link now refuses a self-link to another person's employment, requires the login's profile to match, and treats a re-link as `critical` with a conditional step-up when history exists (#979); its payslip half (revoking the former owner, `404` on another user's payslip) was built by #961 (section 7.6).**
+> threat table of §13.1. **No payroll code exists (phase 1 employment link excepted, PS-14), so nothing here is a test result. PS-14 is the one finding with code: the phase 1 link now refuses a self-link to another person's employment, requires the login's profile to match, and treats a re-link as `critical` with a conditional step-up when history exists (#979), and every link or unlink requires an enrolled factor ([ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md) section 9); its payslip half (revoking the former owner, `404` on another user's payslip) was built by #961 (section 7.6).**
 > **#957 and the later payroll issues may be built with the module off and no real data
 > (owner, 27 December 2026).** No tenant may use payroll before the points of §17.4 that
 > concern it are done. Control C-24 (regulatory review of a deployment's own
@@ -2458,7 +2455,7 @@ _Columns:_ Id — Severity — Finding — Required control — Implemented by
 - **PS-14**
   - Severity: Required
   - Finding: **The ownership link is the payslip key.** Whoever holds `employments.assign` can link their own login to a colleague's employment and read that person's payslips; a re-link later hands historical payslips to the new login. The phase 1 link as landed (#945) does not refuse a self-link, does not check that the login's profile matches, and treats a re-link like a first link.
-  - Required control: Refuse a link to the assigner's own login; validate that the linked tenant user belongs to the same profile as the employment; re-linking after any payslip release needs step-up and a `critical` audit row with before/after ids and revokes the former owner; a payslip another user asks for returns `404` (not `403`: no existence oracle, #961).
+  - Required control: Refuse a link to the assigner's own login; validate that the linked tenant user belongs to the same profile as the employment; re-linking after any payslip release needs step-up and a `critical` audit row with before/after ids and revokes the former owner; a payslip another user asks for returns `404` (not `403`: no existence oracle, #961). The holder of `employments.assign` must have an enrolled factor for every link or unlink ([ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.md) section 9).
   - Implemented by: #961, **#979** (new, phase 1 link)
 - **PS-15**
   - Severity: Required
