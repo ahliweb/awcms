@@ -4,10 +4,14 @@
  * through SECURITY DEFINER functions (`executionMode: "definer"`), so the
  * worker gains no table privilege.
  *
+ * Since `sql/1620` (owner decision of 2 January 2027) the external identity
+ * links of a removed provider go with it, except those of a person whose
+ * processing is restricted.
+ *
  * What is provable without a database: the descriptors, the registry rules, the
- * engine against a fake `sql`, and that `sql/1610`, `security:readiness` and
- * the grant check say the same. The real roles and floors are in
- * `tests/integration/definer-retention-purge.integration.test.ts`.
+ * engine against a fake `sql`, and that `sql/1610`, `sql/1620`,
+ * `security:readiness` and the grant check say the same. The real roles and
+ * floors are in `tests/integration/definer-retention-purge.integration.test.ts`.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -39,10 +43,13 @@ import { purgeCandidates } from "../src/modules/data-lifecycle/domain/purgeable-
 
 const TENANT = "a1397400-0000-4000-8000-00000000000a";
 
-const MIGRATION = readFileSync(
+/** In the order they are applied: a later definition replaces an earlier one. */
+const MIGRATION = [
   "sql/1610_awcms_definer_retention_purges.sql",
-  "utf8"
-);
+  "sql/1620_awcms_external_identity_retention_purge.sql"
+]
+  .map((file) => readFileSync(file, "utf8"))
+  .join("\n");
 const STATEMENTS = MIGRATION.replace(/--[^\n]*/g, "");
 const flat = (value: string) => value.replace(/\s+/g, " ").trim();
 
@@ -81,14 +88,22 @@ const descriptorOf = (key: string) =>
 const boundaryOf = (table: string): DefinerPurgeBoundary =>
   DEFINER_PURGE_BOUNDARIES.find((entry) => entry.table === table)!;
 
-/** The body between the `$function$` quotes of one function of sql/1610. */
+/** The body between the `$function$` quotes of the definition in force. */
 function bodyOf(name: string): string {
-  const match = new RegExp(
-    `CREATE OR REPLACE FUNCTION ${name}\\([\\s\\S]*?\\$function\\$([\\s\\S]*?)\\$function\\$`
-  ).exec(MIGRATION);
+  const matches = [
+    ...MIGRATION.matchAll(
+      new RegExp(
+        `CREATE OR REPLACE FUNCTION ${name}\\([\\s\\S]*?\\$function\\$([\\s\\S]*?)\\$function\\$`,
+        "g"
+      )
+    )
+  ];
 
-  return match![1]!;
+  return matches.at(-1)![1]!;
 }
+
+const functionNamesOf = (boundary: DefinerPurgeBoundary): string[] =>
+  boundary.functions.map((pin) => pin.signature.split("(")[0]!);
 
 describe("the three descriptors", () => {
   test("carry the approved periods as the floor and are purged by functions", () => {
@@ -181,6 +196,41 @@ describe("the registry rules of the definer mode", () => {
     expect(problems({ executionMode: "generic" })).toContain("definerPurge");
   });
 
+  test("the extra counts must be functions of their own kind", () => {
+    const declared = providers().definerPurge!;
+
+    expect(
+      problems({
+        definerPurge: { ...declared, heldCountFunction: "pg_sleep" }
+      })
+    ).toContain("heldCountFunction");
+    expect(
+      problems({
+        definerPurge: {
+          ...declared,
+          linkedCountFunction: declared.purgeFunction
+        }
+      })
+    ).toContain("linkedCountFunction");
+  });
+
+  test("only the provider table has held and linked rows to count", () => {
+    expect(providers().definerPurge).toMatchObject({
+      heldCountFunction: "awcms_auth_providers_retention_held_count",
+      linkedCountFunction: "awcms_auth_providers_retention_linked_count"
+    });
+
+    for (const key of [
+      "tenant_domain.tenant_domains",
+      "module_management.module_health_checks"
+    ]) {
+      const { definerPurge } = descriptorOf(key);
+
+      expect(definerPurge!.heldCountFunction).toBeUndefined();
+      expect(definerPurge!.linkedCountFunction).toBeUndefined();
+    }
+  });
+
   test("a global table takes no legal hold, which is per tenant", () => {
     expect(problems({ scope: "global" })).toContain("legalHold");
   });
@@ -195,7 +245,16 @@ type Fake = {
 };
 
 /** A `sql` that answers the purge and count functions with scripted numbers. */
-function fake(options: { held?: boolean; due?: number } = {}): Fake {
+function fake(
+  options: {
+    held?: boolean;
+    due?: number;
+    restricted?: number;
+    linked?: number;
+    /** The linked count once the purge of the table has run. */
+    linkedAfter?: number;
+  } = {}
+): Fake {
   const statements: { text: string; values: unknown[] }[] = [];
   const left = new Map<string, number>();
   const answer = (text: string, values: unknown[] = []): unknown[] => {
@@ -213,9 +272,22 @@ function fake(options: { held?: boolean; due?: number } = {}): Fake {
           ]
         : [];
     }
-    const fn = /SELECT (awcms_\w+_retention_(?:count|purge))\(/.exec(text)?.[1];
+    const fn =
+      /SELECT (awcms_\w+_retention_(?:count|held_count|linked_count|purge))\(/.exec(
+        text
+      )?.[1];
 
     if (fn) {
+      if (fn.endsWith("_held_count")) {
+        return [{ count: options.restricted ?? 0 }];
+      }
+      if (fn.endsWith("_linked_count")) {
+        const purged = left.has("awcms_auth_providers_retention_purge");
+
+        return [
+          { count: (purged ? options.linkedAfter : options.linked) ?? 0 }
+        ];
+      }
       if (fn.endsWith("_count")) return [{ count: options.due ?? 0 }];
 
       const remaining = left.get(fn) ?? options.due ?? 0;
@@ -293,6 +365,97 @@ describe("the engine", () => {
         await planLifecycleDryRun(tx, descriptorOf(key), TENANT, [], new Date())
       ).toMatchObject({ eligibleCount: 4, purgeableCount: 4, heldCount: 0 });
     }
+  });
+
+  test("the dry run reports the links, and the rows a restriction holds", async () => {
+    const { tx, calls } = fake({ due: 7, restricted: 2, linked: 5 });
+
+    expect(
+      await planLifecycleDryRun(
+        tx,
+        descriptorOf("identity_access.auth_providers"),
+        TENANT,
+        [],
+        new Date()
+      )
+    ).toMatchObject({
+      eligibleCount: 7,
+      linkedCount: 5,
+      heldCount: 2,
+      purgeableCount: 5
+    });
+
+    for (const name of [
+      "awcms_auth_providers_retention_held_count",
+      "awcms_auth_providers_retention_linked_count"
+    ]) {
+      const [args] = calls(name);
+
+      expect(args, name).toHaveLength(2);
+      expect(args![0]).toBe(TENANT);
+    }
+  });
+
+  test("a legal hold holds every row, restricted or not", async () => {
+    const { tx } = fake({ due: 7, restricted: 2, linked: 5 });
+
+    expect(
+      await planLifecycleDryRun(
+        tx,
+        descriptorOf("identity_access.auth_providers"),
+        TENANT,
+        [
+          {
+            id: crypto.randomUUID(),
+            tenantId: TENANT,
+            descriptorKey: "identity_access.auth_providers",
+            status: "active"
+          }
+        ],
+        new Date()
+      )
+    ).toMatchObject({
+      eligibleCount: 7,
+      linkedCount: 5,
+      heldCount: 7,
+      purgeableCount: 0
+    });
+  });
+
+  test("a table without linked rows reports no link count", async () => {
+    const { tx } = fake({ due: 3 });
+    const plan = await planLifecycleDryRun(
+      tx,
+      descriptorOf("tenant_domain.tenant_domains"),
+      TENANT,
+      [],
+      new Date()
+    );
+
+    expect(plan).not.toHaveProperty("linkedCount");
+  });
+
+  test("the audit event states the deleted links apart from the other rows", async () => {
+    const { sql, statements } = fake({ due: 7, linked: 5, linkedAfter: 1 });
+
+    await run(sql);
+
+    const audits = statements
+      .filter(({ text }) => /INSERT INTO awcms_audit_events/.test(text))
+      .map(({ values }) => JSON.stringify(values));
+    const providers = audits.find((entry) =>
+      entry.includes("identity_access.auth_providers")
+    );
+    const domains = audits.find((entry) =>
+      entry.includes("tenant_domain.tenant_domains")
+    );
+
+    // Seven rows went, four of them links.
+    expect(providers).toContain("purgedLinkedCount");
+    expect(providers).toMatch(/"purgedLinkedCount":4\b/);
+    expect(providers).toContain("4 of them linked row(s)");
+    expect(domains).toBeDefined();
+    expect(domains).not.toContain("purgedLinkedCount");
   });
 
   test("calls each purge function, and counts the global one once per run", async () => {
@@ -426,9 +589,7 @@ describe("sql/1610", () => {
         (entry) => entry.tableName === boundary.table
       )!.retentionMinDays;
 
-      for (const pin of boundary.functions) {
-        const name = pin.signature.split("(")[0]!;
-
+      for (const name of functionNamesOf(boundary)) {
         expect(bodyOf(name), name).toContain(
           `LEAST(p_cutoff, now() - interval '${days} days')`
         );
@@ -460,13 +621,58 @@ describe("sql/1610", () => {
     }
   });
 
+  const NOT_RESTRICTED =
+    "AND NOT EXISTS ( SELECT 1 FROM awcms_processing_restrictions pr " +
+    "WHERE pr.tenant_id = i.tenant_id AND pr.profile_id = i.profile_id " +
+    "AND pr.status IN ('requested', 'applied') )";
+
+  test("deletes the links of removed providers of the tenant only", () => {
+    const purge = flat(bodyOf("awcms_auth_providers_retention_purge"));
+    const [links, providers] = purge.split(
+      "GET DIAGNOSTICS v_links = ROW_COUNT;"
+    ) as [string, string];
+
+    expect(links).toContain("DELETE FROM awcms_external_identities e");
+    expect(links).toContain("e.tenant_id = p_tenant_id");
+    expect(links).toContain("d.tenant_id = p_tenant_id");
+    expect(links).toContain("d.deleted_at < v_cutoff");
+    expect(links).toContain(
+      "l.tenant_id = d.tenant_id AND l.provider_id = d.id"
+    );
+    // A sign-in request keeps the provider, and so its links.
+    expect(links).toContain("awcms_oidc_auth_requests");
+    expect(links).toContain(NOT_RESTRICTED);
+    expect(links).toContain("LIMIT v_limit");
+    // Then the providers that no link is left on, within the same batch.
+    expect(providers).toContain("DELETE FROM awcms_auth_providers p");
+    expect(providers).toContain("LIMIT v_limit - v_links");
+    expect(providers).toContain("RETURN v_links + v_providers;");
+  });
+
+  test("the held count asks the same restriction question", () => {
+    expect(flat(bodyOf("awcms_auth_providers_retention_held_count"))).toContain(
+      NOT_RESTRICTED
+    );
+    // The eligible and the linked counts keep held rows in.
+    for (const verb of ["count", "linked_count"]) {
+      expect(bodyOf(`awcms_auth_providers_retention_${verb}`)).not.toContain(
+        "awcms_processing_restrictions"
+      );
+    }
+  });
+
   test("a tenant purge function asks for an active legal hold itself", () => {
     for (const { key, table } of EXPECTED.filter((entry) => entry.hold)) {
-      expect(flat(bodyOf(`${table}_retention_purge`))).toContain(
-        "AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h " +
-          "WHERE h.tenant_id = p_tenant_id AND h.status = 'active' " +
-          `AND (h.descriptor_key IS NULL OR h.descriptor_key = '${key}') )`
-      );
+      const purge = flat(bodyOf(`${table}_retention_purge`));
+
+      // Every DELETE of the function asks.
+      expect(
+        purge.split(
+          "AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h " +
+            "WHERE h.tenant_id = p_tenant_id AND h.status = 'active' " +
+            `AND (h.descriptor_key IS NULL OR h.descriptor_key = '${key}') )`
+        ).length - 1
+      ).toBe(purge.split("DELETE FROM").length - 1);
       // The count keeps held rows, so a dry run can report them as held.
       expect(bodyOf(`${table}_retention_count`)).not.toContain("legal_holds");
       expect(boundaryOf(table).grants.awcms_data_lifecycle_legal_holds).toEqual(
@@ -477,12 +683,12 @@ describe("sql/1610", () => {
 
   test("binds a tenant function to the transaction tenant", () => {
     for (const table of ["awcms_auth_providers", "awcms_tenant_domains"]) {
-      for (const verb of ["count", "purge"]) {
-        const body = bodyOf(`${table}_retention_${verb}`);
+      for (const name of functionNamesOf(boundaryOf(table))) {
+        const body = bodyOf(name);
 
-        expect(body).toContain("app.current_tenant_id");
-        expect(body).toContain("ERRCODE = '42501'");
-        expect(body).toContain(".tenant_id = p_tenant_id");
+        expect(body, name).toContain("app.current_tenant_id");
+        expect(body, name).toContain("ERRCODE = '42501'");
+        expect(body, name).toContain(".tenant_id = p_tenant_id");
       }
     }
   });
@@ -496,9 +702,14 @@ describe("security:readiness pins", () => {
         (entry) => entry.tableName === table
       )!;
 
-      expect(
-        boundary.functions.map((pin) => pin.signature.split("(")[0])
-      ).toEqual([definerPurge!.countFunction, definerPurge!.purgeFunction]);
+      expect(functionNamesOf(boundary)).toEqual(
+        [
+          definerPurge!.countFunction,
+          definerPurge!.purgeFunction,
+          definerPurge!.heldCountFunction,
+          definerPurge!.linkedCountFunction
+        ].filter((name) => name !== undefined)
+      );
 
       for (const pin of boundary.functions) {
         const name = pin.signature.split("(")[0]!;
@@ -532,19 +743,38 @@ describe("security:readiness pins", () => {
         )
       );
 
-      const granted = [
-        ...STATEMENTS.matchAll(
-          new RegExp(`GRANT ([^;]*?) ON (awcms_\\w+) TO ${boundary.role};`, "g")
-        )
-      ].map(([, privilege, table]) => `${flat(privilege!)} ${table}`);
-      const reviewed = [
-        ...Object.entries(boundary.grants).map(
-          ([table, { SELECT }]) => `SELECT (${SELECT.join(", ")}) ${table}`
-        ),
-        `DELETE ${boundary.table}`
-      ];
+      // Column grants of one table add up across the two migrations.
+      const columns = new Map<string, Set<string>>();
+      const deleted: string[] = [];
 
-      expect(granted.sort()).toEqual(reviewed.sort());
+      for (const [, privilege, table] of STATEMENTS.matchAll(
+        new RegExp(
+          `GRANT ([^;]*?)\\s+ON (awcms_\\w+) TO ${boundary.role};`,
+          "g"
+        )
+      )) {
+        const select = /^SELECT \(([^)]*)\)$/.exec(flat(privilege!));
+
+        if (!select) {
+          expect(flat(privilege!), table).toBe("DELETE");
+          deleted.push(table!);
+          continue;
+        }
+
+        const held = columns.get(table!) ?? new Set<string>();
+        for (const column of select[1]!.split(",")) held.add(column.trim());
+        columns.set(table!, held);
+      }
+
+      expect(
+        Object.fromEntries(
+          [...columns].map(([table, held]) => [
+            table,
+            { SELECT: [...held].sort() }
+          ])
+        )
+      ).toEqual(boundary.grants as never);
+      expect(deleted.sort()).toEqual([...boundary.deletes].sort());
     }
   });
 });
@@ -566,4 +796,21 @@ describe("data-lifecycle:worker-grants:check", () => {
       findDefinerPurgeGrantProblems(modules, without).join("\n")
     ).toContain("awcms_tenant_domains_retention_purge");
   });
+
+  test.each(["held_count", "linked_count"])(
+    "reports a %s function the worker may not execute",
+    (kind) => {
+      const name = `awcms_auth_providers_retention_${kind}`;
+      const without = MIGRATION.replace(
+        new RegExp(
+          `GRANT EXECUTE ON FUNCTION ${name}\\([^)]*\\) TO awcms_worker;`
+        ),
+        ""
+      );
+
+      expect(
+        findDefinerPurgeGrantProblems(modules, without).join("\n")
+      ).toContain(name);
+    }
+  );
 });

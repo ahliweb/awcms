@@ -157,7 +157,8 @@ export const PROCESSING_COVERAGE = [
   },
   // #1397, owner decision of 2 January 2027: the three archived histories, by
   // every account a row names, who acted included (`restrictionHolds`). Neither
-  // the copy nor the delete happens while that person is restricted.
+  // the copy nor the delete happens while that person is restricted. The purge of
+  // the external identity links of a removed SSO provider asks too (sql/1620).
   {
     processing: "history_purge",
     modules: ["domain_event_runtime", "identity_access", "tenant_admin"],

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](oidc-sso.md)
 
-<!-- i18n-source-hash: sha256:72b4f1ec364a92eae5ee4fa0b219c65b4449887b9c54b4ebb7b062262cdd9132 -->
+<!-- i18n-source-hash: sha256:5012a7d421e857a7b21dd5887641a1e995c50bd16b03c7f7c5b422c849b0a9c0 -->
 
 # OIDC/SSO tenant-aware, account linking, dan break-glass
 
@@ -64,6 +64,8 @@ GET/PATCH     /api/v1/auth/sso-policy               (sso_policy.read / .update)
 ```
 
 Client secret tak pernah dikembalikan; response hanya `secretSource` (`encrypted`/`env`) dan (untuk env) nama variabelnya.
+
+Provider yang sudah dihapus tidak dapat dipulihkan. 180 hari setelah dihapus, `data-lifecycle:archive-purge` menghapusnya beserta tautan identitas eksternalnya (`sql/1620`). Tautan milik orang yang pemrosesannya dibatasi tetap ada, demikian pula provider yang masih dirujuk permintaan masuk, beserta tautannya (lihat [`data-lifecycle.md`](data-lifecycle.id.md)).
 
 ## 3. Panduan setup provider
 

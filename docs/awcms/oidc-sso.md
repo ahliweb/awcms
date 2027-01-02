@@ -63,6 +63,8 @@ GET/PATCH     /api/v1/auth/sso-policy               (sso_policy.read / .update)
 
 The client secret is never returned; the response carries only `secretSource` (`encrypted`/`env`) and (for env) the variable name.
 
+A removed provider cannot be restored. 180 days after the removal, `data-lifecycle:archive-purge` deletes it together with its external identity links (`sql/1620`). The link of a person whose processing is restricted stays, and so does a provider that a sign-in request still refers to, with its links (see [`data-lifecycle.md`](data-lifecycle.md)).
+
 ## 3. Provider setup guide
 
 1. Provide the encryption key: `AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -base64 32)`; set `AUTH_SSO_ENABLED=true`.
