@@ -43,6 +43,22 @@ export type SuppressionKind = (typeof SUPPRESSION_KINDS)[number];
 export const isSuppressionKind = (kind: string): kind is SuppressionKind =>
   (SUPPRESSION_KINDS as readonly string[]).includes(kind);
 
+/**
+ * A Telegram opt-out, which names the contact, or an ended staff chat link,
+ * which names the binding.
+ */
+export const TELEGRAM_STOP_KINDS = [
+  "telegram_support_consent_withdrawn",
+  "telegram_transactional_consent_withdrawn",
+  "telegram_marketing_consent_withdrawn",
+  "telegram_binding_ended"
+] as const;
+
+export type TelegramStopKind = (typeof TELEGRAM_STOP_KINDS)[number];
+
+export const isTelegramStopKind = (kind: string): kind is TelegramStopKind =>
+  (TELEGRAM_STOP_KINDS as readonly string[]).includes(kind);
+
 /** An opt-out or a restriction. Only the stop is listed, never its reversal. */
 export const STOP_KINDS = [
   "newsletter_unsubscribed",
@@ -51,7 +67,8 @@ export const STOP_KINDS = [
   "whatsapp_consent_withdrawn",
   "processing_restriction_requested",
   "processing_restriction_applied",
-  ...SUPPRESSION_KINDS
+  ...SUPPRESSION_KINDS,
+  ...TELEGRAM_STOP_KINDS
 ] as const;
 
 export type StopKind = (typeof STOP_KINDS)[number];
