@@ -17971,7 +17971,7 @@ paths:
       tags:
         - Data Lifecycle
       summary: Create a legal hold
-      description: "Gated by data_lifecycle.legal_hold.create. High-risk mutation: requires Idempotency-Key, reason-required (min 10 chars), audited critical. Creating a hold does NOT grant the ability to release one (default-deny release)."
+      description: "Gated by data_lifecycle.legal_hold.create. High-risk mutation: requires Idempotency-Key, reason-required (min 10 chars), audited critical. Creating a hold does NOT grant the ability to release one (default-deny release). A descriptorKey that is not registered, or that names a global table which takes no hold (a hold belongs to one tenant), is refused with 400."
       operationId: dataLifecycleLegalHoldsCreate
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -55637,9 +55637,25 @@ components:
           enum:
             - delegated
             - generic
+            - definer
+        definerPurge:
+          type: object
+          description: Present when executionMode is definer. The two SECURITY DEFINER functions that count and delete the due rows of a table the job role holds no right on.
+          required:
+            - countFunction
+            - purgeFunction
+            - reason
+          additionalProperties: false
+          properties:
+            countFunction:
+              type: string
+            purgeFunction:
+              type: string
+            reason:
+              type: string
         purgeableRows:
           type: object
-          description: Which old rows the purge may delete. Present when executionMode is generic, absent when it is delegated.
+          description: Which old rows the purge may delete. Present when executionMode is generic, absent otherwise.
           required:
             - rows
             - reason

@@ -166,6 +166,31 @@ export function collectAllLifecycleDescriptorKeys(
   ];
 }
 
+/**
+ * The keys a new legal hold may name: every registered key but those of a
+ * `global` table that declares no hold. A hold belongs to one tenant and such a
+ * table has no tenant, so the hold would be active and protect nothing.
+ */
+export function collectHoldableLifecycleDescriptorKeys(
+  modules: readonly ModuleDescriptor[]
+): string[] {
+  const unholdable = new Set(
+    [
+      ...collectHighVolumeTableDescriptors(modules),
+      ...INFRASTRUCTURE_LIFECYCLE_DESCRIPTORS
+    ]
+      .filter(
+        (descriptor) =>
+          descriptor.scope === "global" && !descriptor.legalHold.applicable
+      )
+      .map((descriptor) => descriptor.key)
+  );
+
+  return collectAllLifecycleDescriptorKeys(modules).filter(
+    (key) => !unholdable.has(key)
+  );
+}
+
 /** Every descriptor of both registries, as the key a legal hold names and the table it covers. */
 export function collectAllLifecycleDescriptorTables(
   modules: readonly ModuleDescriptor[]

@@ -1,7 +1,8 @@
 import { defineModule } from "../_shared/module-contract";
 import {
   archivedHistoryLifecycle,
-  keptForeverLifecycle
+  keptForeverLifecycle,
+  softDeletedDefinerLifecycle
 } from "../_shared/soft-delete-retention";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { turnstileChallengeProvider } from "./infrastructure/turnstile-challenge-provider";
@@ -1639,6 +1640,14 @@ export const identityAccessModule = defineModule({
       indexColumns: ["tenant_id", "deleted_at"],
       indexName: "awcms_roles_tenant_deleted_idx (sql/1450).",
       what: "a removed role, which assignments and histories still name,"
+    }),
+    // The secret went at removal (sql/1450); the row goes after the period.
+    softDeletedDefinerLifecycle({
+      key: "identity_access.auth_providers",
+      tableName: "awcms_auth_providers",
+      ownerModuleKey: "identity_access",
+      indexName: "awcms_auth_providers_tenant_deleted_idx (sql/1610).",
+      kept: "A removed provider stays while a linked external identity or a sign-in request still refers to it."
     }),
     archivedHistoryLifecycle({
       key: "identity_access.business_scope_assignment_events",

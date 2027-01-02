@@ -27,7 +27,10 @@ import {
   type ReleaseLegalHoldInput
 } from "../domain/legal-hold";
 import { DATA_LIFECYCLE_MODULE_KEY } from "../domain/data-lifecycle-permissions";
-import { collectAllLifecycleDescriptorKeys } from "../domain/infrastructure-lifecycle-registry";
+import {
+  collectAllLifecycleDescriptorKeys,
+  collectHoldableLifecycleDescriptorKeys
+} from "../domain/infrastructure-lifecycle-registry";
 import { listModules } from "../../index";
 
 export type LegalHoldRow = {
@@ -146,8 +149,16 @@ export async function createLegalHold(
   // BOTH registries (ADR-0076). An infrastructure descriptor declaring
   // `legalHold.applicable: true` that no hold could name would be a claim with
   // no way to exercise it.
-  const validDescriptorKeys = collectAllLifecycleDescriptorKeys(listModules());
-  const errors = validateCreateLegalHoldInput(input, validDescriptorKeys);
+  // A global table that takes no hold is refused too: a hold is per tenant, so
+  // one that named it would protect nothing either (Issue #1397).
+  const modules = listModules();
+  const validDescriptorKeys = collectAllLifecycleDescriptorKeys(modules);
+  const holdable = new Set(collectHoldableLifecycleDescriptorKeys(modules));
+  const errors = validateCreateLegalHoldInput(
+    input,
+    validDescriptorKeys,
+    validDescriptorKeys.filter((key) => !holdable.has(key))
+  );
   if (errors.length > 0) {
     return { ok: false, errors };
   }

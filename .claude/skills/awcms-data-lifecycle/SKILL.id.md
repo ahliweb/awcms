@@ -5,7 +5,7 @@ description: Modul data_lifecycle SUDAH di-port ke repo ini (ADR-0037, dari awcm
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:398891a9e28ebb8beb66edf6cba538fe1def07501d545f0ad0b1d808576bde25 -->
+<!-- i18n-source-hash: sha256:46184f900aae2df6a3c4a3dc4ed9bacfb76121eb84c4c6b30258a674adf73a49 -->
 
 # AWCMS — Data Lifecycle (Registry, Legal Hold, Dry-Run, Archive/Purge)
 
@@ -78,7 +78,7 @@ ownership matrix — "no shared-table write").
        key: "your_module.your_table", // unik, "<ownerModuleKey>.<tableShortName>"
        tableName: "awcms_your_table",
        ownerModuleKey: "your_module", // HARUS sama dengan module.ts's key sendiri
-       scope: "tenant", // scope: "global" belum dieksekusi end-to-end, lihat Batasan
+       scope: "tenant", // "global" hanya dieksekusi sebagai executionMode "definer", lihat Batasan
        cursorColumn: "created_at", // kolom timestamptz untuk batching/ordering
        retentionClass: "operational_queue", // | audit_security | analytics_telemetry | financial_tax | communication_log | system_event
        retentionMinDays: 7,
@@ -93,7 +93,7 @@ ownership matrix — "no shared-table write").
        ],
        batchLimit: 5000, // <= 50.000 (MAX_LIFECYCLE_BATCH_LIMIT)
        backupRestoreNotes: "...",
-       executionMode: "delegated", // ATAU "generic" — lihat pilihan di bawah
+       executionMode: "delegated", // ATAU "generic" ATAU "definer" — lihat pilihan di bawah
        existingAdopter: {
          // WAJIB bila executionMode "delegated", DILARANG bila "generic"
          jobCommand: "bun run <modul>:purge", // ganti dengan target NYATA di package.json
@@ -128,6 +128,13 @@ ownership matrix — "no shared-table write").
      masa simpan lebih panjang. Beri `awcms_worker` SELECT pada setiap kolom
      yang dibaca syarat. Tabel dengan data seseorang memakai `personVia`, supaya
      baris milik orang yang dibatasi tetap ada (Issue #2403).
+   - Peran job tidak boleh mendapat hak apa pun atas tabel itu (tabel
+     konfigurasi, atau katalog global)? → `"definer"` (Issue #1397): sebut satu
+     fungsi hitung dan satu fungsi purge `SECURITY DEFINER` di `definerPurge`.
+     Fungsi itu yang memutuskan baris mana yang boleh dihapus dan memegang batas
+     umur; `sql/1610` adalah polanya, dan
+     `scripts/lib/definer-purge-readiness.ts` mem-pin fungsi dan peran
+     pemiliknya.
 
 3. `bun run data-lifecycle:registry:check` — perbaiki error yang
    dilaporkan (menyebut field dan alasan persis).

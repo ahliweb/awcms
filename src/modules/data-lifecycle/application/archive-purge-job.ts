@@ -10,7 +10,7 @@
  * with `runJob` (advisory lock, timeout, SIGTERM/SIGINT-aware cancellation, JSON
  * telemetry) exactly the way `scripts/audit-log-purge.ts` already does.
  *
- * Two execution modes per descriptor (`HighVolumeTableDescriptor.executionMode`,
+ * Three execution modes per descriptor (`HighVolumeTableDescriptor.executionMode`,
  * `_shared/module-contract.ts`):
  * - `"delegated"` — READ-ONLY: a dry-run snapshot is computed and recorded to
  *   `awcms_data_lifecycle_runs` for backlog visibility, but this engine NEVER
@@ -21,6 +21,10 @@
  *   declared in its own descriptor (table/tenant/cursor column names, batch
  *   limit, and which old rows may go: `purgeableRows`, Issue #2434) — never
  *   touching a table without that contract (ADR-0013 §6).
+ * - `"definer"` — purge only, through the two SECURITY DEFINER functions the
+ *   descriptor names (`definer-purge.ts`): `awcms_worker` holds no right on the
+ *   table itself. A `global` one runs once per run, outside the tenant loop, and
+ *   records no run row (that table is per tenant); a log line reports it.
  *
  * Legal hold is re-checked at the START of every batch pass (fresh
  * `fetchActiveLegalHoldsForSweep` per pass) — a hold created mid-backlog
@@ -117,6 +121,7 @@ import {
   fetchActiveLegalHoldsForSweep
 } from "./legal-hold-service";
 import { getCursor, upsertCursor } from "./cursor-store";
+import { countDefinerEligible, purgeDefinerBatch } from "./definer-purge";
 import {
   findArchivedThroughCursor,
   insertArchiveManifest,
@@ -696,6 +701,135 @@ export async function runGenericPurgePass(
 }
 
 /**
+ * One batch of a tenant `definer` descriptor: the same retention lock, legal
+ * hold check, cursor and audit event as the generic pass, but the function of
+ * the migration decides which rows go.
+ */
+export async function runDefinerPurgePass(
+  sql: Bun.SQL,
+  descriptor: HighVolumeTableDescriptor,
+  tenantId: string,
+  cutoff: Date,
+  correlationId: string
+): Promise<{ count: number }> {
+  return withTenantOrThrow(
+    sql,
+    tenantId,
+    async (tx) => {
+      const freshHolds = await fetchActiveLegalHoldsForSweep(tx, tenantId);
+      if (evaluateLegalHoldForDescriptor(freshHolds, descriptor.key).held) {
+        return { count: 0 };
+      }
+
+      const count = await purgeDefinerBatch(tx, descriptor, tenantId, cutoff);
+
+      await upsertCursor(tx, tenantId, descriptor.key, "purge", {
+        cursorValue: null,
+        status: count === 0 ? "completed" : "in_progress"
+      });
+
+      if (count > 0) {
+        await recordAuditEvent(tx, {
+          tenantId,
+          moduleKey: DATA_LIFECYCLE_MODULE_KEY,
+          action: "purge",
+          resourceType: descriptor.key,
+          severity: "warning",
+          message: `Purged ${count} row(s) of "${descriptor.key}" past its retention cutoff (definer function).`,
+          attributes: {
+            descriptorKey: descriptor.key,
+            purgedCount: count,
+            cutoffIso: cutoff.toISOString()
+          },
+          correlationId
+        });
+      }
+
+      return { count };
+    },
+    { workClass: "maintenance" }
+  );
+}
+
+/**
+ * The `global` `definer` descriptors, once per run. No tenant, so no legal hold
+ * (the registry refuses one), no run row and no audit event: a log line says how
+ * many rows were due or went.
+ */
+async function runGlobalDefinerPurges(
+  sql: Bun.SQL,
+  ctx: { dryRun: boolean; correlationId: string; signal?: AbortSignal },
+  descriptors: readonly HighVolumeTableDescriptor[],
+  now: Date,
+  maxPasses: number | undefined
+): Promise<{
+  purged: number;
+  dryRunEligible: number;
+  hitPassLimit: string[];
+  failures: string[];
+}> {
+  const totals = {
+    purged: 0,
+    dryRunEligible: 0,
+    hitPassLimit: [] as string[],
+    failures: [] as string[]
+  };
+
+  for (const descriptor of descriptors) {
+    if (ctx.signal?.aborted) break;
+
+    const cutoff = computeCutoff(descriptor, now);
+
+    try {
+      let count: number;
+
+      if (ctx.dryRun) {
+        count = await sql.begin((tx) =>
+          countDefinerEligible(tx, descriptor, null, cutoff)
+        );
+        totals.dryRunEligible += count;
+      } else {
+        const outcome = await runBoundedBatches(
+          async () => ({
+            count: await sql.begin((tx) =>
+              purgeDefinerBatch(tx, descriptor, null, cutoff)
+            )
+          }),
+          { signal: ctx.signal, maxPasses }
+        );
+        count = outcome.totalCount;
+        totals.purged += count;
+        if (outcome.hitPassLimit) {
+          totals.hitPassLimit.push(`global:${descriptor.key}`);
+        }
+      }
+
+      log("info", "data_lifecycle.global_descriptor_pass", {
+        moduleKey: DATA_LIFECYCLE_MODULE_KEY,
+        descriptorKey: descriptor.key,
+        dryRun: ctx.dryRun,
+        rowCount: count,
+        cutoffIso: cutoff.toISOString(),
+        correlationId: ctx.correlationId
+      });
+    } catch (error) {
+      // tx-swallow-ok: the failed statement ran in its own transaction, which
+      // is already rolled back here.
+      totals.failures.push(`global:${descriptor.key}`);
+      log("warning", "data_lifecycle.descriptor_failed", {
+        moduleKey: DATA_LIFECYCLE_MODULE_KEY,
+        descriptorKey: descriptor.key,
+        runType: ctx.dryRun ? "dry_run" : "purge",
+        errorCode: lifecycleFailureCode(error),
+        correlationId: ctx.correlationId
+      });
+    }
+  }
+
+  return totals;
+}
+
+/**
  * A short, row-free code for a failure: the PostgreSQL SQLSTATE when there is
  * one (`42501` is `permission denied`), otherwise the error's constructor name.
  * Never the message, which for a database error can quote a table, a column or
@@ -923,11 +1057,20 @@ export async function runDataLifecycleArchivePurge(
   options: RunArchivePurgeOptions
 ): Promise<DataLifecycleArchivePurgeResult> {
   const now = options.now ?? new Date();
-  const allDescriptors = collectHighVolumeTableDescriptors(
-    listModules()
-  ).filter((descriptor) => descriptor.scope === "tenant");
+  const declared = collectHighVolumeTableDescriptors(listModules());
+  const allDescriptors = declared.filter(
+    (descriptor) => descriptor.scope === "tenant"
+  );
+  // The tables the engine purges itself: by its own statements, or through the
+  // functions of a `definer` descriptor.
   const genericDescriptors = allDescriptors.filter(
-    (descriptor) => descriptor.executionMode === "generic"
+    (descriptor) =>
+      descriptor.executionMode === "generic" ||
+      descriptor.executionMode === "definer"
+  );
+  const globalDefinerDescriptors = declared.filter(
+    (descriptor) =>
+      descriptor.scope === "global" && descriptor.executionMode === "definer"
   );
   const delegatedDescriptors = allDescriptors.filter(
     (descriptor) => descriptor.executionMode === "delegated"
@@ -1095,14 +1238,22 @@ export async function runDataLifecycleArchivePurge(
 
           const purgeOutcome = await runBoundedBatches(
             () =>
-              runGenericPurgePass(
-                sql,
-                descriptor,
-                tenant.id,
-                cutoff,
-                ctx.correlationId,
-                cover?.verifiedManifestIds
-              ),
+              descriptor.executionMode === "definer"
+                ? runDefinerPurgePass(
+                    sql,
+                    descriptor,
+                    tenant.id,
+                    cutoff,
+                    ctx.correlationId
+                  )
+                : runGenericPurgePass(
+                    sql,
+                    descriptor,
+                    tenant.id,
+                    cutoff,
+                    ctx.correlationId,
+                    cover?.verifiedManifestIds
+                  ),
             { signal: ctx.signal, maxPasses: options.maxPasses }
           );
           purgedThisRun = purgeOutcome.totalCount;
@@ -1176,9 +1327,22 @@ export async function runDataLifecycleArchivePurge(
     }
   }
 
+  const global = await runGlobalDefinerPurges(
+    sql,
+    ctx,
+    globalDefinerDescriptors,
+    now,
+    options.maxPasses
+  );
+  totalPurged += global.purged;
+  totalDryRunEligible += global.dryRunEligible;
+  tenantsHitPassLimit.push(...global.hitPassLimit);
+  descriptorFailures.push(...global.failures);
+
   return {
     tenantsChecked: tenants.length,
-    descriptorsGeneric: genericDescriptors.length,
+    descriptorsGeneric:
+      genericDescriptors.length + globalDefinerDescriptors.length,
     descriptorsDelegated: delegatedDescriptors.length,
     totalArchived,
     totalPurged,
