@@ -20235,7 +20235,7 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_email_suppression_list",
     trigger: "awcms_email_suppression_list_record_except_security",
     definition:
-      "CREATE TRIGGER awcms_email_suppression_list_record_except_security AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN ((((new.source <> 'operator'::text) OR (new.reason = 'unsubscribed'::text)) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_except_security')"
+      "CREATE TRIGGER awcms_email_suppression_list_record_except_security AFTER INSERT ON public.awcms_email_suppression_list FOR EACH ROW WHEN (((new.source <> 'operator'::text) OR (new.reason = 'unsubscribed'::text)) AND (new.recipient_hash ~ '^[^,:]+:[0-9a-f]{64}$'::text))) EXECUTE FUNCTION awcms_record_suppression('email_suppressed_except_security')"
   },
   {
     table: "awcms_whatsapp_suppressions",
@@ -20356,6 +20356,36 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     trigger: "awcms_telegram_bindings_record_end",
     definition:
       "CREATE TRIGGER awcms_telegram_bindings_record_end AFTER UPDATE OF status ON public.awcms_telegram_bindings FOR EACH ROW WHEN (((new.status = ANY (ARRAY['revoked'::text, 'suspended'::text])) AND (old.status = ANY (ARRAY['pending_confirmation'::text, 'active'::text])))) EXECUTE FUNCTION awcms_record_stopped_processing('telegram_binding_ended', 'id')"
+  },
+  {
+    table: "awcms_push_subscriptions",
+    trigger: "awcms_push_subscriptions_record_removal",
+    definition:
+      "CREATE TRIGGER awcms_push_subscriptions_record_removal AFTER UPDATE OF status ON public.awcms_push_subscriptions FOR EACH ROW WHEN (((new.status = 'disabled'::text) AND (old.status = 'active'::text))) EXECUTE FUNCTION awcms_record_stopped_processing('push_subscription_removed', 'id')"
+  },
+  {
+    table: "awcms_push_subscriptions",
+    trigger: "awcms_push_subscriptions_record_transfer",
+    definition:
+      "CREATE TRIGGER awcms_push_subscriptions_record_transfer AFTER UPDATE OF tenant_user_id ON public.awcms_push_subscriptions FOR EACH ROW WHEN ((new.tenant_user_id IS DISTINCT FROM old.tenant_user_id)) EXECUTE FUNCTION awcms_record_stopped_processing('push_subscription_removed', 'id')"
+  },
+  {
+    table: "awcms_crm_follow_up_stop_signals",
+    trigger: "awcms_crm_follow_up_stop_signals_record_stop",
+    definition:
+      "CREATE TRIGGER awcms_crm_follow_up_stop_signals_record_stop AFTER INSERT ON public.awcms_crm_follow_up_stop_signals FOR EACH ROW WHEN (((new.source <> 'inbound_event'::text) AND (new.kind <> 'reply_received'::text))) EXECUTE FUNCTION awcms_record_stopped_processing('crm_follow_up_stopped', 'lead_id')"
+  },
+  {
+    table: "awcms_crm_follow_up_stop_signals",
+    trigger: "awcms_crm_follow_up_stop_signals_record_reply",
+    definition:
+      "CREATE TRIGGER awcms_crm_follow_up_stop_signals_record_reply AFTER INSERT ON public.awcms_crm_follow_up_stop_signals FOR EACH ROW WHEN (((new.kind = 'reply_received'::text) AND ((new.source <> 'inbound_event'::text) OR awcms_crm_follow_up_lead_has_rule_task(new.tenant_id, new.lead_id)))) EXECUTE FUNCTION awcms_record_stopped_processing('crm_follow_up_reply_stopped', 'lead_id')"
+  },
+  {
+    table: "awcms_telegram_engagement_endpoints",
+    trigger: "awcms_telegram_engagement_endpoints_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_telegram_engagement_endpoints_record_revocation AFTER UPDATE OF state ON public.awcms_telegram_engagement_endpoints FOR EACH ROW WHEN (((new.state = 'revoked'::text) AND (old.state <> 'revoked'::text))) EXECUTE FUNCTION awcms_record_stopped_processing('telegram_bot_endpoint_revoked', 'id')"
   },
   {
     table: "awcms_crm_lead_notes",

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:24b09edc7690276ec0f619b098f10f2e274beee30375fab5c05db1eca1c2633d -->
+<!-- i18n-source-hash: sha256:f7519172d9b6f97bd69448d3e58acab0c802631e2d872ea6b6adc59df60c4ad6 -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -85,6 +85,28 @@ lagi.
    `support` yang diulang juga membuat kontak `started` menjadi `stopped`; selain
    itu kontak mempertahankan keadaan hasil pemulihannya, dan setiap pengiriman
    membaca buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
+9. Penghentian pengiriman (bagian keempat #2437; diterima pemilik repositori
+   bersama perubahan yang menambahkannya). Langganan push yang berakhir,
+   penghentian tindak lanjut CRM, dan endpoint bot Telegram yang dicabut dicatat
+   oleh `sql/2200` (yang terhenti sekarang, oleh `sql/2201`). Ini tetap di dalam
+   bagian 1: entri menyebut langganan, prospek, atau endpoint, tanpa alamat,
+   token, kunci, atau hash.
+   - Langganan berakhir saat dinonaktifkan, siapa pun pelakunya, atau pindah ke
+     pengguna lain. Replay menonaktifkannya, memusnahkan alamat atau token yang
+     tersimpan, dan membatalkan yang menunggu untuknya. Peramban yang masih
+     diinginkan mendaftar lagi.
+   - Penghentian tindak lanjut didaftar menurut jangkauannya: balasan menghentikan
+     tugas dari aturan, penghentian lain semua tugas. Replay mencatatnya atas nama
+     operator, dengan jenis `reply_received` atau `manual`, dan bersifat
+     permanen. Balasan yang terbaca dari event sebelum prospek punya tugas dari
+     aturan tidak menghentikan apa pun dan tidak didaftar. Penarikan persetujuan
+     atau blokir yang menghentikan tindak lanjut dengan sendirinya juga tidak
+     didaftar: ia hanya berlaku selama opt-out berlaku, dan bagian 8 mengulang
+     opt-out Telegram, yang event-nya menghentikan tindak lanjut lagi.
+   - Replay mencabut endpoint, menghapus rahasianya, dan membatalkan pesan bot
+     yang menunggu. Ia tidak meminta apa pun ke Telegram, karena webhook di sana
+     mungkin sudah milik endpoint yang tidak ada di basis data hasil pemulihan.
+     Operator mendaftarkan bot itu lagi.
 
 ## Alternatif
 
@@ -114,8 +136,10 @@ lagi.
   paling lambat setelah 400 hari; salinan di luar situs harus dikedaluwarsakan di
   sana.
 - Supresi surel tanpa kunci yang ditambahkan setelah cadangan tidak diulang.
-- Belum diulang, masih ditinjau manual (#2437): endpoint bot Telegram yang
-  dicabut, langganan push yang dihapus, dan penghentian tindak lanjut CRM.
+- Langganan push yang sudah dihapus purge sebelum `sql/2201` berjalan, dan yang
+  pindah tanpa event auditnya, tidak diisi balik.
+- Buku persetujuan yang ditambahkan modul turunan tidak tercakup: opt-out-nya
+  harus dicatat oleh perubahan modul itu sendiri.
 - Langganan balasan komentar belum punya aksi berhenti berlangganan, jadi tidak
   ada yang perlu diulang. Perubahan yang menambahkannya harus mencatatnya di buku
   catatan.

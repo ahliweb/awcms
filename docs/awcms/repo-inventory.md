@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 542   |
+| Migrations                          | 544   |
 | `awcms_*` tables                    | 329   |
 | Tables with `FORCE` RLS             | 306   |
 | RLS-free tables (global, by design) | 23    |
-| Test files                          | 1590  |
+| Test files                          | 1591  |
 | Route files                         | 808   |
 | ADR                                 | 424   |
 
@@ -608,6 +608,8 @@
 | 540 | `sql/1901_awcms_executed_erasures_telegram_backfill.sql`                  |
 | 541 | `sql/1910_awcms_sync_node_keys_issue.sql`                                 |
 | 542 | `sql/1911_awcms_sync_node_keys_permissions.sql`                           |
+| 543 | `sql/2200_awcms_executed_erasures_push_crm_bot.sql`                       |
+| 544 | `sql/2201_awcms_executed_erasures_push_crm_bot_backfill.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -949,7 +951,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1042       |
 | `e2e`         | 67         |
-| `integration` | 479        |
+| `integration` | 480        |
 | `unit`        | 2          |
 
 ### Routes

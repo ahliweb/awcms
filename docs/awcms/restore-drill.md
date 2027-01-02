@@ -384,6 +384,12 @@ pg_class WHERE relrowsecurity` for FORCE.
      `support` withdrawal also sets the contact to `stopped`. Nothing is opted in or linked
      again;
 
+   - removed push subscriptions, CRM follow-up stops and revoked Telegram bot endpoints are
+     on the list too (ADR-0210). A replayed subscription loses its stored address or token,
+     and a browser that is still wanted registers again. A replayed follow-up stop is
+     recorded by the operator and is permanent. A replayed endpoint is revoked without any
+     call to Telegram: register that bot again;
+
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
      have under that id. That person was added after the backup, or the backup is older than
@@ -434,9 +440,10 @@ pg_class WHERE relrowsecurity` for FORCE.
    ```
 
    Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents the
-   processing restrictions, the e-mail and WhatsApp suppressions with a keyed hash, and the
-   Telegram opt-outs and ended bindings. The restore still
-   brings back unkeyed e-mail suppressions, revoked Telegram bot endpoints, CRM follow-up stops,
+   processing restrictions, the e-mail and WhatsApp suppressions with a keyed hash, the
+   Telegram opt-outs and ended bindings, removed push subscriptions, CRM follow-up stops and
+   revoked Telegram bot endpoints. The restore still
+   brings back unkeyed e-mail suppressions,
    deactivations, removed group memberships and role permissions, other
    revoked access and used MFA recovery codes. The list of step 7 does not hold them. Where the database that is about to be overwritten can still be read, run these
    read-only queries on it BEFORE the restore, with the role the backup uses, and apply the
@@ -471,8 +478,13 @@ pg_class WHERE relrowsecurity` for FORCE.
    -- The next and the bindings: for a backup or a list from before sql/1900.
    SELECT tenant_id, contact_id, purpose FROM awcms_telegram_engagement_consents
     WHERE action = 'opt_out' AND recorded_at > :since;
+   -- The next three: for a backup or a list from before sql/2200.
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
     WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_push_subscriptions
+    WHERE status = 'disabled' AND updated_at > :since;
+   SELECT tenant_id, lead_id, kind FROM awcms_crm_follow_up_stop_signals
+    WHERE recorded_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_bindings WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
@@ -502,7 +514,7 @@ pg_class WHERE relrowsecurity` for FORCE.
     WHERE created_at > :since ORDER BY created_at;
    ```
 
-   The queries do not cover removed push subscriptions,
+   The queries do not cover
    channel account disconnections, or anything that was deleted rather than marked.
 
    Step 7 takes away the passwords and second factors that were changed. The manual way,

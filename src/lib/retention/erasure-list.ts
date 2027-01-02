@@ -59,6 +59,23 @@ export type TelegramStopKind = (typeof TELEGRAM_STOP_KINDS)[number];
 export const isTelegramStopKind = (kind: string): kind is TelegramStopKind =>
   (TELEGRAM_STOP_KINDS as readonly string[]).includes(kind);
 
+/**
+ * A push subscription that ended (the subscription), a stopped CRM follow-up
+ * (the lead; a reply reaches the tasks of rules only) and a revoked Telegram bot
+ * endpoint (the endpoint).
+ */
+export const DELIVERY_STOP_KINDS = [
+  "push_subscription_removed",
+  "crm_follow_up_stopped",
+  "crm_follow_up_reply_stopped",
+  "telegram_bot_endpoint_revoked"
+] as const;
+
+export type DeliveryStopKind = (typeof DELIVERY_STOP_KINDS)[number];
+
+export const isDeliveryStopKind = (kind: string): kind is DeliveryStopKind =>
+  (DELIVERY_STOP_KINDS as readonly string[]).includes(kind);
+
 /** An opt-out or a restriction. Only the stop is listed, never its reversal. */
 export const STOP_KINDS = [
   "newsletter_unsubscribed",
@@ -68,7 +85,8 @@ export const STOP_KINDS = [
   "processing_restriction_requested",
   "processing_restriction_applied",
   ...SUPPRESSION_KINDS,
-  ...TELEGRAM_STOP_KINDS
+  ...TELEGRAM_STOP_KINDS,
+  ...DELIVERY_STOP_KINDS
 ] as const;
 
 export type StopKind = (typeof STOP_KINDS)[number];

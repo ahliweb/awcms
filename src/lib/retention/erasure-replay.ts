@@ -14,7 +14,9 @@
  * (ADR-0209): the old one is taken away. And of an opt-out or a processing
  * restriction (ADR-0210): `erased` then means stopped again. That includes an
  * entry of the e-mail or WhatsApp suppression list, put back under its hash, and
- * a Telegram opt-out or an ended staff chat binding, named by its record id.
+ * a Telegram opt-out or an ended staff chat binding, named by its record id,
+ * and a removed push subscription, a stopped CRM follow-up and a revoked
+ * Telegram bot endpoint.
  */
 import { listModules } from "../../modules";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
@@ -27,6 +29,10 @@ import {
 import { replayWhatsappConsentWithdrawal } from "../../modules/whatsapp-delivery/application/whatsapp-consent-replay";
 import { replayEmailSuppression } from "../../modules/email/application/suppression-directory";
 import { replayWhatsappSuppression } from "../../modules/whatsapp-delivery/application/whatsapp-suppression-replay";
+import { createCrmLeadPortAdapter } from "../../modules/crm-leads/application/crm-lead-port-adapter";
+import { replayFollowUpStop } from "../../modules/crm-follow-up/application/follow-up-stop-replay";
+import { replayPushSubscriptionRemoval } from "../../modules/push-delivery/application/subscription-directory";
+import { replayBotEndpointRevocation } from "../../modules/telegram-engagement/application/bot-directory";
 import { replayTelegramBindingEnd } from "../../modules/telegram-delivery/application/telegram-binding-replay";
 import { replayTelegramConsentWithdrawal } from "../../modules/telegram-engagement/application/consent-withdrawal-replay";
 import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
@@ -461,6 +467,26 @@ async function replayStop(
     "stopped" | "already" | "missing" | "held" | "held_withdrawn" | "manual";
 
   switch (kind) {
+    case "push_subscription_removed":
+      outcome = await replayPushSubscriptionRemoval(tx, tenantId, id);
+      break;
+    case "crm_follow_up_stopped":
+    case "crm_follow_up_reply_stopped":
+      outcome = await replayFollowUpStop(
+        tx,
+        tenantId,
+        actor,
+        id,
+        kind === "crm_follow_up_reply_stopped" ? "reply_received" : "manual",
+        {
+          occurredAt: new Date(entry.executedAt),
+          leads: createCrmLeadPortAdapter()
+        }
+      );
+      break;
+    case "telegram_bot_endpoint_revoked":
+      outcome = await replayBotEndpointRevocation(tx, tenantId, actor, id);
+      break;
     case "telegram_binding_ended":
       outcome = await replayTelegramBindingEnd(
         tx,
