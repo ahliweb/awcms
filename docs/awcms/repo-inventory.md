@@ -949,7 +949,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1042       |
+| `(root)`      | 1043       |
 | `e2e`         | 67         |
 | `integration` | 480        |
 | `unit`        | 2          |
