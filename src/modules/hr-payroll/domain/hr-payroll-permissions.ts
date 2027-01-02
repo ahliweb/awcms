@@ -95,6 +95,33 @@ export const HR_PAYROLL_GUARDS = {
       action: "read" as const
     }
   },
+  payslips: {
+    // Also the guard of the employee's own routes, widened by an ownership grant.
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "payslips",
+      action: "read" as const
+    },
+    export: {
+      moduleKey: "hr_payroll",
+      activityCode: "payslips",
+      action: "export" as const
+    }
+  },
+  payslipNotes: {
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "payslip_notes",
+      action: "create" as const
+    }
+  },
+  payslipAcknowledgements: {
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "payslip_acknowledgements",
+      action: "create" as const
+    }
+  },
   deductionTypes: {
     read: {
       moduleKey: "hr_payroll",

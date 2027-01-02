@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:ce0442ef01461562d68ff8d742f614afe775302cc490528d87d3b43ff76488a3 -->
+<!-- i18n-source-hash: sha256:b9ed4b4685cc43b9a6dfacc9e1b4ae8d2cfa453d8dbf432fc8c55fd041073e1d -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -629,7 +629,7 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   dengan delapan atau sebelas karakter. Ini menahan sebagian besar nomor rekening dan semua
   IBAN.
 - **Penghapusan adalah `retired_at` dengan kode alasan.** Tidak ada route yang menghapus baris.
-  Pemilik memutuskan pada 31 Desember 2026 berapa lama baris yang dipensiunkan disimpan: selama catatan penggajian yang memakainya, dan 180 hari untuk yang tidak pernah membayar siapa pun. **Yang 180 hari sudah dibangun** (`sql/1600`, job `hr-payroll:payout-accounts:purge`). Baris dihapus bila dipensiunkan 180 hari atau lebih dan tidak pernah membayar siapa pun: usulan yang tidak pernah disetujui, atau rekening yang tidak punya run berbaris kepegawaian itu yang disetujui sebelum ia dipensiunkan, kecuali run yang sudah dicatat dibayar atau dibatalkan sebelum rekening berlaku. Belum ada catatan yang menyebut rekening yang dipakai (#961), jadi semua baris lain disimpan, juga yang nyatanya tidak membayar siapa pun. Penahanan hukum atas tenant atau descriptor `hr_payroll`, atau pembatasan pemrosesan atas orang itu, mempertahankan baris. Basis data menanyakan hal yang sama pada setiap `DELETE`; role worker tidak memegang apa pun atas tabel dan hanya menerima jumlah, dari fungsi milik role `NOLOGIN` `awcms_payroll_retention`, yang hanya memegang kolom yang dibacanya dan satu `DELETE` (ADR-0175, amandemen 2027-01-02). Role web tidak bisa menghapus. Job menanyakan gerbang adendum penggajian lebih dulu dan tidak melakukan apa pun selama penggajian dimatikan. Job menulis baris audit yang hanya berisi jumlah. Baris yang sudah dihapus juga keluar dari pemeriksaan saat persetujuan: rekening baru dengan nomor yang sama tidak lagi dibandingkan dengannya, dan reveal atasnya tidak lagi menghalangi pengungkapnya menyetujui nomor itu. **Belum dibangun:** penghapusan rekening yang pernah, atau mungkin, membayar, bersama catatan penggajiannya (#1447).
+  Pemilik memutuskan pada 31 Desember 2026 berapa lama baris yang dipensiunkan disimpan: selama catatan penggajian yang memakainya, dan 180 hari untuk yang tidak pernah membayar siapa pun. **Yang 180 hari sudah dibangun** (`sql/1600`, job `hr-payroll:payout-accounts:purge`). Baris dihapus bila dipensiunkan 180 hari atau lebih dan tidak pernah membayar siapa pun: usulan yang tidak pernah disetujui, atau rekening yang tidak punya run berbaris kepegawaian itu yang disetujui sebelum ia dipensiunkan, kecuali run yang sudah dicatat dibayar atau dibatalkan sebelum rekening berlaku. Slip mencatat rekening yang disetujui saat ia diturunkan (#961); purge tidak membacanya, sehingga setiap baris lain tetap disimpan seperti sebelumnya, termasuk yang sebenarnya tidak membayar siapa pun. Penahanan hukum atas tenant atau descriptor `hr_payroll`, atau pembatasan pemrosesan atas orang itu, mempertahankan baris. Basis data menanyakan hal yang sama pada setiap `DELETE`; role worker tidak memegang apa pun atas tabel dan hanya menerima jumlah, dari fungsi milik role `NOLOGIN` `awcms_payroll_retention`, yang hanya memegang kolom yang dibacanya dan satu `DELETE` (ADR-0175, amandemen 2027-01-02). Role web tidak bisa menghapus. Job menanyakan gerbang adendum penggajian lebih dulu dan tidak melakukan apa pun selama penggajian dimatikan. Job menulis baris audit yang hanya berisi jumlah. Baris yang sudah dihapus juga keluar dari pemeriksaan saat persetujuan: rekening baru dengan nomor yang sama tidak lagi dibandingkan dengannya, dan reveal atasnya tidak lagi menghalangi pengungkapnya menyetujui nomor itu. **Belum dibangun:** penghapusan rekening yang pernah, atau mungkin, membayar, bersama catatan penggajiannya (#1447).
 - **Penambahan selalu menjawab `202` yang sama** dengan isi yang sama, tanpa id, juga bila
   rekeningnya sudah dikenal. Waktu jawabnya tidak dibuat sama. Baris audit menyebut apakah kepegawaian ini atau yang lain memilikinya. Satu rekening pada dua kepegawaian dicatat dan tidak ditolak; penyetuju diperingatkan, seperti di atas. Pemegang `read` tetap dapat melihat di daftar apakah
   muncul baris baru.
@@ -700,8 +700,9 @@ desimal di wire), dan satu cap aktor per transisi. `awcms_hr_payroll_run_lines`:
 `employer_contribution`, `withholding`), `amount`, `basis`, `rule_version_id`,
 ditambah **input non-pribadi** yang dipakai (menit kerja, jumlah unit) — tidak pernah
 salinan gaji di luar jumlah itu sendiri. `awcms_hr_payslips`: satu per kepegawaian
-per run, diturunkan saat finalisasi, **immutable**, `released_at` (pegawai
-melihatnya hanya setelah rilis), `acknowledged_at`. Rincian slip dibaca dari baris.
+per run, diturunkan saat finalisasi, **immutable**, `released_at` (distempel saat
+pembayaran dicatat; pegawai melihatnya sejak saat itu), `acknowledged_at` (bagian 7.6).
+Rincian slip dibaca dari baris.
 Slip reguler unik per `(tenant, period, employment)` selama belum di-reverse:
 pegawai dibayar sekali per periode per run reguler.
 
@@ -814,7 +815,8 @@ menjawab `409 RUN_PAYOUT_ACCOUNT_CHANGED`.
 - **Batas: jam dinding.** Aturan ini membandingkan stempel waktu server database
   (`clock_timestamp()`). Bila jam dimundurkan, atau failover jatuh ke server yang jamnya
   tertinggal, perubahan sesudah persetujuan bisa berstempel lebih awal dan luput.
-- **Belum dibangun:** rekening yang dipakai saat baris atau slip gaji dihitung (#961).
+- Slip mencatat rekening yang disetujui saat ia diturunkan (#961, bagian 7.6), bukan yang
+  dilihat perhitungan. Baris tidak mencatat rekening.
 
 **Perhitungan membaca kehadiran dan komisi sebagai snapshot**: ringkasan kehadiran
 (menit kerja dan lembur) dan akrual komisi payable dibaca **lewat dua port internal
@@ -1162,8 +1164,8 @@ punya route.**
 - Run yang dibatalkan atau dibalik mengembalikan bagiannya dari klaim. Baris yang sisanya
   tidak lagi benar harus diganti sebelum run dihitung atau disetujui.
 - **`recovery_remaining` adalah potret:** sisa pada saat baris itu ditulis. Yang masih terbuka
-  hari ini adalah jawaban `awcms_hr_payroll_claim_rest`, dan itulah yang dicetak slip gaji
-  (#961).
+  hari ini adalah jawaban `awcms_hr_payroll_claim_rest`, dan itulah yang ditampilkan slip
+  gaji (`claimOpenNow`, bagian 7.6).
 - **Run `off_cycle` dapat membayar orang yang sama untuk periode yang sama lagi**, juga selama
   masih ada klaim terbuka atasnya. Database menolaknya hanya untuk run reguler. Pembuatan run
   menjawab dengan peringatan `OTHER_RUN_IN_PERIOD` bila ada run `off_cycle` yang terlibat; ia
@@ -1359,6 +1361,75 @@ Approve, finalize, pay, dan reverse mensyaratkan faktor terdaftar dan step-up ya
 (ADR-0141 §6), juga untuk pengulangan `Idempotency-Key` yang sama. Penguncian periode
 mensyaratkan step-up yang baru dari orang yang punya faktor terdaftar (ADR-0141 §4).
 
+### 7.6 Slip gaji dan catatan perbaikan (#961)
+
+**Sudah dibangun (`sql/2000`, `sql/2001`): backend saja.** Tidak ada layar, dan modul tetap
+mati secara bawaan (ADR-0201).
+
+**Penurunan.** Finalisasi run reguler atau off-cycle menulis satu slip untuk setiap
+kepegawaian yang dibayar run itu, dalam transaksi yang sama. Database menghitung setiap total
+dari baris hidup run; tidak ada pemanggil yang menulis angka. Pembalikan tidak membayar siapa
+pun dan tidak menurunkan slip. Slip juga mencatat rekening pembayaran yang disetujui saat ia
+diturunkan (sebuah id, tidak pernah nomor, dan tidak ada route yang mengembalikannya).
+Penurunan adalah satu pernyataan berbasis himpunan per run.
+
+**Rilis.** Pencatatan pembayaran menstempel `released_at` dengan waktu pembayaran. Tidak ada
+langkah rilis dan tidak ada izin rilis. Run yang difinalkan sebelum `sql/2000` mendapat slipnya
+saat pembayarannya dicatat. **Run yang sudah dibayar tidak mendapat slip:** tidak ada
+backfill.
+
+**Immutability.** Hanya `released_at` dan `acknowledged_at` yang berubah, masing-masing sekali.
+Database menolak setiap perubahan lain, setiap delete, dan truncate.
+
+**Pembalikan.** Slip dari run yang sudah dibayar tetap terlihat setelah run dibalik dan
+menyatakannya (`runReversed`). Run yang dibalik sebelum dibayar tidak dapat dibayar lagi,
+sehingga slipnya tidak pernah dirilis.
+
+**Tampilan milik pegawai** (`GET /payslips?mine=true`, `GET /payslips/{id}`):
+
+- tidak memerlukan peran: login yang tertaut ke kepegawaian hidup membaca lewat ownership
+  grant;
+- hanya memuat slip yang sudah dirilis dari kepegawaian yang **saat ini** tertaut ke login
+  itu. Slip orang lain, slip yang belum dirilis, dan id yang tidak ada adalah `404` yang sama.
+  Setelah penautan ulang, riwayat mengikuti tautan, dan login lama kehilangannya;
+- menampilkan total (termasuk kontribusi pemberi kerja), setiap baris hidup (jenis, kode,
+  jumlah, dasar, menit kerja, unit, dan sisa terbuka dari kelebihan bayar yang diperhitungkan)
+  serta catatan perbaikan;
+- tidak menampilkan referensi bukti pembayaran, dasar hukum potongan, rekening pembayaran,
+  atau penulis catatan;
+- tidak dicatat sebagai pembacaan sensitif.
+
+**Membaca slip orang lain** memerlukan `payslips.read`, se-tenant: pemanggil yang dibatasi
+lingkup bisnis ditolak. Yang tampil adalah total dan catatan, tidak pernah baris
+(`run_lines.read`). Daftar slip satu run (`GET /payslips?runId=`) dan satu slip dicatat
+sebagai pembacaan sensitif (id dan hitungan) dalam transaksi yang sama.
+
+**Ekspor** (`GET /payslips/export?runId=`, `payslips.export`): total setiap slip dari satu run
+sebagai JSON, tanpa nama, rekening, atau baris. Setiap ekspor diaudit pada `warning`. Orang
+dengan faktor terdaftar memerlukan step-up yang baru. Slip melebihi batas satu run (1000)
+adalah `409 RUN_TOO_LARGE`, tidak pernah jawaban yang terpotong.
+
+**Catatan perbaikan** (`POST /payslips/{id}/notes`, `payslip_notes.create`). Slip tidak pernah
+ditulis ulang; catatan adalah perbaikannya (PP 33/2026 Pasal 71(4)). Catatan ditambahkan pada
+slip yang sudah dirilis, oleh orang yang tidak dibayar slip itu: 3 sampai 500 karakter dalam
+satu baris, paling banyak 20 per slip, append-only. Memerlukan `Idempotency-Key`, dan step-up
+yang baru dari orang dengan faktor terdaftar. Tanda terima dan baris audit memuat id, bukan
+teksnya. Batas 72 jam untuk perbaikan tidak ditegakkan oleh kode.
+
+**Pengakuan** (`POST /payslips/{id}/acknowledge`, `payslip_acknowledgements.create`): pegawai
+mengonfirmasi sekali; pengulangan menjawab dengan waktu pertama dan tidak menulis apa pun.
+
+**Tidak ada yang dikirim.** Tidak ada event, notifikasi, atau job slip gaji, dan tidak ada isi
+slip di log.
+
+**Batas dan hal terbuka:**
+
+- Pembatasan pemrosesan (ADR-0203) tidak ditanyakan oleh pembacaan ini, ekspor, atau catatan.
+- **Terbuka, belum diputuskan:** `hr_workforce.employments.assign` tidak mensyaratkan faktor
+  terdaftar, sehingga pemegangnya dapat menautkan ulang kepegawaian rekan ke login dengan
+  profil yang sama. Prasyarat yang dicatat pada #961 (tambahkan ke daftar enrolment ADR-0141,
+  atau catat risiko sisanya di ADR-0141 bagian 6) menunggu keputusan.
+
 ## 8. State machine
 
 ```
@@ -1442,6 +1513,7 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                                     | SELECT, INSERT (`sql/1460`); UPDATE (`sql/1530`; trigger hanya mengizinkan menandai baris dihapus, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
 | `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                             | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                                                         | internal     |
 | `awcms_hr_payslips`                   | slip gaji turunan immutable                                       | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                                                             | **sensitif** |
+| `awcms_hr_payslip_notes`              | catatan perbaikan slip, append-only                               | SELECT, INSERT                                                                                                                                        | **sensitif** |
 | `awcms_hr_payroll_run_events`         | log event run append-only                                         | SELECT, INSERT (oleh trigger run)                                                                                                                     | rahasia      |
 | `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana         | SELECT; irisan #960 berikutnya menambah INSERT                                                                                                        | **sensitif** |
 | `awcms_hr_pay_rule_sets`              | identitas set aturan dan elemennya                                | SELECT, INSERT                                                                                                                                        | internal     |
@@ -1531,7 +1603,9 @@ fasenya, diberikan ke **tidak ada** peran, dan sampai ke tenant yang sudah ada l
 | · runs                       | read (hanya pemegang seluruh tenant), create, **calculate** (tinggi, baru), **approve** (tinggi), **finalise** (tinggi), **pay** (tinggi, baru), **reverse** (tinggi), cancel (tinggi) | §7.5; header dan total, tanpa orang                                    |
 | · run_lines                  | read (hanya pemegang seluruh tenant)                                                                                                                                                   | gaji tiap pegawai; izin tersendiri (PS-06)                             |
 | · deduction_types            | read, create, **publish** (tinggi, juga menarik)                                                                                                                                       | dasar hukum; dua orang                                                 |
-| · payslips                   | read (**own**), **release** (tinggi)                                                                                                                                                   | pegawai melihat miliknya hanya setelah rilis                           |
+| · payslips                   | read (**own** lewat kepemilikan, tanpa peran), **export** (tinggi)                                                                                                                     | pegawai melihat miliknya setelah pembayaran; tanpa rilis               |
+| · payslip_notes              | create                                                                                                                                                                                 | tidak pernah pada slip sendiri                                         |
+| · payslip_acknowledgements   | create                                                                                                                                                                                 | hanya slip sendiri yang sudah dirilis                                  |
 | · rules                      | read, create (juga menyunting draf), **publish** (tinggi, perlu keputusan per run terdampak); **retire** (tinggi) belum dibangun                                                       | dua orang                                                              |
 | · sod_policy                 | read, **configure** (tinggi, resource baru; tak pernah dipegang bersama C, A, F, atau P)                                                                                               | §7.5, ADR-0136                                                         |
 
@@ -1582,6 +1656,8 @@ tidak pernah ikut ekspor. Uang dalam respons adalah string desimal; di log tidak
 | **setujui** run                                   | ya                                   | warning                                                                                 | pemeriksaan status                                                                           |
 | **finalisasi** run                                | ya                                   | warning                                                                                 | pemeriksaan status; kunci yang sama mengembalikan jawaban pertama, kunci lain mendapat `409` |
 | **bayar** run                                     | ya                                   | warning                                                                                 | pemeriksaan status; pembayaran unik per run                                                  |
+| catatan perbaikan slip                            | ya                                   | warning, hanya id                                                                       | kunci yang sama mengembalikan tanda terima pertama                                           |
+| pengakuan slip                                    | tidak (idempoten sendiri)            | info, sekali                                                                            | menjawab dengan waktu pertama                                                                |
 | **reverse** run                                   | ya                                   | critical untuk permintaannya, dan untuk run asli saat pembalikannya difinalkan          | sekali per run (unique index parsial)                                                        |
 | terbitkan versi aturan                            | ya                                   | warning                                                                                 | pemeriksaan status                                                                           |
 | buat set aturan, draf / sunting versi             | ya                                   | info                                                                                    | pemeriksaan status atas revisi                                                               |
@@ -1604,7 +1680,7 @@ _Kolom:_ # — Pernyataan — Mekanisme
   - Mekanisme: `ownershipGrant` untuk `attendance.read`, dihitung server dari `employment.tenant_user_id === ctx.tenantUserId`; hanya melebarkan, ABAC/tenant/SoD tetap menolak; decision log mencatat `ownership_grant:<reason>`.
 - **S2**
   - Pernyataan: Pegawai membaca **slip gaji miliknya yang sudah dirilis** dan tidak dapat membacanya sebelum rilis, maupun milik orang lain.
-  - Mekanisme: `ownershipGrant` pada `payslips.read` ditambah predikat status (`released_at IS NOT NULL`) pada kueri handler; tanpa atribut baru.
+  - Mekanisme: `ownershipGrant` pada `payslips.read` ditambah predikat status (`released_at IS NOT NULL`) pada kueri handler, yang juga terikat pada login pemanggil; tanpa atribut baru. Dibangun oleh #961 (bagian 7.6).
 - **S3**
   - Pernyataan: Pegawai clock-in untuk dirinya sendiri; pegawai yang sama tidak dapat mencatat kehadiran rekan kerja.
   - Mekanisme: `ownershipGrant` pada `attendance.create` terbatas pada kepegawaian sendiri; mencatat untuk orang lain membutuhkan kunci `attendance.create` yang tidak dimodifikasi.
@@ -1726,7 +1802,7 @@ deployment mencatat apa yang berbeda di sana.
   tetap bersamanya; sisa profil langsung dihapus. **Hari ini kodenya menganonimkan seluruh
   profil** (sikap ADR-0128 §7); mempertahankan bidang itu diputuskan, belum dibangun
   (#1447). Slip gaji adalah snapshot yang tidak ditulis ulang; catatan tambahan menjawab
-  permintaan perbaikan (#961). Perbaikan dilakukan, akses diberikan, dan pembatasan
+  permintaan perbaikan (#961, bagian 7.6). Perbaikan dilakukan, akses diberikan, dan pembatasan
   diterapkan dalam 72 jam (UU PDP Pasal 30, 32, 41); batas yang sama untuk jawaban atas
   permintaan lain adalah aturan proyek.
 - **Retensi.** Catatan payroll, pajak, dan komisi disimpan sampai 10 tahun setelah akhir
@@ -2314,7 +2390,7 @@ Dilacak di hilir pada `ahliweb/awcms-one` `docs/aw-business-platform-dor.md`. Pe
 > ADR-0138) terhadap prompt tinjauan keamanan di dokumen 12 (secret, autentikasi,
 > konteks tenant, ABAC default-deny, RLS, audit, idempotensi, masking, error
 > aman) dan tabel ancaman §13.1. **Belum ada kode payroll (kecuali tautan kepegawaian fase 1, PS-14), jadi tidak ada satu pun hasil
-> uji di sini. PS-14 adalah satu-satunya temuan yang sudah berkode: tautan fase 1 kini menolak tautan-diri ke kepegawaian orang lain, mewajibkan profil login cocok, dan memperlakukan penautan ulang sebagai `critical` dengan step-up kondisional bila ada riwayat (#979); hanya separuh slip gajinya (mencabut pemilik lama, `404` untuk slip pengguna lain) yang tersisa untuk #961.**
+> uji di sini. PS-14 adalah satu-satunya temuan yang sudah berkode: tautan fase 1 kini menolak tautan-diri ke kepegawaian orang lain, mewajibkan profil login cocok, dan memperlakukan penautan ulang sebagai `critical` dengan step-up kondisional bila ada riwayat (#979); paruh slip gajinya (mencabut pemilik lama, `404` pada slip pengguna lain) dibangun oleh #961 (bagian 7.6).**
 >
 > **#957 dan issue payroll berikutnya boleh dibangun dengan modul mati dan tanpa data
 > nyata (pemilik, 27 Desember 2026).** Tidak ada tenant yang boleh memakai payroll sebelum
@@ -2465,7 +2541,7 @@ _Kolom:_ Id — Keparahan — Temuan — Kontrol yang diwajibkan — Diimplement
   - Keparahan: Wajib
   - Temuan: **Penghapusan dan penukaran rekening.** Tabel hak istimewa memberi `awcms_app` DELETE pada rekening pembayaran: orang dalam menambah rekening, dibayar, menghapusnya, dan hanya baris audit yang tersisa. Mengganti rekening sesaat sebelum pembayaran adalah penipuan payroll standar dan tidak punya kontrol selain baris `warning`.
   - Kontrol yang diwajibkan: Penghapusan adalah stempel `retired_at` (retire lunak), penghapusan fisik hanya lewat `data_lifecycle`; slip/baris menyimpan `payout_account_id` yang dipakai saat dihitung; `pay` dan finalize menolak (atau menandai untuk tinjauan) run yang kepegawaiannya mengganti rekening setelah penghitungan yang disetujui; mengubah rekening orang lain diusulkan/dikonfirmasi dua aktor atau memberi tahu karyawan di luar jalur (tanpa detail rekening di pemberitahuan).
-  - Diimplementasikan oleh: #959, **sudah dibangun**: `retired_at`, dua aktor, tanpa DELETE kecuali purge rekening pensiun yang tidak pernah membayar siapa pun (`sql/1600`). #960, **sudah dibangun** (`sql/1470`): finalize dan pay menolak run yang kepegawaiannya mengganti rekening setelah persetujuan (§7.2). **#961, terbuka**: `payout_account_id` pada baris atau slip
+  - Diimplementasikan oleh: #959, **sudah dibangun**: `retired_at`, dua aktor, tanpa DELETE kecuali purge rekening pensiun yang tidak pernah membayar siapa pun (`sql/1600`). #960, **sudah dibangun** (`sql/1470`): finalize dan pay menolak run yang kepegawaiannya mengganti rekening setelah persetujuan (§7.2). #961, **sudah dibangun**: slip mencatat rekening yang disetujui saat ia diturunkan (bagian 7.6); baris tidak mencatatnya
 - **PS-13**
   - Keparahan: Wajib
   - Temuan: **Step-up bersyarat tidak bergigi tanpa pendaftaran.** Pemegang tanpa faktor MFA melakukan reveal, relax-SoD, approve, finalize, pay, reverse tanpa faktor kedua; "dapat ditegakkan lewat kebijakan MFA tenant" belum dibangun.

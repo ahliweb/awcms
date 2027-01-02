@@ -37,8 +37,9 @@
  *
  * The calculation of a regular run is proved in
  * `hr-payroll-run-calculation.integration.test.ts`. Here a calculated run is written by the
- * fixtures below, through the same triggers and as another person. Payslips are not
- * built (#961), so nothing here covers them.
+ * fixtures below, through the same triggers and as another person. Payslips (#961)
+ * are here for the guards of their routes only; what they hold and who sees them is
+ * in `hr-payroll-payslips.integration.test.ts`.
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */
@@ -166,6 +167,11 @@ import {
   GET as listRuns,
   POST as createRunRoute
 } from "../../src/pages/api/v1/hr-payroll/runs/index";
+import { POST as acknowledgePayslipRoute } from "../../src/pages/api/v1/hr-payroll/payslips/[id]/acknowledge";
+import { GET as payslipsRoute } from "../../src/pages/api/v1/hr-payroll/payslips/index";
+import { GET as payslipRoute } from "../../src/pages/api/v1/hr-payroll/payslips/[id]";
+import { GET as exportPayslipsRoute } from "../../src/pages/api/v1/hr-payroll/payslips/export";
+import { POST as payslipNoteRoute } from "../../src/pages/api/v1/hr-payroll/payslips/[id]/notes";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -1185,6 +1191,65 @@ const SURFACE: {
     success: 200,
     run: (token) => setPolicy(token, "relaxed")
   },
+  // Issue #961. An id nobody holds: what is proved here is who reaches the handler.
+  // `?mine=true` and the employee's own payslip are in the payslip test.
+  {
+    route: "payslips/index GET",
+    permission: "hr_payroll.payslips.read",
+    success: 404,
+    run: (token) =>
+      call(payslipsRoute, "GET", "payslips", token, {
+        query: `runId=${crypto.randomUUID()}`
+      })
+  },
+  {
+    route: "payslips/[id] GET",
+    permission: "hr_payroll.payslips.read",
+    success: 404,
+    run: (token) => {
+      const id = crypto.randomUUID();
+
+      return call(payslipRoute, "GET", `payslips/${id}`, token, { id });
+    }
+  },
+  {
+    route: "payslips/[id]/acknowledge POST",
+    permission: "hr_payroll.payslip_acknowledgements.create",
+    success: 404,
+    run: (token) => {
+      const id = crypto.randomUUID();
+
+      return call(
+        acknowledgePayslipRoute,
+        "POST",
+        `payslips/${id}/acknowledge`,
+        token,
+        { id }
+      );
+    }
+  },
+  {
+    route: "payslips/export GET",
+    permission: "hr_payroll.payslips.export",
+    success: 404,
+    run: (token) =>
+      call(exportPayslipsRoute, "GET", "payslips/export", token, {
+        query: `runId=${crypto.randomUUID()}`
+      })
+  },
+  {
+    route: "payslips/[id]/notes POST",
+    permission: "hr_payroll.payslip_notes.create",
+    success: 404,
+    run: (token) => {
+      const id = crypto.randomUUID();
+
+      return call(payslipNoteRoute, "POST", `payslips/${id}/notes`, token, {
+        id,
+        body: { note: "Invented correction." }
+      });
+    }
+  },
   {
     route: "runs/index GET",
     permission: "hr_payroll.runs.read",
@@ -1609,8 +1674,14 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       .data!.id as string;
     const before = await rowCounts();
 
+    // An employee's own payslip is theirs in every office (Issue #961). The two
+    // reads are confined on the branch that reads another person's.
+    const confinable = SURFACE.filter(
+      (entry) => entry.route !== "payslips/[id]/acknowledge POST"
+    );
+
     for (const caller of [assigned, scoped]) {
-      for (const entry of SURFACE) {
+      for (const entry of confinable) {
         const answer = await entry.run(
           caller.holderOf(entry.permission).token,
           proposal

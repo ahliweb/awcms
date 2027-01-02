@@ -130,7 +130,8 @@ describe("permissions", () => {
       "1390_awcms_hr_payout_account_permissions.sql",
       "1400_awcms_hr_payroll_run_lifecycle.sql",
       "1460_awcms_hr_payroll_reversal_calculation.sql",
-      "1511_awcms_hr_pay_rule_retire_permission.sql"
+      "1511_awcms_hr_pay_rule_retire_permission.sql",
+      "2001_awcms_hr_payroll_payslip_permissions.sql"
     ]
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
       .join("\n");
@@ -254,7 +255,59 @@ describe("permissions", () => {
     }
   });
 
-  test("every handler of every route refuses a caller confined to an office first", () => {
+  // Issue #961: the routes an employee uses for their own payslips. Their own pay is
+  // theirs in every office, so the confinement is on the branch that reads another
+  // person's; the next test holds them to that.
+  const OWN_PAYSLIP_ROUTES = [
+    "payslips/[id]/acknowledge.ts",
+    "payslips/[id].ts",
+    "payslips/index.ts"
+  ];
+
+  test("an employee's payslip route asks only for the caller's own, or refuses a confined caller first", () => {
+    const route = (file: string) =>
+      readFileSync(
+        `${REPO_ROOT}/src/pages/api/v1/hr-payroll/${file}`,
+        "utf8"
+      ).replace(/\s+/g, " ");
+    const confinement =
+      "const refused = await refuseScopeConfinedCaller( tx, { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now }, HR_PAYROLL_GUARDS.payslips.read ); if (refused) return refused;";
+    const before = (source: string, first: string, then: string) => {
+      expect(source.indexOf(first), first).toBeGreaterThan(0);
+      expect(source.indexOf(first), then).toBeLessThan(source.indexOf(then));
+    };
+
+    // Acknowledging reads and writes nothing but the caller's own.
+    const acknowledge = route("payslips/[id]/acknowledge.ts");
+
+    expect(acknowledge).toMatch(
+      /await acknowledgeOwnPayslip\( ?tx, tenantId, \{ actorTenantUserId: auth\.context\.tenantUserId,/
+    );
+    expect(acknowledge).not.toMatch(
+      /\b(getPayslip|listPayslipsOfRun|exportRunPayslips|addPayslipNote)\b/
+    );
+
+    const list = route("payslips/index.ts");
+
+    expect(list).toMatch(
+      /await listOwnPayslips\( ?tx, tenantId, auth\.context\.tenantUserId,/
+    );
+    expect(list).toContain("context.prepared.mine ? ownPayslipGrant(context)");
+    before(list, confinement, "await listPayslipsOfRun(");
+
+    const one = route("payslips/[id].ts");
+    const byRole =
+      "const byRole = await authorizeInTransaction( tx, tenantId, tokenHash, now, HR_PAYROLL_GUARDS.payslips.read ); if (!byRole.allowed) return payslipNotFound();";
+
+    expect(one).toMatch(
+      /await getOwnPayslip\( ?tx, tenantId, auth\.context\.tenantUserId,/
+    );
+    // Ownership opens the guard; another person's payslip asks the roles again.
+    before(one, byRole, confinement);
+    before(one, confinement, "await getPayslip(");
+  });
+
+  test("every other handler refuses a caller confined to an office first", () => {
     const root = "src/pages/api/v1/hr-payroll";
     let handlers = 0;
 
@@ -262,6 +315,8 @@ describe("permissions", () => {
       extensions: [".ts"],
       relativeTo: `${REPO_ROOT}/${root}`
     })) {
+      if (OWN_PAYSLIP_ROUTES.includes(file)) continue;
+
       const source = readFileSync(`${REPO_ROOT}/${root}/${file}`, "utf8");
 
       for (const part of source.split(/^export const (?=[A-Z]+\b)/m).slice(1)) {
@@ -451,7 +506,9 @@ describe("retention", () => {
       "awcms_hr_payroll_run_findings",
       "awcms_hr_payroll_run_lines",
       "awcms_hr_payroll_runs",
-      "awcms_hr_payroll_settings"
+      "awcms_hr_payroll_settings",
+      "awcms_hr_payslip_notes",
+      "awcms_hr_payslips"
     ]);
     expect(new Set(entries.map((entry) => entry.executionMode))).toEqual(
       new Set(["delegated"])

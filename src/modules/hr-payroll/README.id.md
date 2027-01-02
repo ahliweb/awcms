@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5a6ee446e67d1d60ea6720aec6a6550cf42a15019b3b093b9ec8da5de3189d8c -->
+<!-- i18n-source-hash: sha256:01da2f522574c27deccfcc77e15a39700c5d743fd3e590a3b401e5d57c882fa4 -->
 
 # `hr_payroll`
 
@@ -34,6 +34,8 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `awcms_hr_pay_rule_versions`          | ketentuan sebuah aturan, tiap versi bertanggal mulai sendiri                            |
 | `awcms_hr_payroll_rule_publications`  | revisi mana dari sebuah versi yang diterbitkan                                          |
 | `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final saat itu                             |
+| `awcms_hr_payslips`                   | satu slip per kepegawaian per run, diturunkan database; immutable                       |
+| `awcms_hr_payslip_notes`              | catatan perbaikan yang ditambahkan pada slip                                            |
 
 | Route (di bawah `/api/v1/hr-payroll`)                            | Izin                                                        |
 | ---------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -64,6 +66,11 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET /runs/{id}/calculation`                                     | `run_lines.read` (yang dipakai dan ditemukan)               |
 | `POST /runs/{id}/approve`, `/finalize`, `/pay`                   | `runs.approve`, `runs.finalise`, `runs.pay`                 |
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                              |
+| `GET /payslips?mine=true`, `GET /payslips/{id}` (milik sendiri)  | tanpa izin: kepemilikan slip yang dirilis                   |
+| `GET /payslips?runId=`, `/payslips/{id}` (orang lain)            | `payslips.read` (total dan catatan, diaudit)                |
+| `GET /payslips/export?runId=`                                    | `payslips.export` (diaudit, step-up)                        |
+| `POST /payslips/{id}/acknowledge`                                | `payslip_acknowledgements.create`                           |
+| `POST /payslips/{id}/notes`                                      | `payslip_notes.create`                                      |
 
 **Aturan gaji (#958).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
 menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, diterbitkan
@@ -97,7 +104,7 @@ atau terhitung: `domain/hr-payroll-run-calculation.ts` (murni, desimal eksak) da
 `application/hr-payroll-run-calculation-store.ts`. Gaji pokok, lalu aturan pendapatan, lalu
 sisanya. Yang belum pasti menjadi temuan, bukan baris, dan run bertemuan tidak disetujui.
 Bagian 7.3 desain memuat daftar temuan dan pertanyaan terbuka. **Belum ada:** run off-cycle,
-netting klaim, pengganti run yang dibalik (irisan #960 berikutnya), dan slip gaji (#961).
+netting klaim, dan pengganti run yang dibalik (irisan #960 berikutnya).
 Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
@@ -161,6 +168,13 @@ mengubah penolakan menjadi status yang tepat.
   pada `Idempotency-Key` yang diputar ulang. Baris audit pun tidak memuat jumlah.
 - **Worker tidak punya akses.** Job retensi melaporkan tabel ini sebagai tidak dihitung.
 
+**Slip gaji (#961, `sql/2000`, `sql/2001`).** Database menurunkannya saat run difinalkan dan
+merilisnya saat pembayaran dicatat; tidak ada langkah rilis. Hanya stempel rilis dan pengakuan
+yang pernah berubah. Run yang sudah dibayar sebelum `sql/2000` tidak punya slip. Pegawai
+membaca miliknya lewat login yang saat ini tertaut ke kepegawaiannya; milik orang lain adalah
+`404` tanpa `payslips.read`. Aturan, batas, dan pertanyaan terbuka soal `employments.assign`
+ada di bagian 7.6 desain.
+
 ## Batas yang perlu diketahui sebelum memakainya
 
 - **Dua syarat hanya dipegang route, bukan database.** Bahwa pembayaran menyebut perhitungan
@@ -173,7 +187,7 @@ mengubah penolakan menjadi status yang tepat.
 - **Penyetuju rekening pembayaran mengetik ulang nomornya** dan hanya melihat empat karakter
   terakhirnya. Siapa pun yang pernah membuka (reveal) nomor itu, lewat login mana pun, tidak boleh menyetujuinya, dan rekening yang juga membayar pengusul atau penyetuju tidak disetujui untuk karyawan lain (`docs/awcms/hr-payroll.id.md` bagian 7.1). Nomor yang salah dibatasi per login, bukan per rekening. Rekening yang
   dimiliki karyawan lain diperbolehkan setelah `acknowledgeSharedAccount`.
-- **Belum ada run yang mencatat rekening pembayaran** (#961). Finalize dan pay ditolak bila
+- **Slip gaji mencatat rekening pembayaran yang disetujui saat diturunkan; baris run tidak mencatatnya.** Finalize dan pay ditolak bila
   rekening pegawai yang dibayar run itu berubah setelah persetujuan (`sql/1470`,
   `docs/awcms/hr-payroll.id.md` bagian 7.2); run baru adalah jalan keluar hanya bila
   belum ada uang yang dikirim (bagian yang sama).

@@ -460,8 +460,9 @@ Known phase-1 posture:
   (`last_tenant_user_id`, `sql/228`) stays a re-link after an unlink; the
   `awcms_hr_employments_link_guard` trigger refuses a mismatched login in the
   database; and the `security:readiness` warning "Employment account links belong
-  to the employment's person" lists links made before the fix. Still open for #961: "released payslips"
-  join the history test, and the former owner is revoked from payslips there.
+  to the employment's person" lists links made before the fix. Since #961 a released payslip counts
+  as history for that step-up, and payslip ownership follows the current link, so the former login
+  loses access.
 - **`employments.read` is tenant-wide.** No `office` business scope bounds it
   in phase 1; per-office and per-manager reads (design-pack scenarios S4 and S6)
   need the scope adapter and a `manager_of` ownership reason, both later issues.

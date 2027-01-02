@@ -301,12 +301,7 @@ export type PendingPayrollRead = {
  */
 export const PENDING_PAYROLL_READS: Readonly<
   Record<string, PendingPayrollRead>
-> = {
-  "hr_payroll.payslips.read": {
-    issue: "#961",
-    reason: "payslips have their own issue"
-  }
-};
+> = {};
 
 /** What is wrong with a pending list. Empty means every entry is still needed. */
 export function checkPendingPayrollReads(
@@ -362,9 +357,11 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
     "scripts/data-lifecycle-table-coverage-check.ts":
       "a static registry of table NAMES with their retention rationale; it runs no query and reads no row (Issue #1077, M7: scripts are now scanned)",
     "src/modules/hr-workforce/application/hr-workforce-directory.ts":
-      "assignAccount runs a single EXISTS over the commission accrual ledger (status not paid or voided) to decide whether re-linking an employment's login needs the ADR-0141 step-up (Issue #1019). It returns one boolean, never a row, an amount, a rule or a status, so no accrual data reaches a caller or a response; the mutation itself is audited at critical with the before/after login ids",
+      "assignAccount runs a single EXISTS over the commission accrual ledger (status not paid or voided) and the released payslips to decide whether re-linking an employment's login needs the ADR-0141 step-up (Issue #1019, Issue #961). It returns one boolean, never a row, an amount, a rule or a status, so no accrual or payslip data reaches a caller or a response; the mutation itself is audited at critical with the before/after login ids",
     "scripts/lib/table-ownership-registry.ts":
       "a static registry of table NAMES mapped to the module that owns them, read by the tenant-FK catalogue gate (Issue #1747, G1). It is ownership metadata like data-lifecycle-table-coverage-check.ts: it imports no database client, runs no query and reads no row, so no accrual or transition data reaches any caller",
+    "src/modules/hr-payroll/application/hr-payroll-payslip-store.ts":
+      "the data-access layer of payslips (Issue #961). Its functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the operator routes and the export record the read, the employee's own routes are bound to the caller's login and to a released payslip, and a new caller is refused",
     "src/modules/hr-payroll/application/hr-payroll-compensation-store.ts":
       "the data-access layer of compensation (Issue #957). Its two reads and its two writes are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the GET routes record the read, the mutation routes return the masked receipt, and a new caller is refused",
     "src/modules/hr-payroll/application/hr-payroll-payout-store.ts":
@@ -636,6 +633,41 @@ export const PAYROLL_READ_FUNCTION_IMPORTS: readonly PayrollReadFunctionImport[]
           "own-only: an employee reading their own earnings (owner-reads-own, as payslips.read); the query is bound to the caller's login",
         "src/pages/admin/hr/my-commission.astro":
           "own-only: the employee's own-commission screen; the query is bound to the caller's login"
+      }
+    },
+    {
+      // Issue #961: any employee's payslip. The GET routes record the read.
+      source: "src/modules/hr-payroll/application/hr-payroll-payslip-store.ts",
+      functions: ["listPayslipsOfRun", "getPayslip"],
+      permission: "hr_payroll.payslips.read",
+      allowedImporters: [
+        "src/pages/api/v1/hr-payroll/payslips/index.ts",
+        "src/pages/api/v1/hr-payroll/payslips/[id].ts"
+      ]
+    },
+    {
+      source: "src/modules/hr-payroll/application/hr-payroll-payslip-store.ts",
+      functions: ["exportRunPayslips"],
+      permission: "hr_payroll.payslips.export",
+      allowedImporters: ["src/pages/api/v1/hr-payroll/payslips/export.ts"]
+    },
+    {
+      // Issue #961: the OWN-ONLY functions. The query joins the live employment
+      // linked to the caller's login and a released payslip, so there is no way
+      // to ask for another person's. The two GET routes serve both audiences and
+      // record every read that is not the owner's.
+      source: "src/modules/hr-payroll/application/hr-payroll-payslip-store.ts",
+      functions: ["listOwnPayslips", "getOwnPayslip", "acknowledgeOwnPayslip"],
+      permission: "hr_payroll.payslips.read",
+      allowedImporters: [
+        "src/pages/api/v1/hr-payroll/payslips/index.ts",
+        "src/pages/api/v1/hr-payroll/payslips/[id].ts",
+        "src/pages/api/v1/hr-payroll/payslips/[id]/acknowledge.ts"
+      ],
+      writePathFunctions: ["acknowledgeOwnPayslip"],
+      auditExemptImporters: {
+        "src/pages/api/v1/hr-payroll/payslips/[id]/acknowledge.ts":
+          "own-only: an employee acknowledging their own released payslip; it answers ids and times, no amount, and the query is bound to the caller's login"
       }
     },
     {

@@ -69,6 +69,8 @@ const CONFINED_REASON =
   "payroll_boundary: the caller is confined to a business scope";
 const LINES_READ = "hr_payroll.run_lines.read";
 const LINES_KIND = "sensitive_read.run_lines";
+/** Issue #961: payslips and their notes are read with one permission. */
+const PAYSLIPS_READ = "hr_payroll.payslips.read";
 /** Issue #959: withheld from every caller, whatever they hold, and named. */
 const PAYOUT_WITHHELD = {
   key: "hr_payroll.payout_accounts",
@@ -79,7 +81,9 @@ const SWITCHED_OFF =
 const PAY_SWITCHED_OFF = [
   { key: "hr_payroll.compensation", reason: SWITCHED_OFF },
   PAYOUT_WITHHELD,
-  { key: "hr_payroll.run_lines", reason: SWITCHED_OFF }
+  { key: "hr_payroll.run_lines", reason: SWITCHED_OFF },
+  { key: "hr_payroll.payslips", reason: SWITCHED_OFF },
+  { key: "hr_payroll.payslip_notes", reason: SWITCHED_OFF }
 ];
 
 type Envelope<T = unknown> = {
@@ -836,6 +840,14 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         {
           key: "hr_payroll.run_lines",
           reason: `payroll_boundary: the caller does not hold ${LINES_READ}`
+        },
+        {
+          key: "hr_payroll.payslips",
+          reason: `payroll_boundary: the caller does not hold ${PAYSLIPS_READ}`
+        },
+        {
+          key: "hr_payroll.payslip_notes",
+          reason: `payroll_boundary: the caller does not hold ${PAYSLIPS_READ}`
         }
       ]);
       expect(JSON.stringify(result.body)).not.toContain("43210");
@@ -932,7 +944,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
               WHERE p.id = rp.permission_id AND rp.role_id = ${roleId}
                 AND p.module_key = 'hr_payroll'
               RETURNING rp.role_id`) as unknown[];
-            expect(moved).toHaveLength(2);
+            expect(moved).toHaveLength(3);
             await tx`
               INSERT INTO awcms_access_policies
                 (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
@@ -948,7 +960,8 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         const caller = await seedCaller("confined", [
           EXPORT,
           PAY_READ,
-          LINES_READ
+          LINES_READ,
+          PAYSLIPS_READ
         ]);
         const key = nextKey();
         const before = await exportAs(caller.token, key);
@@ -967,7 +980,12 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
           expect(result.status).toBe(200);
           expect(payTable(result)).toBeUndefined();
           expect(lineTable(result)).toBeUndefined();
-          for (const table of ["compensation", "run_lines"]) {
+          for (const table of [
+            "compensation",
+            "run_lines",
+            "payslips",
+            "payslip_notes"
+          ]) {
             expect(result.body.data!.withheld).toContainEqual({
               key: `hr_payroll.${table}`,
               reason: CONFINED_REASON
@@ -988,10 +1006,17 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
             AND module_key = 'hr_payroll' AND decision = 'deny'
           GROUP BY 1, 2 ORDER BY 1`) as unknown[];
         expect(denied).toEqual(
-          ["compensation", "run_lines"].map((activity) => ({
+          (
+            [
+              ["compensation", 2],
+              // Two tables share the permission: payslips and their notes.
+              ["payslips", 4],
+              ["run_lines", 2]
+            ] as const
+          ).map(([activity, times]) => ({
             activity_code: activity,
             matched_policy: "business_scope_unresolved",
-            times: 2
+            times
           }))
         );
       });

@@ -748,8 +748,8 @@ async function recordLinkRefusal(
  *    before linking). Refused as `profile_mismatch`.
  * 3. **A re-link is not a first link.** Changing or removing an existing link
  *    is audited at `critical` with the before/after login UUIDs (no free
- *    text), and, when the employment already has attendance history (later also
- *    released payslips), requires the CONDITIONAL step-up: a holder with no
+ *    text), and, when the employment already has attendance history or a released
+ *    payslip, requires the CONDITIONAL step-up: a holder with no
  *    second factor is not locked out (ADR-0141 §4), and the audit row records
  *    which case applied. A first link stays `warning`; an employment that has
  *    EVER been linked (`last_tenant_user_id`) counts as re-linked, so
@@ -875,7 +875,8 @@ export async function assignAccount(
   let stepUp: StepUpState | "not_applicable" = "not_applicable";
 
   if (relink) {
-    // Phase 3 (#961) adds "released payslips" to this test. An UNSETTLED
+    // A released payslip is history (Issue #961, finding PS-14): whoever is
+    // linked next reads it. An UNSETTLED
     // commission accrual (anything not paid or voided) is history too (Issue
     // #1019): re-pointing the login of an employment that is still owed money
     // deserves a re-verification of the person doing it. That step-up is
@@ -888,6 +889,10 @@ export async function assignAccount(
       WHERE EXISTS (
         SELECT 1 FROM awcms_hr_attendance_events
         WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+      ) OR EXISTS (
+        SELECT 1 FROM awcms_hr_payslips
+        WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
+          AND released_at IS NOT NULL
       ) OR EXISTS (
         SELECT 1 FROM awcms_hr_commission_accruals
         WHERE tenant_id = ${tenantId} AND employment_id = ${employmentId}
