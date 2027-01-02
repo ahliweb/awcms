@@ -67,6 +67,8 @@ A **kind** can be refused a capability that its provider's cell allows (`denied`
 
 Every mutation except the OAuth start and callback requires `Idempotency-Key` (a keyed-HMAC request hash; the response is stored redacted). Every route refuses a machine credential (`403 INTERACTIVE_SESSION_REQUIRED`) and answers `503 CHANNEL_ACCOUNTS_DISABLED` unless the deployment enables the module.
 
+**Step-up to register and to disconnect (Issue #1154, owner decision 2 January 2027).** `POST accounts`, `POST accounts/{id}/disconnect`, `DELETE accounts/{id}` and `POST connections/{id}/revoke` ask a person who has an MFA factor for a fresh step-up (`403 STEP_UP_REQUIRED`, nothing written, also on an idempotent replay). It is the conditional rule of ADR-0141 section 4: a person with no factor is not refused and no enrolment is imposed. Delete and connection revoke are included because they also disconnect. The check runs after authorization, and the screens ask for the code in the form and keep what was typed.
+
 ## Per-account access
 
 Three layers, all default-deny: the tenant-wide permission; the **assignment** gate (by the account's explicit `access_mode`, below: an `assigned` account is visible and operable only to its assignees at the required kind, plus holders of `assignments.assign`); and **business-scope ABAC** (an account bound to a scope requires the caller to hold it, re-evaluated through the same chokepoint, so a deny policy and the decision log both apply). Connection break-glass belongs to the holder of the connection's scope and to the tenant administrator (`assignments.assign` as decided by the chokepoint, not derived from holding a scope; ADR-0148 amendment, #1215).

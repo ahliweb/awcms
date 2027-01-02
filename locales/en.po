@@ -10123,6 +10123,15 @@ msgstr ""
 msgid "Enter the current six-digit code, then replace the credential again."
 msgstr ""
 
+msgid "Enter the current six-digit code, then register the account again."
+msgstr ""
+
+msgid "Enter the current six-digit code, then disconnect the account again."
+msgstr ""
+
+msgid "Enter the current six-digit code, then revoke the authorization again."
+msgstr ""
+
 msgid "This tenant has more accounts than this screen loads. Showing the newest {count}. The provider and status filters cover every account; search covers only these. The API lists the rest."
 msgstr ""
 

@@ -18054,7 +18054,7 @@ An `assigned` account (the default) is listed only to its assignees and to holde
 - **operationId**: `createChannelAccount`
 - **Security**: bearerAuth + tenantHeader
 
-`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it. The provider's own answer is such a proof: a Facebook Page, Instagram, Threads, TikTok, YouTube or LinkedIn account whose `connectionId` holds an active grant for exactly this external id is `connected` at once (health reason `SUBJECT_VERIFIED`; Issue #2358). For a `conversation` connection that answer is required: one without a proven id is `422 CONNECTION_NOT_FOUND`; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
+`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it. The provider's own answer is such a proof: a Facebook Page, Instagram, Threads, TikTok, YouTube or LinkedIn account whose `connectionId` holds an active grant for exactly this external id is `connected` at once (health reason `SUBJECT_VERIFIED`; Issue #2358). For a `conversation` connection that answer is required: one without a proven id is `422 CONNECTION_NOT_FOUND`; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`. A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section 4; Issue #1154), also when a stored response is replayed.
 
 **Parameters**
 
@@ -18076,7 +18076,7 @@ An `assigned` account (the default) is listed only to its assignees and to holde
   - Description: Missing or invalid session.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **403**
-  - Description: Access denied by RBAC/ABAC.
+  - Description: `ACCESS_DENIED`, `INTERACTIVE_SESSION_REQUIRED` for a machine credential, or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh step-up.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
   - Description: `ACCOUNT_ALREADY_REGISTERED` (this tenant or another holds the external account) or `IDEMPOTENCY_CONFLICT`.
@@ -18141,7 +18141,7 @@ An unknown id, another tenant's id and an account the caller is not assigned to 
 - **operationId**: `deleteChannelAccount`
 - **Security**: bearerAuth + tenantHeader
 
-Refused while the account is `connected` or `degraded` (disconnect it first) and while it has child accounts. Erases the account's stored credential and releases its external id for re-registration. Terminal: the database refuses to un-delete. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`.
+Refused while the account is `connected` or `degraded` (disconnect it first) and while it has child accounts. Erases the account's stored credential and releases its external id for re-registration. Terminal: the database refuses to un-delete. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`. A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section 4; Issue #1154), also when a stored response is replayed.
 
 **Parameters**
 
@@ -18151,16 +18151,16 @@ Refused while the account is `connected` or `degraded` (disconnect it first) and
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Deleted.                                                                                                       | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | `ACCOUNT_STATE_INVALID`, `HAS_CHILD_ACCOUNTS` or `IDEMPOTENCY_CONFLICT`.                                       | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Deleted.                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED` (also a machine credential, which cannot write here), or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh step-up. | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | `ACCOUNT_STATE_INVALID`, `HAS_CHILD_ACCOUNTS` or `IDEMPOTENCY_CONFLICT`.                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                    | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                            | [`ApiError`](#standard-error-envelope) |
 
 ### `PUT /api/v1/channel-accounts/accounts/{id}/access-mode` — Choose who may see and operate the account.
 
@@ -18427,7 +18427,7 @@ HIGH-RISK: the permission is separately grantable and declares `requiresMfaEnrol
 - **operationId**: `disconnectChannelAccount`
 - **Security**: bearerAuth + tenantHeader
 
-The account becomes `revoked`, its OWN stored credential is hard-deleted and its webhook subscriptions are revoked. Effective on the next use: every capability check reads the status. When it was the last live account on its OAuth connection, the connection is revoked too and its token ciphertexts are deleted (`connectionRevoked`); a connection still serving another account is left alone (revoke the connection for that). Does not call the provider. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`.
+The account becomes `revoked`, its OWN stored credential is hard-deleted and its webhook subscriptions are revoked. Effective on the next use: every capability check reads the status. When it was the last live account on its OAuth connection, the connection is revoked too and its token ciphertexts are deleted (`connectionRevoked`); a connection still serving another account is left alone (revoke the connection for that). Does not call the provider. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`. A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section 4; Issue #1154), also when a stored response is replayed.
 
 **Parameters**
 
@@ -18437,16 +18437,16 @@ The account becomes `revoked`, its OWN stored credential is hard-deleted and its
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Disconnected.                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | `ACCOUNT_STATE_INVALID` (already disconnected) or `IDEMPOTENCY_CONFLICT`.                                      | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Disconnected.                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED` (also a machine credential, which cannot write here), or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh step-up. | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | `ACCOUNT_STATE_INVALID` (already disconnected) or `IDEMPOTENCY_CONFLICT`.                                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                    | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                            | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/channel-accounts/accounts/{id}/health` — The account's status and latest recorded health.
 
@@ -18585,7 +18585,7 @@ State, granted scopes, expiry, whether a credential is stored and whether an aut
 - **operationId**: `revokeChannelConnection`
 - **Security**: bearerAuth + tenantHeader
 
-The grant becomes `revoked` (terminal; the database refuses to undo it), every credential it held (access, refresh, an unexchanged authorisation code, the PKCE verifier) is cleared and its ciphertext deleted, and every account bound to it becomes `revoked`. Does not call the provider's revoke endpoint (the connector's job): the local half must not depend on the provider being reachable. High-risk, audited at `warning`. Break-glass: whoever holds the connection's business scope, or the tenant administrator (the holder of `assignments.assign`, decided by the access chokepoint; holding a business scope of one's own does not take that away), can always revoke it, so no account can veto a revocation. Anyone else needs `owner` authority over EVERY account bound to it (a connection with no account belongs to whoever started it); otherwise the answer is the same `404` as an unknown connection. `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`.
+The grant becomes `revoked` (terminal; the database refuses to undo it), every credential it held (access, refresh, an unexchanged authorisation code, the PKCE verifier) is cleared and its ciphertext deleted, and every account bound to it becomes `revoked`. Does not call the provider's revoke endpoint (the connector's job): the local half must not depend on the provider being reachable. High-risk, audited at `warning`. Break-glass: whoever holds the connection's business scope, or the tenant administrator (the holder of `assignments.assign`, decided by the access chokepoint; holding a business scope of one's own does not take that away), can always revoke it, so no account can veto a revocation. Anyone else needs `owner` authority over EVERY account bound to it (a connection with no account belongs to whoever started it); otherwise the answer is the same `404` as an unknown connection. `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`. A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section 4; Issue #1154), also when a stored response is replayed.
 
 **Parameters**
 
@@ -18595,16 +18595,16 @@ The grant becomes `revoked` (terminal; the database refuses to undo it), every c
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Revoked.                                                                                                       | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | `GRANT_STATE_INVALID` (already revoked) or `IDEMPOTENCY_CONFLICT`.                                             | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Revoked.                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED` (also a machine credential, which cannot write here), or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh step-up. | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | `GRANT_STATE_INVALID` (already revoked) or `IDEMPOTENCY_CONFLICT`.                                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                    | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                            | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/channel-accounts/connections/oauth/callback` — The provider's redirect target.
 

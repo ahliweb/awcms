@@ -190,7 +190,9 @@ paths:
         mode that takes none is
         refused by shape BEFORE the connection is looked up, so no answer
         depends on whether the id exists. `Idempotency-Key` required. Requires
-        `channel_accounts.accounts.create`.
+        `channel_accounts.accounts.create`. A person who has an MFA factor must also present a fresh step-up (`403
+        STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section
+        4; Issue #1154), also when a stored response is replayed.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -220,7 +222,14 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: >-
+            `ACCESS_DENIED`, `INTERACTIVE_SESSION_REQUIRED` for a machine
+            credential, or `STEP_UP_REQUIRED` for a person with an MFA factor
+            and no fresh step-up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
           description: >-
             `ACCOUNT_ALREADY_REGISTERED` (this tenant or another holds the
@@ -384,7 +393,9 @@ paths:
         first) and while it has child accounts. Erases the account's stored
         credential and releases its external id for re-registration. Terminal:
         the database refuses to un-delete. High-risk, audited at `warning`.
-        `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`.
+        `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`. A person who has an MFA factor must also present a fresh
+        step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional,
+        ADR-0141 section 4; Issue #1154), also when a stored response is replayed.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
@@ -414,7 +425,14 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: >-
+            `ACCESS_DENIED` (also a machine credential, which cannot write here),
+            or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh
+            step-up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -804,6 +822,9 @@ paths:
         serving another account is left alone (revoke the connection for that).
         Does not call the provider. High-risk, audited at `warning`.
         `Idempotency-Key` required. Requires `channel_accounts.accounts.revoke`.
+        A person who has an MFA factor must also present a fresh step-up (`403
+        STEP_UP_REQUIRED` otherwise, nothing written; conditional, ADR-0141 section
+        4; Issue #1154), also when a stored response is replayed.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
@@ -842,7 +863,14 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: >-
+            `ACCESS_DENIED` (also a machine credential, which cannot write here),
+            or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh
+            step-up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -2366,7 +2394,9 @@ paths:
         needs `owner` authority over EVERY account bound to it (a connection with
         no account belongs to whoever started it); otherwise the answer is the
         same `404` as an unknown connection. `Idempotency-Key` required. Requires
-        `channel_accounts.accounts.revoke`.
+        `channel_accounts.accounts.revoke`. A person who has an MFA factor must also present a fresh
+        step-up (`403 STEP_UP_REQUIRED` otherwise, nothing written; conditional,
+        ADR-0141 section 4; Issue #1154), also when a stored response is replayed.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
@@ -2400,7 +2430,14 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: >-
+            `ACCESS_DENIED` (also a machine credential, which cannot write here),
+            or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh
+            step-up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":

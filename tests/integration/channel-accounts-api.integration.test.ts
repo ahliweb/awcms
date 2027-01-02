@@ -44,6 +44,11 @@ import {
   generateSessionToken,
   hashSessionToken
 } from "../../src/lib/auth/session-token";
+import {
+  generateMachineCredentialToken,
+  hashMachineCredentialToken
+} from "../../src/lib/auth/machine-credential-token";
+import { toPostgresTextArray } from "../../src/modules/identity-access/application/machine-credential-directory";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
@@ -1306,6 +1311,190 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       for (const row of audit) {
         expect(`${row.attributes} ${row.message}`).not.toContain("warn-dev");
       }
+    });
+  });
+
+  // Issue #1154, owner decision 2027-01-02.
+  describe("step-up to register and to disconnect", () => {
+    const PERMISSIONS = [
+      "channel_accounts.accounts.read",
+      "channel_accounts.accounts.create",
+      "channel_accounts.accounts.revoke",
+      "channel_accounts.assignments.assign"
+    ];
+
+    async function snapshot(): Promise<string> {
+      const rows = (await admin()`
+        SELECT to_jsonb(t)::text AS row FROM awcms_channel_accounts t
+        UNION ALL
+        SELECT to_jsonb(t)::text FROM awcms_channel_provider_connections t
+        UNION ALL SELECT to_jsonb(t)::text FROM awcms_channel_secrets t
+        UNION ALL SELECT to_jsonb(t)::text FROM awcms_idempotency_keys t
+        UNION ALL
+        SELECT to_jsonb(t)::text FROM awcms_audit_events t
+        WHERE module_key = 'channel_accounts'
+      `) as { row: string }[];
+
+      return rows
+        .map(({ row }) => row)
+        .sort()
+        .join("\n");
+    }
+
+    async function seedConnected(): Promise<{
+      connectionId: string;
+      accountId: string;
+    }> {
+      const connection = (await admin()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state)
+        VALUES (${env.tenantId}, 'facebook', 'oauth2', 'active') RETURNING id
+      `) as { id: string }[];
+      const account = (await admin()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, connection_id, access_mode)
+        VALUES (${env.tenantId}, 'facebook', 'page', '10000042', 'Page',
+                'oauth2', ${connection[0]!.id}, 'tenant_wide') RETURNING id
+      `) as { id: string }[];
+
+      return { connectionId: connection[0]!.id, accountId: account[0]!.id };
+    }
+
+    const disconnect = (id: string, token: string, key?: string) =>
+      call(disconnectAccount, {
+        method: "POST",
+        path: `${BASE}/accounts/${id}/disconnect`,
+        params: { id },
+        token,
+        idempotencyKey: key
+      });
+    const remove = (id: string, token: string) =>
+      call(deleteAccount, {
+        method: "DELETE",
+        path: `${BASE}/accounts/${id}`,
+        params: { id },
+        token
+      });
+    const revoke = (id: string, token: string) =>
+      call(revokeConnection, {
+        method: "POST",
+        path: `${BASE}/connections/${id}/revoke`,
+        params: { id },
+        token
+      });
+
+    test("an enrolled person without a fresh step-up is refused to register, disconnect, delete and revoke, and nothing is written", async () => {
+      if (!handlerReady) return;
+
+      const pending = (await register("stepup-pending")).body.data!.id;
+      const { connectionId, accountId } = await seedConnected();
+      const noStepUp = await seedUser(env.tenantId, "su-none", PERMISSIONS, {
+        enrolled: true,
+        steppedUp: false
+      });
+      const expired = await seedUser(env.tenantId, "su-old", PERMISSIONS, {
+        enrolled: true,
+        steppedUp: true
+      });
+
+      await admin()`
+        UPDATE awcms_sessions SET stepped_up_at = now() - interval '1 day'
+        WHERE token_hash = ${hashSessionToken(expired.token)}
+      `;
+
+      const before = await snapshot();
+
+      for (const { token } of [noStepUp, expired]) {
+        for (const response of [
+          await register("stepup-new", token),
+          await disconnect(accountId, token),
+          await remove(pending, token),
+          await revoke(connectionId, token)
+        ]) {
+          expect(response.status).toBe(403);
+          expect(
+            (response.body as { error?: { code: string } }).error?.code
+          ).toBe("STEP_UP_REQUIRED");
+        }
+      }
+
+      expect(await snapshot()).toBe(before);
+    });
+
+    test("with a fresh step-up they succeed, and a replay after it expired is refused", async () => {
+      if (!handlerReady) return;
+
+      const pending = (await register("stepup-pending")).body.data!.id;
+      const { connectionId, accountId } = await seedConnected();
+      const fresh = await seedUser(env.tenantId, "su-fresh", PERMISSIONS, {
+        enrolled: true,
+        steppedUp: true
+      });
+      const key = nextKey();
+
+      expect((await register("stepup-new", fresh.token)).status).toBe(201);
+      expect((await disconnect(accountId, fresh.token, key)).status).toBe(200);
+      expect((await remove(pending, fresh.token)).status).toBe(200);
+
+      const other = await seedConnectedAgain(connectionId);
+
+      expect((await revoke(other, fresh.token)).status).toBe(200);
+
+      await admin()`
+        UPDATE awcms_sessions SET stepped_up_at = now() - interval '1 day'
+        WHERE token_hash = ${hashSessionToken(fresh.token)}
+      `;
+
+      expect((await disconnect(accountId, fresh.token, key)).status).toBe(403);
+    });
+
+    /** A second active connection: disconnecting its last account ended the first. */
+    async function seedConnectedAgain(previous: string): Promise<string> {
+      const rows = (await admin()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state)
+        VALUES (${env.tenantId}, 'instagram', 'oauth2', 'active') RETURNING id
+      `) as { id: string }[];
+
+      expect(rows[0]!.id).not.toBe(previous);
+
+      return rows[0]!.id;
+    }
+
+    test("a machine credential cannot register or disconnect, and nothing is written", async () => {
+      if (!handlerReady) return;
+
+      const id = (await register("stepup-machine")).body.data!.id;
+      const person = await seedUser(env.tenantId, "su-machine", PERMISSIONS);
+      const token = generateMachineCredentialToken(env.tenantId);
+
+      await admin()`
+        INSERT INTO awcms_machine_credentials
+          (tenant_id, tenant_user_id, name, token_hash, allowed_permission_keys,
+           allowed_write_actions, allowed_ip_cidrs, expires_at,
+           created_by_tenant_user_id)
+        VALUES (
+          ${env.tenantId}, ${person.tenantUserId}, 'channel writer',
+          ${hashMachineCredentialToken(token)},
+          ${toPostgresTextArray(PERMISSIONS)}::text[],
+          ${toPostgresTextArray(["create"])}::text[],
+          ${toPostgresTextArray(["127.0.0.0/8", "::1/128"])}::text[],
+          now() + interval '7 days', ${person.tenantUserId}
+        )
+      `;
+
+      const before = await snapshot();
+
+      for (const response of [
+        await register("stepup-by-machine", token),
+        await disconnect(id, token),
+        await remove(id, token)
+      ]) {
+        expect(response.status).toBe(403);
+      }
+
+      expect(await snapshot()).toBe(before);
     });
   });
 

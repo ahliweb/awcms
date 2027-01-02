@@ -9,6 +9,7 @@ import {
   commonRefusal,
   loadAuthorizedAccount,
   readIdempotencyKey,
+  requireConditionalStepUp,
   runIdempotent
 } from "../../../../../../modules/channel-accounts/application/channel-accounts-route-support";
 import { defaultSecretStore } from "../../../../../../modules/channel-accounts/application/secret-store";
@@ -27,7 +28,8 @@ type Prepared = { id: string; idempotencyKey: string };
  * connection still serving another account is left alone (revoke the
  * connection for that). It does not call the provider (revoking at the provider
  * is the connector's job). High-risk: audited at `warning`, `Idempotency-Key`
- * required.
+ * required, and a person with an MFA factor must present a fresh step-up
+ * (`403 STEP_UP_REQUIRED`, conditional; Issue #1154).
  */
 export const POST = defineTenantRoute<Prepared>({
   workClass: "interactive",
@@ -58,6 +60,10 @@ export const POST = defineTenantRoute<Prepared>({
     );
 
     if ("denied" in loaded) return loaded.denied;
+
+    const stepUp = await requireConditionalStepUp(context);
+
+    if (stepUp) return stepUp;
 
     return runIdempotent(
       tx,

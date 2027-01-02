@@ -16,6 +16,7 @@ import {
   loadAuthorizedAccount,
   readIdempotencyKey,
   readValidatedBody,
+  requireConditionalStepUp,
   runIdempotent
 } from "../../../../../../modules/channel-accounts/application/channel-accounts-route-support";
 import { defaultSecretStore } from "../../../../../../modules/channel-accounts/application/secret-store";
@@ -158,6 +159,8 @@ type DeletePrepared = { id: string; idempotencyKey: string };
  * and while it still has child accounts. Erases the account's stored credential
  * and releases its external id for re-registration. High-risk: audited at
  * `warning`. Terminal: a deleted account is not restored (the database refuses).
+ * A person with an MFA factor must present a fresh step-up (`403
+ * STEP_UP_REQUIRED`, conditional; Issue #1154).
  */
 export const DELETE = defineTenantRoute<DeletePrepared>({
   workClass: "interactive",
@@ -188,6 +191,12 @@ export const DELETE = defineTenantRoute<DeletePrepared>({
     );
 
     if ("denied" in loaded) return loaded.denied;
+
+    // Deleting also ends the account and erases its credential, so it must not
+    // be a way around the step-up of `disconnect` (Issue #1154).
+    const stepUp = await requireConditionalStepUp(context);
+
+    if (stepUp) return stepUp;
 
     return runIdempotent(
       tx,

@@ -1069,6 +1069,25 @@ function scopeText(scope: { type: string; id: string } | null): string {
                     )}
                   </p>
                 </div>
+                <div class="admin-field" id="channel-register-stepup" hidden>
+                  <label for="channel-register-stepup-code">
+                    {t("Authenticator code")}
+                  </label>
+                  <input
+                    id="channel-register-stepup-code"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="12"
+                    spellcheck="false"
+                    aria-describedby="channel-register-stepup-hint"
+                  />
+                  <p class="admin-field-hint" id="channel-register-stepup-hint">
+                    {t(
+                      "Enter the current six-digit code, then register the account again."
+                    )}
+                  </p>
+                </div>
                 <div>
                   <button type="submit" class="btn btn-primary">
                     {t("Register account")}
@@ -1102,6 +1121,13 @@ function scopeText(scope: { type: string; id: string } | null): string {
                 )}
                 data-scope-refused={t(
                   "That business scope does not exist in this tenant."
+                )}
+                data-step-up-prompt={t(
+                  "Enter the current six-digit code from your authenticator app to confirm."
+                )}
+                data-code-invalid={t("That code is not valid. Try again.")}
+                data-code-locked={t(
+                  "Too many wrong codes. Wait before trying again."
                 )}
                 data-already-registered={t(
                   "This external account is already registered."
