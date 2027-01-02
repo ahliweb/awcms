@@ -3931,15 +3931,15 @@ Deactivating a node takes effect immediately: every HMAC sync endpoint already r
 
 **Responses**
 
-| Status | Description                                                                                                                                                               | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Sync node updated.                                                                                                                                                        | object                                 |
-| 400    | Validation error.                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | SYNC_NODE_HAS_NO_KEY (a node registered by a request after ADR-0200 slice 3 is activated only once it has its own key), SYNC_NODE_CODE_IMMUTABLE or SYNC_NODE_CODE_TAKEN. | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                    | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | Sync node updated.                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | SYNC_NODE_HAS_NO_KEY (a node registered by a request after ADR-0200 slice 3 is activated only once it has its own key, and activating it ends its use of the shared secret), SYNC_NODE_CODE_IMMUTABLE or SYNC_NODE_CODE_TAKEN. | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/sync/nodes/{id}/keys` — List the key metadata of a sync node. No key is ever returned.
 

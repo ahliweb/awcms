@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:8f112ff0c5e2a3495fd2c39e6907c4ab1a988d491afe5ebd0c55600dcfc8ad4f -->
+<!-- i18n-source-hash: sha256:404f324ba3816775e8bc6268d6b182aa23777fcb986ce906b70beb80e5fc987d -->
 
 # AWCMS — Project State & Continuation
 
@@ -139,7 +139,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Migrasi                            | **540** (`sql/001`–`1801`)                                                                                                   | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0211** (`0000` = template; status ADR tertinggi: **Accepted**)                                                    | `ls docs/adr/`                                                                          |
 | Layar admin                        | **112** berkas `.astro` di `src/pages/admin/`; **2 dari 41** modul tanpa `navigation:` (`hr-payroll`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **147** (88.192 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **147** (88.185 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **86** di rantai `bun run check`                                                                                             | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.45.0**                                                   | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
@@ -7838,7 +7838,7 @@ NULL`, jadi pencarian publik untuk page **selalu** nol baris — di atas index
 
 ## 6. Jebakan yang tak terlihat dari kode (baca sebelum menyentuh area terkait)
 
-- **Posture standar keluarga: editor dan aksi baris adalah TARGET, belum terpenuhi** ([ADR-0198](adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)). Standar editor internal (DL-203, TipTap) dan standar aksi baris (DL-204, ikon dengan tooltip) diadopsi hanya sebagai target; kode masih memakai editor `contenteditable`, keputusan lama menolak TipTap tetap berlaku, dan tiap perubahan kode butuh ADR-nya sendiri. Aksi baris ikon diizinkan hanya menurut ADR-0211 (yang mengubah aturan 8 UX); hanya daftar pos, halaman, dan lembaga yang sudah berpindah. Jangan menambah TipTap sendiri, dan jangan mengklaim kepatuhan. Keamanan terpadu (DL-202) adalah usulan hulu non-normatif dan tidak diadopsi.
+- **Posture standar keluarga: editor dan aksi baris adalah TARGET, belum terpenuhi** ([ADR-0198](adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)). Standar editor internal (DL-203, TipTap) dan standar aksi baris (DL-204, ikon dengan tooltip) diadopsi hanya sebagai target; kode masih memakai editor `contenteditable`, keputusan lama menolak TipTap tetap berlaku, dan tiap perubahan kode butuh ADR-nya sendiri. Aksi baris ikon diizinkan hanya menurut ADR-0211 (yang mengubah aturan 8 UX); hanya daftar pos, halaman, lembaga, iklan, beranda, taksonomi, dan tampilan yang sudah berpindah. Jangan menambah TipTap sendiri, dan jangan mengklaim kepatuhan. Keamanan terpadu (DL-202) adalah usulan hulu non-normatif dan tidak diadopsi.
 - **Migration terapan itu immutable**: edit `sql/NNN` yang sudah jalan (bahkan komentar)
   memblokir `db:migrate` di deployment jalan — koreksi lewat migration baru.
 - **RLS `ENABLE` tanpa `FORCE` itu inert** untuk table owner; wajib `FORCE` +

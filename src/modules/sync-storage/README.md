@@ -121,8 +121,11 @@ An administrator issues the keys (slice 3, see "Admin surfaces").
 - `awcms_app` cannot select `ciphertext`; it calls
   `awcms_sync_node_keys_live(tenant, node_code)` (`sql/1560`).
 - A node that registers itself is activated only once it has its own key (`409
-SYNC_NODE_HAS_NO_KEY`). Nodes from before slice 3 are not affected. **A
-  deployment without a key ring cannot activate a newly registered node.**
+SYNC_NODE_HAS_NO_KEY`), and activating it moves it to `node-v2`, so the
+  shared secret stops working for it at once. Nodes from before slice 3 are not
+  affected. **Activating a newly registered node needs all of:** the key ring,
+  `AUTH_MFA_ENABLED=true`, an enrolled MFA factor for the person who issues the
+  key, and the permissions backfill (see "Admin surfaces").
 
 ### Signature versions (security advisory GHSA-c972-3q5p-g3h4)
 

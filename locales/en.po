@@ -15743,6 +15743,10 @@ msgstr ""
 msgid "Deactivate {code}? It stops syncing immediately. Its queued objects and past conflicts are kept."
 msgstr ""
 
+#: src/pages/admin/sync.astro
+msgid "This node needs its own key before it can be activated. Issue one through the API."
+msgstr ""
+
 msgid "Could not update the node. Please try again."
 msgstr ""
 

@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "7e97398ba5922fec6ca9a276fac7d4ece32c57542dfffd307f99641d845b198b",
-  "contentSha256": "d3ad5f3e593fae040cd809ad5b91921d896854afafe572afb2894b7472a41ce5",
+  "contractSha256": "8a8f380660d441d76ed513f22d0fa6ffd25a31fb07ede015c6987e69bf508fce",
+  "contentSha256": "e0c5a01003c80f17fe509006dfd72dc30892c66b68a82e5a918c8e59b5e1b60e",
   "summary": {
     "operations": 861,
     "fixtures": 2256,
@@ -46052,6 +46052,7 @@
           "value": {
             "success": true,
             "data": {
+              "authScheme": "node-v2",
               "keys": []
             }
           }
@@ -46141,7 +46142,8 @@
             "data": {
               "nodeId": "3f6a1c1e-1111-4222-8333-444455556666",
               "keyId": "5a6b7c8d-1111-4222-8333-444455556666",
-              "revoked": true
+              "revoked": true,
+              "authScheme": "node-v2"
             }
           }
         },

@@ -217,6 +217,42 @@ export async function activationRefusal(
 }
 
 /**
+ * ADR-0200, owner decision 2027-01-02: activating a node that registered itself
+ * ends its use of the shared secret in the same UPDATE, so that nobody who
+ * holds that secret can speak for the node before its key is first used.
+ * Returns whether the scheme was moved.
+ */
+export async function activateSyncNode(
+  tx: Bun.SQL,
+  actor: SyncNodeAdminActor,
+  node: AdminNodeRow
+): Promise<void> {
+  const move =
+    node.status !== "active" &&
+    node.registration === "self" &&
+    node.auth_scheme === "shared";
+
+  await tx`
+    UPDATE awcms_sync_nodes
+    SET status = 'active',
+        auth_scheme = CASE WHEN ${move} THEN 'node-v2' ELSE auth_scheme END,
+        updated_at = now()
+    WHERE tenant_id = ${actor.tenantId} AND id = ${node.id}
+  `;
+
+  if (!move) return;
+
+  await audit(tx, actor, {
+    action: "node_auth_scheme_raised",
+    nodeId: node.id,
+    severity: "warning",
+    message:
+      "A sync node was activated and now signs only with its own key (node-v2).",
+    attributes: { previousScheme: node.auth_scheme, scheme: "node-v2" }
+  });
+}
+
+/**
  * A code may be changed only to repair one that cannot sign version 3
  * (non printable ASCII); the keys are bound to the node id and stay valid.
  */
@@ -270,13 +306,13 @@ export async function listSyncNodeKeys(
   tx: Bun.SQL,
   tenantId: string,
   nodeId: string
-): Promise<SyncNodeKeyView[] | null> {
-  const node = await tx`
-    SELECT 1 FROM awcms_sync_nodes
+): Promise<{ authScheme: string; keys: SyncNodeKeyView[] } | null> {
+  const node = (await tx`
+    SELECT auth_scheme FROM awcms_sync_nodes
     WHERE tenant_id = ${tenantId} AND id = ${nodeId}
-  `;
+  `) as { auth_scheme: string }[];
 
-  if (node.length === 0) return null;
+  if (!node[0]) return null;
 
   const rows = (await tx`
     SELECT id, overlap_days, created_at, created_by, first_used_at,
@@ -287,7 +323,7 @@ export async function listSyncNodeKeys(
     LIMIT 100
   `) as Record<string, unknown>[];
 
-  return rows.map((row) => ({
+  const keys = rows.map((row) => ({
     keyId: String(row.id),
     overlapDays: Number(row.overlap_days),
     createdAt: row.created_at as Date,
@@ -299,6 +335,8 @@ export async function listSyncNodeKeys(
     revokedBy: (row.revoked_by as string | null) ?? null,
     revokeReason: (row.revoke_reason as string | null) ?? null
   }));
+
+  return { authScheme: node[0].auth_scheme, keys };
 }
 
 /**
@@ -391,7 +429,10 @@ export async function revokeSyncNodeKey(
   nodeId: string,
   keyId: string,
   reason: string
-): Promise<Response | { nodeId: string; keyId: string; revoked: true }> {
+): Promise<
+  | Response
+  | { nodeId: string; keyId: string; revoked: true; authScheme: string }
+> {
   const rows = await tx`
     UPDATE awcms_sync_node_keys
     SET revoked_at = now(), revoked_by = ${actor.tenantUserId},
@@ -425,7 +466,12 @@ export async function revokeSyncNodeKey(
     attributes: { keyId, reason }
   });
 
-  return { nodeId, keyId, revoked: true };
+  const node = (await tx`
+    SELECT auth_scheme FROM awcms_sync_nodes
+    WHERE tenant_id = ${actor.tenantId} AND id = ${nodeId}
+  `) as { auth_scheme: string }[];
+
+  return { nodeId, keyId, revoked: true, authScheme: node[0]!.auth_scheme };
 }
 
 /**

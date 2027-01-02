@@ -460,6 +460,52 @@ suite("ADR-0200 slice 3: sync nodes and their keys", () => {
     ).toBe(200);
   });
 
+  test("activation ends the shared secret, even while the key is unused or revoked", async () => {
+    await withShared("self-closed");
+
+    const node = await nodeRow("self-closed");
+    const { keyId } = (await issue(world.operator, node.id)).body.data;
+
+    expect(
+      (await patch(world.operator, node.id, { status: "active" })).status
+    ).toBe(200);
+    expect((await nodeRow("self-closed")).auth_scheme).toBe("node-v2");
+
+    const refused = { status: 401, code: "SYNC_NODE_KEY_REQUIRED" };
+
+    expect(await withShared("self-closed")).toEqual(refused);
+
+    const revoked = await revoke(world.revoker, node.id, keyId);
+
+    expect(revoked.body.data.authScheme).toBe("node-v2");
+    expect((await list(world.operator, node.id)).body.data.authScheme).toBe(
+      "node-v2"
+    );
+    expect(await withShared("self-closed")).toEqual(refused);
+
+    const audits = await admin()`
+      SELECT 1 FROM awcms_audit_events
+      WHERE action = 'node_auth_scheme_raised' AND resource_id = ${node.id}
+    `;
+
+    expect(audits).toHaveLength(1);
+  });
+
+  test("the database keeps a created node off the shared secret", async () => {
+    const id = await newNode("checked");
+    let code: unknown;
+
+    try {
+      await admin()`
+        UPDATE awcms_sync_nodes SET auth_scheme = 'shared' WHERE id = ${id}
+      `;
+    } catch (error) {
+      code = (error as { errno?: unknown }).errno;
+    }
+
+    expect(code).toBe("23514");
+  });
+
   test("a node from before this change is activated without a key", async () => {
     const rows = (await admin()`
       INSERT INTO awcms_sync_nodes

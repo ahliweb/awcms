@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a140ca3e4bb0b5cfe5ab74522da449e678ff854fa1d0b20e527d72ee1fd89af2 -->
+<!-- i18n-source-hash: sha256:8ee96a90ecc5a6a2dc03862197c5229b429bd2339c467c8563c0dc366e4df1f5 -->
 
 # Sync Storage
 
@@ -130,9 +130,11 @@ Administrator menerbitkan kuncinya (slice 3, lihat "Permukaan admin").
 - `awcms_app` tidak bisa men-`SELECT` `ciphertext`; ia memanggil
   `awcms_sync_node_keys_live(tenant, node_code)` (`sql/1560`).
 - Node yang mendaftar sendiri hanya diaktifkan setelah punya kunci sendiri
-  (`409 SYNC_NODE_HAS_NO_KEY`). Node dari sebelum slice 3 tidak terdampak.
-  **Deployment tanpa ring kunci tidak bisa mengaktifkan node yang baru
-  mendaftar.**
+  (`409 SYNC_NODE_HAS_NO_KEY`), dan pengaktifan memindahkannya ke `node-v2`,
+  sehingga rahasia bersama langsung tidak berlaku baginya. Node dari sebelum
+  slice 3 tidak terdampak. **Mengaktifkan node yang baru mendaftar memerlukan
+  semuanya:** ring kunci, `AUTH_MFA_ENABLED=true`, faktor MFA yang terdaftar
+  bagi orang yang menerbitkan kunci, dan backfill izin (lihat "Permukaan admin").
 
 ### Versi tanda tangan (advisory keamanan GHSA-c972-3q5p-g3h4)
 

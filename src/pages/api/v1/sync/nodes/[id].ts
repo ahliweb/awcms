@@ -15,6 +15,7 @@ import {
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { validateUpdateSyncNodeInput } from "../../../../../modules/sync-storage/domain/node-management";
 import {
+  activateSyncNode,
   activationRefusal,
   lockSyncNode,
   renameSyncNodeCode,
@@ -109,7 +110,13 @@ export const PATCH: APIRoute = async ({ request, cookies, params }) => {
       if (refused) return refused;
     }
 
-    if (input.status !== undefined) {
+    if (input.status === "active") {
+      await activateSyncNode(
+        tx,
+        { tenantId, tenantUserId: auth.context.tenantUserId },
+        node
+      );
+    } else if (input.status !== undefined) {
       await tx`
         UPDATE awcms_sync_nodes
         SET status = ${input.status}, updated_at = now()

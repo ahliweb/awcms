@@ -186,6 +186,9 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
   });
 
   test("the web role inserts only the columns of a new key and deletes nothing", async () => {
+    // Its own node, so that the key it adds is not a second key of node-a.
+    const other = await seedNode(TENANT_A, "node-insert");
+
     expect(
       await sqlState(() =>
         asApp(TENANT_A, async (tx) => {
@@ -193,7 +196,7 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
             INSERT INTO awcms_sync_node_keys
               (id, tenant_id, node_id, slot, ciphertext, ring_key_id,
                created_by, retire_at)
-            VALUES (${crypto.randomUUID()}, ${TENANT_A}, ${node}, 2,
+            VALUES (${crypto.randomUUID()}, ${TENANT_A}, ${other}, 1,
                     ${CIPHERTEXT}, 'n1', ${actor}, now())
           `;
         })
@@ -202,7 +205,7 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
     expect(
       await sqlState(() =>
         asApp(TENANT_A, async (tx) => {
-          await insertKey(tx, node, 2);
+          await insertKey(tx, other, 1);
         })
       )
     ).toBeNull();
@@ -211,6 +214,85 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
         asApp(TENANT_A, (tx) => tx`DELETE FROM awcms_sync_node_keys`)
       )
     ).toBe("42501");
+  });
+
+  test("a revoked key has no ciphertext, is not answered and stays revoked", async () => {
+    await asApp(TENANT_A, async (tx) => {
+      await tx`
+        UPDATE awcms_sync_node_keys
+        SET ciphertext = NULL, ring_key_id = NULL, revoked_at = now(),
+            revoked_by = ${actor}, revoke_reason = 'test'
+        WHERE id = ${keyId}
+      `;
+    });
+
+    expect(
+      await asApp(TENANT_A, (tx) => live(tx, TENANT_A, "node-a"))
+    ).toHaveLength(0);
+    expect(
+      await sqlState(() =>
+        asApp(
+          TENANT_A,
+          (tx) => tx`
+            UPDATE awcms_sync_node_keys SET revoked_at = NULL, revoked_by = NULL,
+              revoke_reason = NULL, ciphertext = ${CIPHERTEXT},
+              ring_key_id = 'n1'
+            WHERE id = ${keyId}
+          `
+        )
+      )
+    ).toBe("23514");
+  });
+
+  test("the web role cannot replace a ciphertext or move a key", async () => {
+    expect(
+      await sqlState(() =>
+        asApp(
+          TENANT_A,
+          (tx) => tx`
+            UPDATE awcms_sync_node_keys
+            SET ciphertext = 'v2:n2:BBBB:BBBB:BBBB', ring_key_id = 'n2'
+            WHERE id = ${keyId}
+          `
+        )
+      )
+    ).toBe("23514");
+    expect(
+      await sqlState(() =>
+        asApp(TENANT_A, (tx) => tx`UPDATE awcms_sync_node_keys SET slot = 2`)
+      )
+    ).toBe("42501");
+    // The trigger binds the owner too, for identity and creation.
+    expect(
+      await sqlState(
+        () =>
+          getAdminSql()`
+            UPDATE awcms_sync_node_keys SET slot = 2 WHERE id = ${keyId}
+          `
+      )
+    ).toBe("23514");
+  });
+
+  test("the end of a key moves earlier only, and a retired key is not answered", async () => {
+    const setRetire = (value: string | null) =>
+      asApp(
+        TENANT_A,
+        (tx) => tx`
+          UPDATE awcms_sync_node_keys SET retire_at = ${value}::timestamptz
+          WHERE id = ${keyId}
+        `
+      );
+
+    await setRetire("2999-01-02T00:00:00Z");
+    expect(await sqlState(() => setRetire("2999-01-03T00:00:00Z"))).toBe(
+      "23514"
+    );
+    expect(await sqlState(() => setRetire(null))).toBe("23514");
+    await setRetire("2000-01-01T00:00:00Z");
+
+    expect(
+      await asApp(TENANT_A, (tx) => live(tx, TENANT_A, "node-a"))
+    ).toHaveLength(0);
   });
 
   test("a key that was never encrypted cannot be stored", async () => {
@@ -316,6 +398,20 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
           `
       )
     ).toBe("23514");
+  });
+
+  test("security:readiness reports a lost default of the registration", async () => {
+    const admin = getAdminSql();
+
+    await admin`ALTER TABLE awcms_sync_nodes ALTER COLUMN registration SET DEFAULT 'legacy'`;
+
+    try {
+      expect((await findSyncNodeKeyAccessFindings(admin)).join(" ")).toContain(
+        "awcms_sync_nodes.registration"
+      );
+    } finally {
+      await admin`ALTER TABLE awcms_sync_nodes ALTER COLUMN registration SET DEFAULT 'self'`;
+    }
   });
 
   test("security:readiness accepts the migrated rights and reports a wider one", async () => {

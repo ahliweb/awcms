@@ -130,6 +130,19 @@ export async function findSyncNodeKeyRightFindings(
   }
 
   const findings: string[] = [];
+  const registration = (await db`
+    SELECT pg_get_expr(d.adbin, d.adrelid) AS expression
+    FROM pg_attribute a
+    JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    WHERE a.attrelid = to_regclass('awcms_sync_nodes')
+      AND a.attname = 'registration'
+  `) as { expression: string }[];
+
+  if (registration[0]?.expression !== "'self'::text") {
+    findings.push(
+      "awcms_sync_nodes.registration does not default to 'self', so a registered node could be activated without its own key (sql/1800)"
+    );
+  }
 
   if (app[0]!.whole_select || app[0]!.whole_update || app[0]!.whole_insert) {
     findings.push(

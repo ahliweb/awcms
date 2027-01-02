@@ -41742,7 +41742,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: SYNC_NODE_HAS_NO_KEY (a node registered by a request after ADR-0200 slice 3 is activated only once it has its own key), SYNC_NODE_CODE_IMMUTABLE or SYNC_NODE_CODE_TAKEN.
+          description: SYNC_NODE_HAS_NO_KEY (a node registered by a request after ADR-0200 slice 3 is activated only once it has its own key, and activating it ends its use of the shared secret), SYNC_NODE_CODE_IMMUTABLE or SYNC_NODE_CODE_TAKEN.
           content:
             application/json:
               schema:
@@ -41770,6 +41770,7 @@ paths:
               example:
                 success: true
                 data:
+                  authScheme: node-v2
                   keys: []
               schema:
                 type: object
@@ -41784,8 +41785,15 @@ paths:
                   data:
                     type: object
                     required:
+                      - authScheme
                       - keys
                     properties:
+                      authScheme:
+                        type: string
+                        enum:
+                          - shared
+                          - node-v2
+                          - node-v3
                       keys:
                         type: array
                         items:
@@ -41979,6 +41987,7 @@ paths:
                   nodeId: 3f6a1c1e-1111-4222-8333-444455556666
                   keyId: 5a6b7c8d-1111-4222-8333-444455556666
                   revoked: true
+                  authScheme: node-v2
               schema:
                 type: object
                 required:
@@ -41995,7 +42004,14 @@ paths:
                       - nodeId
                       - keyId
                       - revoked
+                      - authScheme
                     properties:
+                      authScheme:
+                        type: string
+                        enum:
+                          - shared
+                          - node-v2
+                          - node-v3
                       nodeId:
                         type: string
                         format: uuid

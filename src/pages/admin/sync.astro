@@ -279,6 +279,9 @@ const queueColumns = canRetryQueue ? 7 : 6;
         "Deactivate {code}? It stops syncing immediately. Its queued objects and past conflicts are kept."
       )}
       data-msg-node-failed={t("Could not update the node. Please try again.")}
+      data-msg-node-no-key={t(
+        "This node needs its own key before it can be activated. Issue one through the API."
+      )}
       data-msg-activating={t("Activating…")}
       data-msg-deactivating={t("Deactivating…")}
       data-msg-resolve-question={t(
@@ -779,7 +782,10 @@ const queueColumns = canRetryQueue ? 7 : 6;
           status: nextStatus
         }),
       // Generic copy only — never surface internal detail.
-      text.msgNodeFailed ?? "",
+      (code) =>
+        (code === "SYNC_NODE_HAS_NO_KEY"
+          ? text.msgNodeNoKey
+          : text.msgNodeFailed) ?? "",
       nextStatus === "active"
         ? (text.msgActivating ?? "")
         : (text.msgDeactivating ?? "")

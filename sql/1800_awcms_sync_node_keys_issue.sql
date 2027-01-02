@@ -19,6 +19,13 @@ ALTER TABLE awcms_sync_nodes
 
 ALTER TABLE awcms_sync_nodes ALTER COLUMN registration SET DEFAULT 'self';
 
+-- A created node never uses the shared secret (ADR-0200 section 5).
+ALTER TABLE awcms_sync_nodes
+  DROP CONSTRAINT IF EXISTS awcms_sync_nodes_admin_scheme_check;
+ALTER TABLE awcms_sync_nodes
+  ADD CONSTRAINT awcms_sync_nodes_admin_scheme_check
+    CHECK (registration <> 'admin' OR auth_scheme <> 'shared');
+
 GRANT INSERT (
   id, tenant_id, node_id, slot, ciphertext, ring_key_id, overlap_days,
   created_by

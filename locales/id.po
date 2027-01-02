@@ -15662,6 +15662,10 @@ msgstr "node ini"
 msgid "Deactivate {code}? It stops syncing immediately. Its queued objects and past conflicts are kept."
 msgstr "Nonaktifkan {code}? Node langsung berhenti menyinkronkan. Objek yang mengantre dan konflik masa lalunya tetap disimpan."
 
+#: src/pages/admin/sync.astro
+msgid "This node needs its own key before it can be activated. Issue one through the API."
+msgstr "Node ini memerlukan kuncinya sendiri sebelum dapat diaktifkan. Terbitkan satu kunci lewat API."
+
 msgid "Could not update the node. Please try again."
 msgstr "Tidak dapat memperbarui node. Silakan coba lagi."
 

@@ -28,9 +28,9 @@ export const GET = defineTenantRoute<{ nodeId: string }>({
     action: "read"
   },
   handler: async ({ tx, tenantId, prepared }) => {
-    const keys = await listSyncNodeKeys(tx, tenantId, prepared.nodeId);
+    const listed = await listSyncNodeKeys(tx, tenantId, prepared.nodeId);
 
-    return keys === null ? syncNodeNotFound() : ok({ keys });
+    return listed === null ? syncNodeNotFound() : ok(listed);
   }
 });
 
