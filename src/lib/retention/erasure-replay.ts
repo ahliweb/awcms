@@ -13,7 +13,8 @@
  * `erased` then means revoked. So does a change of a password or second factor
  * (ADR-0209): the old one is taken away. And of an opt-out or a processing
  * restriction (ADR-0210): `erased` then means stopped again. That includes an
- * entry of the e-mail or WhatsApp suppression list, put back under its hash.
+ * entry of the e-mail or WhatsApp suppression list, put back under its hash, and
+ * a Telegram opt-out or an ended staff chat binding, named by its record id.
  */
 import { listModules } from "../../modules";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
@@ -26,6 +27,8 @@ import {
 import { replayWhatsappConsentWithdrawal } from "../../modules/whatsapp-delivery/application/whatsapp-consent-replay";
 import { replayEmailSuppression } from "../../modules/email/application/suppression-directory";
 import { replayWhatsappSuppression } from "../../modules/whatsapp-delivery/application/whatsapp-suppression-replay";
+import { replayTelegramBindingEnd } from "../../modules/telegram-delivery/application/telegram-binding-replay";
+import { replayTelegramConsentWithdrawal } from "../../modules/telegram-engagement/application/consent-withdrawal-replay";
 import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
 import { anonymizeLead } from "../../modules/crm-leads/application/lead-directory";
@@ -441,6 +444,12 @@ function replaySuppression(
     : replayWhatsappSuppression(tx, entry.tenantId, actor, suppression, env);
 }
 
+const TELEGRAM_PURPOSE_OF = {
+  telegram_support_consent_withdrawn: "support",
+  telegram_transactional_consent_withdrawn: "transactional",
+  telegram_marketing_consent_withdrawn: "marketing"
+} as const;
+
 async function replayStop(
   { tx, entry, actor, correlationId }: Replay,
   kind: StopKind,
@@ -452,6 +461,27 @@ async function replayStop(
     "stopped" | "already" | "missing" | "held" | "held_withdrawn" | "manual";
 
   switch (kind) {
+    case "telegram_binding_ended":
+      outcome = await replayTelegramBindingEnd(
+        tx,
+        tenantId,
+        actor,
+        id,
+        correlationId
+      );
+      break;
+    case "telegram_support_consent_withdrawn":
+    case "telegram_transactional_consent_withdrawn":
+    case "telegram_marketing_consent_withdrawn":
+      outcome = await replayTelegramConsentWithdrawal(
+        tx,
+        tenantId,
+        actor,
+        id,
+        TELEGRAM_PURPOSE_OF[kind],
+        { correlationId, withdrawnAt: new Date(entry.executedAt) }
+      );
+      break;
     case "email_suppressed_all":
     case "email_suppressed_except_security":
     case "whatsapp_suppressed_all":

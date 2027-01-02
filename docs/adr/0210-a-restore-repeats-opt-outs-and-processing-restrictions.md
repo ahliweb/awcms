@@ -60,6 +60,21 @@ Mail and messages go out again, and processing that was restricted resumes.
    of its strength, not the original one. The replay adds or widens a row and
    removes none. Without the key of a hash in the ring the entry is counted
    `manual`.
+8. Telegram stops (the third part of #2437; accepted by the repository owner on
+   2027-01-02, by a choice dialog in the orchestrator session). A withdrawn purpose of a customer
+   contact and an ended staff chat binding are recorded by `sql/1900` (what is
+   stopped now, by `sql/1901`). This stays within section 1: the entry names the
+   contact or the binding, which is all the replay needs, and holds no chat id,
+   user id or hash. A contact or binding that is not in the restored database has
+   nothing to be sent to (section 6). The purpose is part of the kind, so a replay
+   stops no more than was stopped. The replay appends an `opt_out` to the consent
+   ledger and cancels the waiting messages of that purpose, or ends the binding
+   through the one revocation path. A replayed binding shows the cause `admin`,
+   not the original one. The consent evidence it appends records the method
+   `operator_withdrawal` and the operator who ran the replay, not how the person
+   stopped. A replayed `support` withdrawal also sets a `started` contact to
+   `stopped`; otherwise the contact keeps its restored state, and every send
+   reads the consent ledger. A new link or opt-in is never listed.
 
 ## Alternatives
 
@@ -86,6 +101,7 @@ Mail and messages go out again, and processing that was restricted resumes.
   legal hold. Exported lists are pruned with the backups, after 400 days at the
   latest; an off-site copy has to be expired there.
 - An unkeyed e-mail suppression added after a backup is not repeated.
-- Not repeated yet, still reviewed by hand (#2437): Telegram opt-outs and
-  bindings, comment reply unsubscribes,
-  removed push subscriptions, and the CRM follow-up stops.
+- Not repeated yet, still reviewed by hand (#2437): revoked Telegram bot
+  endpoints, removed push subscriptions, and the CRM follow-up stops.
+- A comment reply subscription has no unsubscribe action yet, so there is none to
+  repeat. The change that adds one has to record it in the ledger.

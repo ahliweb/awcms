@@ -296,7 +296,7 @@ The five routes now share one check (`application/sync-request.ts`). No node has
 
 ## Slice 3 as built (Issue #2568)
 
-- **Migrations** `1800_awcms_sync_node_keys_issue.sql` (column `awcms_sync_nodes.registration`, column-level `INSERT` on the key table) and `1801_awcms_sync_node_keys_permissions.sql`.
+- **Migrations** `1910_awcms_sync_node_keys_issue.sql` (column `awcms_sync_nodes.registration`, column-level `INSERT` on the key table) and `1911_awcms_sync_node_keys_permissions.sql`.
 - **Routes:** `POST /api/v1/sync/nodes` (`node_management.create`), `GET` and `POST /api/v1/sync/nodes/{id}/keys` (`node_management.read`, `node_keys.create`), `POST .../keys/{keyId}/revoke` (`node_keys.revoke`), `POST /api/v1/sync/nodes/{id}/shared-scheme` (`node_keys.create`).
 - **Issue** needs MFA enrolment and a step-up for a person with a factor, takes no `Idempotency-Key` and answers the key once. **Revoke** needs neither factor nor step-up, and takes an `Idempotency-Key`.
 - **Activation rule:** `registration` is `legacy` for rows that existed before, `self` for a node registered by a request, `admin` for a created one. A `self` node that is not active is activated only with a key that is neither revoked nor past its overlap (`409 SYNC_NODE_HAS_NO_KEY`). A database check keeps an `admin` node off `shared`, and readiness pins the `self` default.

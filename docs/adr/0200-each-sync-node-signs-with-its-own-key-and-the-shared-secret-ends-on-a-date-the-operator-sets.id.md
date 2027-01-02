@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:03ed47c307a794483a3af6f2f271cb3bbbb61d0f06871628ae0c86cebbcd589a -->
+<!-- i18n-source-hash: sha256:8b43bedad32bae4d470fd5ed2be097ba72e47d754e94bb7994a95cdb902a96c7 -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
@@ -298,7 +298,7 @@ Kelima rute kini berbagi satu pemeriksaan (`application/sync-request.ts`). Belum
 
 ## Slice 3 sebagaimana dibangun (Issue #2568)
 
-- **Migrasi** `1800_awcms_sync_node_keys_issue.sql` (kolom `awcms_sync_nodes.registration`, `INSERT` tingkat kolom pada tabel kunci) dan `1801_awcms_sync_node_keys_permissions.sql`.
+- **Migrasi** `1910_awcms_sync_node_keys_issue.sql` (kolom `awcms_sync_nodes.registration`, `INSERT` tingkat kolom pada tabel kunci) dan `1911_awcms_sync_node_keys_permissions.sql`.
 - **Rute:** `POST /api/v1/sync/nodes` (`node_management.create`), `GET` dan `POST /api/v1/sync/nodes/{id}/keys` (`node_management.read`, `node_keys.create`), `POST .../keys/{keyId}/revoke` (`node_keys.revoke`), `POST /api/v1/sync/nodes/{id}/shared-scheme` (`node_keys.create`).
 - **Penerbitan** menuntut pendaftaran MFA dan step-up bagi orang yang punya faktor, tidak menerima `Idempotency-Key`, dan menjawab kuncinya satu kali. **Pencabutan** tidak menuntut faktor maupun step-up, dan menerima `Idempotency-Key`.
 - **Aturan aktivasi:** `registration` bernilai `legacy` untuk baris yang sudah ada, `self` untuk node yang didaftarkan oleh permintaan, `admin` untuk yang dibuat. Node `self` yang belum aktif hanya diaktifkan bila punya kunci yang tidak dicabut dan belum melewati masa tumpang tindih (`409 SYNC_NODE_HAS_NO_KEY`). Check basis data menjaga node `admin` tidak pernah `shared`, dan readiness memaku default `self`.

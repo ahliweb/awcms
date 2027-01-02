@@ -44,6 +44,7 @@ import {
   isRevocationKind,
   isStopKind,
   isSuppressionKind,
+  isTelegramStopKind,
   parseErasureList
 } from "../src/lib/retention/erasure-list";
 import {
@@ -410,6 +411,11 @@ async function main(): Promise<number> {
   if (!list.entries.some((entry) => isSuppressionKind(entry.kind))) {
     console.log(
       "NOTE: the list holds no e-mail or WhatsApp suppression. A list written before sql/1700 never does: then review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+  if (!list.entries.some((entry) => isTelegramStopKind(entry.kind))) {
+    console.log(
+      "NOTE: the list holds no Telegram opt-out or ended binding. A list written before sql/1900 never does: then review them by hand (restore drill, section 5, step 8)."
     );
   }
 

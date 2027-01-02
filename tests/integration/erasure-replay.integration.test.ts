@@ -666,8 +666,11 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect({
       ...during,
       audits: before.audits,
-      events: before.events
+      events: before.events,
+      listed: before.listed
     }).toEqual(before as never);
+    // The opt-out is listed, so it is repeated after another restore (#2437).
+    expect(during.listed).toBe((before.listed as number) + 1);
     expect(during.audits).toBe((before.audits as number) + 1);
     expect(during.events).toBe((before.events as number) + 1);
     const purposes = (await live`
@@ -898,7 +901,9 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect(messages!.kept).toBe(0);
 
     // The restored ledger names everything again, with the original times of
-    // the entries the command wrote itself.
+    // the entries the command wrote itself. One more entry: the consent the
+    // held replay of the contact withdrew here (#2437). The source ended its
+    // contact by hand and recorded none.
     const listed = readFileSync(list, "utf8")
       .trim()
       .split("\n")
@@ -915,7 +920,7 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
         )::int AS original
       FROM awcms_executed_erasures
     `) as { total: number; original: number }[];
-    expect(ledger).toEqual({ total: listed.length, original: 1 });
+    expect(ledger).toEqual({ total: listed.length + 1, original: 1 });
     const [audit] = (await live`
       SELECT count(*)::int AS total FROM awcms_audit_events
       WHERE action = 'erasure.replayed'

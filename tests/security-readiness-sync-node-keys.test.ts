@@ -1,6 +1,6 @@
 /**
  * The runtime grants check compares the exact UPDATE and INSERT columns of the sync node
- * key store (ADR-0200, sql/1560, sql/1800): each wider right, given to `awcms_app` or to
+ * key store (ADR-0200, sql/1560, sql/1910): each wider right, given to `awcms_app` or to
  * `PUBLIC`, turns it red.
  *
  * Gated on `DATABASE_URL` (a migrated database, connected as a superuser). The

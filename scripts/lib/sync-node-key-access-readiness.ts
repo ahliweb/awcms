@@ -43,7 +43,7 @@ export const SYNC_NODE_KEY_APP_UPDATE_COLUMNS: readonly string[] = [
   "ring_key_id"
 ];
 
-/** sql/1800: the columns a new key needs, and no other. */
+/** sql/1910: the columns a new key needs, and no other. */
 export const SYNC_NODE_KEY_APP_INSERT_COLUMNS: readonly string[] = [
   "ciphertext",
   "created_by",
@@ -140,7 +140,7 @@ export async function findSyncNodeKeyRightFindings(
 
   if (registration[0]?.expression !== "'self'::text") {
     findings.push(
-      "awcms_sync_nodes.registration does not default to 'self', so a registered node could be activated without its own key (sql/1800)"
+      "awcms_sync_nodes.registration does not default to 'self', so a registered node could be activated without its own key (sql/1910)"
     );
   }
 
@@ -166,7 +166,7 @@ export async function findSyncNodeKeyRightFindings(
     for (const [privilege, held, reviewed] of expected) {
       if (held !== reviewed) {
         findings.push(
-          `awcms_app ${held ? "holds an unreviewed" : "lost the"} ${privilege} on ${SYNC_NODE_KEY_TABLE}.${column} (sql/1560, sql/1800)`
+          `awcms_app ${held ? "holds an unreviewed" : "lost the"} ${privilege} on ${SYNC_NODE_KEY_TABLE}.${column} (sql/1560, sql/1910)`
         );
       }
     }

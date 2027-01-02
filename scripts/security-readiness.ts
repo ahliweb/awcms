@@ -1222,7 +1222,7 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `findChannelSecretAppReadFindings`.
   awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
   // ADR-0200 / `sql/1560`. NOT retired -- the signing key of a sync node. No
-  // table-level verb at all: SELECT, UPDATE and (sql/1800) INSERT are
+  // table-level verb at all: SELECT, UPDATE and (sql/1910) INSERT are
   // COLUMN-level (never a ciphertext read) and there is no DELETE. The exact
   // columns are pinned by
   // `findSyncNodeKeyRightFindings`.
@@ -20216,7 +20216,7 @@ export async function checkPayrollRetentionRoleGuards(): Promise<SecurityCheckRe
 }
 
 /**
- * sql/1180 (Issue #2404), sql/1330, sql/1580 and sql/1700 (Issue #2437). The ledger of
+ * sql/1180 (Issue #2404), sql/1330, sql/1580, sql/1700 and sql/1900 (Issue #2437). The ledger of
  * executed erasures, revocations, stops and suppressions is only as whole as its recorders:
  * each trigger is pinned with its events and WHEN clause, and the functions with their body, owner and `search_path`.
  */
@@ -20332,6 +20332,30 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     trigger: "awcms_processing_restrictions_record_application",
     definition:
       "CREATE TRIGGER awcms_processing_restrictions_record_application AFTER UPDATE OF status ON public.awcms_processing_restrictions FOR EACH ROW WHEN (((new.status = 'applied'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_stopped_processing('processing_restriction_applied', 'profile_id')"
+  },
+  {
+    table: "awcms_telegram_engagement_consents",
+    trigger: "awcms_telegram_engagement_consents_record_support_withdrawal",
+    definition:
+      "CREATE TRIGGER awcms_telegram_engagement_consents_record_support_withdrawal AFTER INSERT ON public.awcms_telegram_engagement_consents FOR EACH ROW WHEN (((new.action = 'opt_out'::text) AND (new.purpose = 'support'::text))) EXECUTE FUNCTION awcms_record_stopped_processing('telegram_support_consent_withdrawn', 'contact_id')"
+  },
+  {
+    table: "awcms_telegram_engagement_consents",
+    trigger: "awcms_telegram_engagement_consents_record_transactional",
+    definition:
+      "CREATE TRIGGER awcms_telegram_engagement_consents_record_transactional AFTER INSERT ON public.awcms_telegram_engagement_consents FOR EACH ROW WHEN (((new.action = 'opt_out'::text) AND (new.purpose = 'transactional'::text))) EXECUTE FUNCTION awcms_record_stopped_processing('telegram_transactional_consent_withdrawn', 'contact_id')"
+  },
+  {
+    table: "awcms_telegram_engagement_consents",
+    trigger: "awcms_telegram_engagement_consents_record_marketing",
+    definition:
+      "CREATE TRIGGER awcms_telegram_engagement_consents_record_marketing AFTER INSERT ON public.awcms_telegram_engagement_consents FOR EACH ROW WHEN (((new.action = 'opt_out'::text) AND (new.purpose = 'marketing'::text))) EXECUTE FUNCTION awcms_record_stopped_processing('telegram_marketing_consent_withdrawn', 'contact_id')"
+  },
+  {
+    table: "awcms_telegram_bindings",
+    trigger: "awcms_telegram_bindings_record_end",
+    definition:
+      "CREATE TRIGGER awcms_telegram_bindings_record_end AFTER UPDATE OF status ON public.awcms_telegram_bindings FOR EACH ROW WHEN (((new.status = ANY (ARRAY['revoked'::text, 'suspended'::text])) AND (old.status = ANY (ARRAY['pending_confirmation'::text, 'active'::text])))) EXECUTE FUNCTION awcms_record_stopped_processing('telegram_binding_ended', 'id')"
   },
   {
     table: "awcms_crm_lead_notes",

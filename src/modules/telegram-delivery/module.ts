@@ -362,7 +362,7 @@ export const telegramDeliveryModule = defineModule({
       indexPurpose:
         "awcms_telegram_bindings_retention_idx (sql/216) — the purge's path (WHERE tenant_id = ? AND status IN ('revoked','suspended') AND updated_at < ?).",
       backupNotes:
-        "Included in ordinary full-database backup/restore. Restoring an old backup can revive a binding that was revoked afterwards, WITH its ciphertext: after a restore, revoke every Telegram binding (turn the tenant setting off and on) and have staff re-link before re-enabling TELEGRAM_ENABLED.",
+        "Included in ordinary full-database backup/restore. Restoring an old backup can revive a binding that was revoked afterwards, WITH its ciphertext: after a restore, run `erasures:replay` before re-enabling TELEGRAM_ENABLED; it ends again the bindings on the erasure list (sql/1900). For a list from before sql/1900, or revocations made after the list was written, revoke every Telegram binding (turn the tenant setting off and on) and have staff re-link.",
       adopterDescription:
         "Deletes revoked and suspended bindings older than the cutoff that no message references, in bounded batches. Also ends pending bindings past their confirmation window (erasing the ciphertext), which is a state change and not gated. Skips the delete when a legal hold covers telegram_delivery.bindings."
     }),

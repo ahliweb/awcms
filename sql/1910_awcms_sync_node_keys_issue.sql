@@ -32,4 +32,4 @@ GRANT INSERT (
 ) ON awcms_sync_node_keys TO awcms_app;
 
 COMMENT ON TABLE awcms_sync_node_keys IS
-  'ADR-0200 (sql/1560, sql/1800). One signing key of a sync node, encrypted. awcms_app cannot SELECT ciphertext, INSERTs only the columns of a new key and has no DELETE; awcms_worker has nothing.';
+  'ADR-0200 (sql/1560, sql/1910). One signing key of a sync node, encrypted. awcms_app cannot SELECT ciphertext, INSERTs only the columns of a new key and has no DELETE; awcms_worker has nothing.';
