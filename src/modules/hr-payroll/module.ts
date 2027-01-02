@@ -57,7 +57,7 @@ const DEDUCTION_TYPE_PRIVILEGE_REASON =
   "sql/1153: a deduction type moves forward by its triggers and is never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
 
 const PAYOUT_PRIVILEGE_REASON =
-  "sql/1391: an account moves forward by its trigger and is retired, never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
+  "sql/1391, sql/1600: an account moves forward by its trigger and is retired; awcms_app holds no DELETE and awcms_worker holds nothing. Only the purge function of sql/1600 deletes a retired account that never paid anybody.";
 
 const RULE_PRIVILEGE_REASON =
   "sql/1240, sql/1381: a set is written once and a version only moves forward by its triggers, which also hold the columns; nothing is deleted, and awcms_worker holds nothing.";
@@ -168,14 +168,14 @@ const SALARY_CONFLICT =
 export const hrPayrollModule = defineModule({
   key: HR_PAYROLL_MODULE_KEY,
   name: "HR Payroll",
-  version: "0.6.0",
+  version: "0.7.0",
   // `experimental` while it has no admin screen (ADR-0021 criterion 1).
   status: "experimental",
   // Follows the hr_* modules it builds on (Issue #1465).
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. A run is created as an empty draft, cancelled, approved, finalized and recorded as paid, a reversal is requested, calculated from the run it undoes and finalized, and a period is locked (Issue #960); each step names the calculation it read where one exists, and paying records a fact and moves no money. A regular run is calculated from the approved pay and the published rules: base pay prorated by calendar days, then the rules, and a finding instead of a line wherever something is not settled; a run with a finding is not approved. Nothing calculates an off-cycle run. The database holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid. A caller confined to a business scope reads no pay. Payout accounts hold the bank or wallet account of an employment: the number is stored encrypted, with a keyed hash and a mask, one person adds it and another approves it, never the person who is paid, and one number is shown in clear only through its own permission, with a step-up, a limit and an audit row (Issue #959, ADR-0137). Nothing is paid to them yet. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every affected run that is finalized by then; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal, and a run finalized later is not covered yet (Issue #960). A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. A set declares whether its earning counts in the gross and the taxable base, or which of the two its rules are computed from; the tenant states the same for base pay and the unit a prorated amount is rounded to; a set is retired from a date by two people (Issue #960). The calculation reads them and stores what it used with the run. Payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. A run is created as an empty draft, cancelled, approved, finalized and recorded as paid, a reversal is requested, calculated from the run it undoes and finalized, and a period is locked (Issue #960); each step names the calculation it read where one exists, and paying records a fact and moves no money. A regular run is calculated from the approved pay and the published rules: base pay prorated by calendar days, then the rules, and a finding instead of a line wherever something is not settled; a run with a finding is not approved. Nothing calculates an off-cycle run. The database holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid. A caller confined to a business scope reads no pay. Payout accounts hold the bank or wallet account of an employment: the number is stored encrypted, with a keyed hash and a mask, one person adds it and another approves it, never the person who is paid, and one number is shown in clear only through its own permission, with a step-up, a limit and an audit row (Issue #959, ADR-0137). Nothing is paid to them yet. A retired account that never paid anybody is deleted 180 days after it was retired, by a scheduled job that asks the same addendum gate and does nothing while it is closed. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every affected run that is finalized by then; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal, and a run finalized later is not covered yet (Issue #960). A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. A set declares whether its earning counts in the gross and the taxable base, or which of the two its rules are computed from; the tenant states the same for base pay and the unit a prorated amount is rounded to; a set is retired from a date by two people (Issue #960). The calculation reads them and stores what it used with the run. Payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   /**
    * ADR-0203: calculating, approving, finalizing and recording the payment of a run ask
@@ -479,6 +479,25 @@ export const hrPayrollModule = defineModule({
     }
   ],
   // docs/awcms/hr-payroll.md section 7.5.
+  jobs: [
+    {
+      command: "bun run hr-payroll:payout-accounts:purge",
+      schedule: {
+        mode: "cron",
+        expression: "50 4 * * *",
+        backlog: "review-before-first-run",
+        backlogNote:
+          "The clock is the account's own retired_at, so every account retired 180 days or longer ago that never paid anybody is due on the first pass and is deleted at once and irreversibly. Read --dry-run per tenant first."
+      },
+      purpose:
+        "Deletes the retired payout accounts that never paid anybody, 180 days after they were retired (Issue #959, owner decision of 31 December 2026): a proposal nobody approved, or an account in force for which no payroll run of the employment could have used it. An account that paid, or might have, is kept. A legal hold on the tenant or on an hr_payroll descriptor pauses the tenant; a processing restriction on the person keeps that person's rows.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer. Run with --dry-run first. A count of 0 can also mean that a legal hold or a restriction holds the rows.",
+      environmentNotes:
+        "Database-only. Asks the DPIA addendum gate first (HR_PAYROLL_DPIA_*) and does nothing while payroll is switched off. The work happens inside awcms_hr_payroll_purge_retired_payout_accounts (sql/1600), which awcms_worker may execute while it holds nothing on the table; the DELETE trigger refuses any row the function would keep. Once the gate is open it visits every tenant, whether the tenant has the module on or off.",
+      safeInOfflineLan: true
+    }
+  ],
   sodRules: [
     conflict(
       "calculate_approve",
@@ -547,17 +566,26 @@ export const hrPayrollModule = defineModule({
       indexColumns: ["tenant_id", "proposed_at", "id"],
       cursorColumn: "proposed_at"
     }),
-    retained({
-      key: "hr_payroll.payout_accounts",
-      tableName: PAYOUT_ACCOUNTS,
-      retentionClass: "financial_tax",
-      personal: true,
-      why: "A few accounts per employment; low volume.",
-      deletionWhy:
-        "DECIDED (owner, 31 December 2026), NOT BUILT: a retired account is kept as long as the payroll records that used it, one that never paid anybody for 180 days. No record names the account it used yet, so nothing deletes a row, and the figures of this descriptor are the class of the module and not that period.",
-      indexColumns: ["tenant_id", "proposed_at", "id"],
-      cursorColumn: "proposed_at"
-    }),
+    {
+      ...retained({
+        key: "hr_payroll.payout_accounts",
+        tableName: PAYOUT_ACCOUNTS,
+        retentionClass: "financial_tax",
+        personal: true,
+        why: "A few accounts per employment; low volume.",
+        deletionWhy:
+          "Owner decision of 31 December 2026: a retired account is kept as long as the payroll records that used it, and one that never paid anybody for 180 days. BUILT: the second part (sql/1600). NOT BUILT: a purge of an account that paid, or might have, because no payroll record is purged yet (Issue #1447). The figures of this descriptor are the class of the module and not the 180 days, which the database holds.",
+        indexColumns: ["tenant_id", "proposed_at", "id"],
+        cursorColumn: "proposed_at"
+      }),
+      existingAdopter: {
+        jobCommand: "bun run hr-payroll:payout-accounts:purge",
+        purgeFunctionRef:
+          "awcms_hr_payroll_purge_retired_payout_accounts (sql/1600), run by src/modules/hr-payroll/application/hr-payroll-payout-retention-job.ts",
+        description:
+          "Deletes only the retired accounts that never paid anybody, 180 days after retirement, unless a legal hold or a processing restriction holds them. The worker may not read the table, so it is reported as not counted (PAYROLL_NOT_COUNTED_DELEGATED_TABLES)."
+      }
+    },
     retained({
       key: "hr_payroll.periods",
       tableName: "awcms_hr_payroll_periods",
@@ -802,7 +830,7 @@ export const hrPayrollModule = defineModule({
         "bank_code"
       ],
       rationale:
-        "The bank or wallet account a person is paid to. The subject export does not hand it out: it registers no permission for this table, so it names the table as withheld, and whoever answers the person takes the account from the payout account routes. The redacted columns are the ones ADR-0137 keeps out of every export. The person is reached through the employment (`profile_id` only); the actor stamps are not subject columns. `holder_name` is the name on the account and may name somebody else. An erasure does not rewrite a row: while the employment is paid the account is needed, and the period of a retired one is decided but not built (`dataLifecycle` above)."
+        "The bank or wallet account a person is paid to. The subject export does not hand it out: it registers no permission for this table, so it names the table as withheld, and whoever answers the person takes the account from the payout account routes. The redacted columns are the ones ADR-0137 keeps out of every export. The person is reached through the employment (`profile_id` only); the actor stamps are not subject columns. `holder_name` is the name on the account and may name somebody else. An erasure does not rewrite a row: while the employment is paid the account is needed, and a retired one that paid is kept; only one that never paid anybody is deleted, after 180 days (`dataLifecycle` above)."
     },
     {
       key: "hr_payroll.periods",

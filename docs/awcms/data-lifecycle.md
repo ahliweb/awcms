@@ -93,24 +93,24 @@ Its purge is run by `bun run edge-cache:purge` and honours legal holds over
 The descriptors below are **target ERP examples** (not registered in code
 yet — there is no finance/inventory/HR-payroll module yet):
 
-| Descriptor key                        | Table                                                                          | Owner            | Mode        | Retention class         |
-| ------------------------------------- | ------------------------------------------------------------------------------ | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                | `awcms_audit_events`                                                           | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`              | `awcms_ledger_entries`                                                         | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.compensation`             | `awcms_hr_compensation` (built)                                                | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.periods`                  | `awcms_hr_payroll_periods` (built)                                             | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.runs`                     | `awcms_hr_payroll_runs` (built)                                                | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_lines`                | `awcms_hr_payroll_run_lines` (built)                                           | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_events`               | `awcms_hr_payroll_run_events` (built)                                          | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_calculations`         | `awcms_hr_payroll_run_calculations` (built)                                    | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_findings`             | `awcms_hr_payroll_run_findings` (built)                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.recovery_approvals`       | `awcms_hr_payroll_recovery_approvals` (built)                                  | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.deduction_types`          | `awcms_hr_payroll_deduction_types` (built)                                     | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.payout_accounts`          | `awcms_hr_payout_accounts` (built; period after retirement decided, not built) | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.*` (payslips)             | not created yet                                                                | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.rule_run_decisions`       | `awcms_hr_payroll_rule_run_decisions` (built)                                  | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events`                                                | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`                                                    | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                        | Table                                                                                                  | Owner            | Mode        | Retention class         |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                | `awcms_audit_events`                                                                                   | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`              | `awcms_ledger_entries`                                                                                 | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.compensation`             | `awcms_hr_compensation` (built)                                                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.periods`                  | `awcms_hr_payroll_periods` (built)                                                                     | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.runs`                     | `awcms_hr_payroll_runs` (built)                                                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_lines`                | `awcms_hr_payroll_run_lines` (built)                                                                   | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_events`               | `awcms_hr_payroll_run_events` (built)                                                                  | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_calculations`         | `awcms_hr_payroll_run_calculations` (built)                                                            | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_findings`             | `awcms_hr_payroll_run_findings` (built)                                                                | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.recovery_approvals`       | `awcms_hr_payroll_recovery_approvals` (built)                                                          | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.deduction_types`          | `awcms_hr_payroll_deduction_types` (built)                                                             | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.payout_accounts`          | `awcms_hr_payout_accounts` (built; after retirement: only never-paid accounts are purged, at 180 days) | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.*` (payslips)             | not created yet                                                                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.rule_run_decisions`       | `awcms_hr_payroll_rule_run_decisions` (built)                                                          | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events`                                                                        | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`                                                                            | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Data retention (per descriptor)
 

@@ -3,8 +3,9 @@
  *
  * The switch that keeps payroll off (Issue #1449) sits in the authorization
  * chokepoint. A job or an event consumer runs without passing it, and a tenant
- * without a row in `awcms_tenant_modules` counts as enabled. So as long as the
- * switch is the only one, the module may have neither.
+ * without a row in `awcms_tenant_modules` counts as enabled. So the module has no
+ * consumer, and its one job, the purge of retired payout accounts (Issue #959),
+ * asks the switch itself (`payroll-dpia-addendum-gate.test.ts`).
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -42,8 +43,10 @@ describe("nothing of hr_payroll runs outside the authorization chokepoint", () =
     expect(isPayrollAddendumGatedModule("hr_payroll")).toBe(true);
   });
 
-  test("it declares no job, no event, no projection and no harness hook, and consumes one capability", () => {
-    expect(hrPayrollModule.jobs ?? []).toEqual([]);
+  test("it declares one purge job, no event, no projection and no harness hook, and consumes one capability", () => {
+    expect((hrPayrollModule.jobs ?? []).map((job) => job.command)).toEqual([
+      "bun run hr-payroll:payout-accounts:purge"
+    ]);
     expect(hrPayrollModule.events).toBeUndefined();
     expect(hrPayrollModule.capabilities).toEqual({
       consumes: [
@@ -62,7 +65,7 @@ describe("nothing of hr_payroll runs outside the authorization chokepoint", () =
     expect(consumers.map((consumer) => consumer.name)).toEqual([]);
   });
 
-  test("only its own routes and the module registry import it", () => {
+  test("only its own routes, its purge job and the module registry import it", () => {
     const importers = ["src", "scripts"]
       .flatMap((root) =>
         listFilesRecursive(root, {
@@ -78,10 +81,13 @@ describe("nothing of hr_payroll runs outside the authorization chokepoint", () =
       )
       .filter((file) => !file.startsWith("src/pages/api/v1/hr-payroll/"));
 
-    expect(importers).toEqual(["src/modules/index.ts"]);
+    expect(importers.sort()).toEqual([
+      "scripts/hr-payroll-payout-accounts-purge.ts",
+      "src/modules/index.ts"
+    ]);
   });
 
-  test("no package script runs it", () => {
+  test("one package script runs it, the purge job that asks the gate", () => {
     const scripts = JSON.parse(
       readFileSync(`${REPO_ROOT}/package.json`, "utf8")
     ).scripts as Record<string, string>;
@@ -90,7 +96,18 @@ describe("nothing of hr_payroll runs outside the authorization chokepoint", () =
       Object.entries(scripts).filter(([name, command]) =>
         /hr[-_]payroll/.test(`${name} ${command}`)
       )
-    ).toEqual([]);
+    ).toEqual([
+      [
+        "hr-payroll:payout-accounts:purge",
+        "bun scripts/hr-payroll-payout-accounts-purge.ts"
+      ]
+    ]);
+    expect(
+      readFileSync(
+        `${REPO_ROOT}/scripts/hr-payroll-payout-accounts-purge.ts`,
+        "utf8"
+      )
+    ).toContain('evaluatePayrollAddendumRequirement("hr_payroll"');
   });
 });
 

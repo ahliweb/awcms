@@ -137,16 +137,16 @@ The periods are decided in ADR-0201, section 3. "FY" is the financial year of th
 controller. A longer period needs a reason; a shorter one is not allowed for tax and
 accounting records. **The mechanism is not built yet (#1447).**
 
-| Record class                            | Period and source                                                                                         | Mechanism that ends it                                     |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Compensation history                    | 10 years after the end of the FY in which the employment ended (ADR-0201; legal minimum KUP Pasal 28(11)) | [[purge with a record of destruction, or "not built yet"]] |
-| Run lines, payslips, tax data           | The same                                                                                                  | [[as above]]                                               |
-| Payout accounts (after retirement)      | [[period and reason, set by the controller; not decided in ADR-0201]]                                     | [[as above]]                                               |
-| Commission accruals                     | The same                                                                                                  | [[as above]]                                               |
-| Raw attendance rows                     | 10 years after the end of the FY of the row; the quantities a run used stay in its lines                  | [[as above]]                                               |
-| Backups containing the above            | [[days; 14 by default]], then they age out; erasures are replayed after a restore                         | [[who replays the list, and how]]                          |
-| Audit rows of a reveal or export of pay | 5 years                                                                                                   | [[as above]]                                               |
-| Other audit rows                        | 730 days                                                                                                  | The existing purge                                         |
+| Record class                            | Period and source                                                                                                                             | Mechanism that ends it                                     |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Compensation history                    | 10 years after the end of the FY in which the employment ended (ADR-0201; legal minimum KUP Pasal 28(11))                                     | [[purge with a record of destruction, or "not built yet"]] |
+| Run lines, payslips, tax data           | The same                                                                                                                                      | [[as above]]                                               |
+| Payout accounts (after retirement)      | [[as long as the payroll records that used the account; 180 days for one that never paid anybody (ADR-0201); a longer period needs a reason]] | [[as above]]                                               |
+| Commission accruals                     | The same                                                                                                                                      | [[as above]]                                               |
+| Raw attendance rows                     | 10 years after the end of the FY of the row; the quantities a run used stay in its lines                                                      | [[as above]]                                               |
+| Backups containing the above            | [[days; 14 by default]], then they age out; erasures are replayed after a restore                                                             | [[who replays the list, and how]]                          |
+| Audit rows of a reveal or export of pay | 5 years                                                                                                                                       | [[as above]]                                               |
+| Other audit rows                        | 730 days                                                                                                                                      | The existing purge                                         |
 
 | Question                                                         | Entry                       |
 | ---------------------------------------------------------------- | --------------------------- |

@@ -107,15 +107,73 @@ export const PAYROLL_ALLOWED_GRANTEES: readonly string[] = ["awcms_app"];
  * rows would a purge touch), never a row.
  *
  * A function qualifies when ALL hold: it is named in
- * {@link PAYROLL_WORKER_EXECUTE_ALLOWLIST} (bare function names, EMPTY today;
- * an issue that needs a count adds its function here, in a PR that says why),
+ * {@link PAYROLL_WORKER_EXECUTE_ALLOWLIST} by full signature
+ * (`schema.name(identity arguments)`, so an overload is not covered; an issue
+ * that needs a count adds its function here, in a PR that says why), it is owned
+ * by the role that {@link PAYROLL_DEFINER_OWNER_GRANTS} lists for it,
  * it does not return a set, it returns one of
  * {@link PAYROLL_WORKER_SCALAR_RETURN_TYPES}, and no payroll row type appears
  * in its signature.
  */
 export const PAYROLL_WORKER_ROLES: readonly string[] = ["awcms_worker"];
 
-export const PAYROLL_WORKER_EXECUTE_ALLOWLIST: readonly string[] = [];
+export const PAYROLL_WORKER_EXECUTE_ALLOWLIST: readonly string[] = [
+  // Issue #959 (sql/1600): deletes, or counts, the retired payout accounts that
+  // never paid anybody once their 180 days are over. It answers with a count,
+  // and the worker holds nothing on the table.
+  "public.awcms_hr_payroll_purge_retired_payout_accounts(p_tenant_id uuid, p_limit integer, p_dry_run boolean)"
+];
+
+/**
+ * The one kind of role besides {@link PAYROLL_ALLOWED_GRANTEES} that may hold a
+ * privilege on a payroll relation: the dedicated NOLOGIN owner of a payroll
+ * SECURITY DEFINER function (ADR-0175, amendment of 2027-01-02). It is a narrow
+ * list, not a wider grantee list: each entry names the role, the functions it may
+ * own and every payroll privilege it may hold, down to the column. Anything else
+ * the role holds or owns is a finding, and so is a member of it. What it holds
+ * outside the payroll family is pinned by `security:readiness`.
+ */
+export const PAYROLL_DEFINER_OWNER_GRANTS: readonly PayrollDefinerOwnerGrant[] =
+  [
+    {
+      // Issue #959 (sql/1600): the purge of retired payout accounts.
+      role: "awcms_payroll_retention",
+      functions: [
+        "public.awcms_hr_payroll_purge_retired_payout_accounts(p_tenant_id uuid, p_limit integer, p_dry_run boolean)"
+      ],
+      relations: {
+        "public.awcms_hr_payout_accounts": {
+          table: ["DELETE"],
+          columns: [
+            "id",
+            "tenant_id",
+            "employment_id",
+            "status",
+            "approved_at",
+            "retired_at"
+          ]
+        },
+        "public.awcms_hr_payroll_run_lines": {
+          table: [],
+          columns: ["tenant_id", "run_id", "employment_id", "removed_at"]
+        },
+        "public.awcms_hr_payroll_runs": {
+          table: [],
+          columns: ["tenant_id", "id", "approved_at", "paid_at", "cancelled_at"]
+        }
+      }
+    }
+  ];
+
+export type PayrollDefinerOwnerGrant = {
+  role: string;
+  /** `schema.name(identity arguments)`, as the catalog prints it. */
+  functions: readonly string[];
+  /** `table`: table-level privileges. `columns`: the columns it may SELECT. */
+  relations: Readonly<
+    Record<string, { table: readonly string[]; columns: readonly string[] }>
+  >;
+};
 
 /** `regtype` spellings of int2, int4, int8 and bool. */
 export const PAYROLL_WORKER_SCALAR_RETURN_TYPES: readonly string[] = [
@@ -218,7 +276,10 @@ export const PAYROLL_OWNED_NON_PAYROLL_TABLES: Readonly<
  * that ran the migrations.
  */
 export const PAYROLL_OWNER_CHANGE_ALLOWLIST: Readonly<Record<string, string>> =
-  {};
+  {
+    "1600_awcms_hr_payroll_retired_payout_account_purge.sql":
+      "Issue #959, ADR-0175 amendment of 2027-01-02: the purge function is handed to the dedicated NOLOGIN role awcms_payroll_retention, listed in PAYROLL_DEFINER_OWNER_GRANTS"
+  };
 
 /**
  * Roles that may not OWN a payroll relation or a payroll-family function
@@ -707,7 +768,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payout_accounts_guard",
         type: 31,
         functionSha256:
-          "ca5bd9b44e4f75d04cb8bb8933c080e4bcd538df4f5d14ff5d6996343635a12a"
+          "cd21e54a1e90c189821bf1be497025e53079882310b9154a13c3d90910fc8aed"
       },
       {
         name: "awcms_hr_payout_accounts_no_truncate",
@@ -715,6 +776,14 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         type: 34,
         functionSha256:
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    calledFunctions: [
+      {
+        signature:
+          "public.awcms_hr_payroll_payout_account_purgeable(p_tenant uuid, p_account uuid)",
+        functionSha256:
+          "328dbee837ba032d292db7e61d360b81d22c8ed97c950fdb454c176ccfe1029c"
       }
     ],
     foreignKeys: [

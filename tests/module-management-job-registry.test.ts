@@ -124,6 +124,7 @@ describe("fetchModuleJobs", () => {
         "bun run entitlements:backfill",
         "bun run form-drafts:purge",
         "bun run hr-commission:intents:post",
+        "bun run hr-payroll:payout-accounts:purge",
         "bun run identity-access:business-scope:expiry",
         "bun run identity-access:delegated-access:expiry",
         "bun run identity-access:subscription-lifecycle",

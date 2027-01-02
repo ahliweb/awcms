@@ -166,7 +166,7 @@ refusal into the right status.
   account of an employee the run pays changed after the approval (`sql/1470`,
   `docs/awcms/hr-payroll.md` section 7.2); a new run is the way out only if no money
   was sent (same section).
-- **Retention of a retired account is decided and not built.** As long as the payroll records that used it, else 180 days (owner, 31 December 2026). Nothing deletes one: no line or payslip names the account it used.
+- **Retention of a retired account: one half is built.** The owner decided (31 December 2026): as long as the payroll records that used it, else 180 days. `hr-payroll:payout-accounts:purge` (`sql/1600`) deletes a retired account that never paid anybody after 180 days, and does nothing while payroll is switched off; one that paid, or might have, is kept, and no purge of it exists (#1447).
 - **Pay rules have limits.** 200 sets per tenant, 500 versions per set, 200 affected runs
   per publication, 250 characters per reason. A draft cannot be discarded and a published
   version not withdrawn.

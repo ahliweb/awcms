@@ -499,6 +499,19 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 #   without one is still erased at once.
 # 50 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/data-lifecycle-retained-profile-anonymization-run.lock $AWCMS_RUN_JOB data-lifecycle:retained-profile-anonymization:run >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED data-lifecycle:retained-profile-anonymization:run: the previous run still holds the lock" >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log; else exit $s; fi; }
 
+# hr_payroll — Deletes the retired payout accounts that never paid anybody,
+# 180 days after they were retired (Issue #959, owner decision of 31 December
+# 2026): a proposal nobody approved, or an account in force for which no
+# payroll run of the employment could have used it. An account that paid, or
+# might have, is kept. A legal hold on the tenant or on an hr_payroll
+# descriptor pauses the tenant; a processing restriction on the person keeps
+# that person's rows.
+#   FIRST RUN: The clock is the account's own retired_at, so every account
+#   retired 180 days or longer ago that never paid anybody is due on the first
+#   pass and is deleted at once and irreversibly. Read --dry-run per tenant
+#   first.
+# 50 4 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/hr-payroll-payout-accounts-purge.lock $AWCMS_RUN_JOB hr-payroll:payout-accounts:purge >> $AWCMS_JOB_LOG/hr-payroll-payout-accounts-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED hr-payroll:payout-accounts:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/hr-payroll-payout-accounts-purge.log; else exit $s; fi; }
+
 # sync_storage — Deletes sync inbox rows 90 days after received_at (whatever
 # their status, processed or not) and RESOLVED sync conflicts 90 days after
 # resolved_at; an open conflict is never deleted (Issue #1695, class

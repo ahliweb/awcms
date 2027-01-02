@@ -296,6 +296,34 @@ export const CENTRAL_COMPUTED_ENV_READS: readonly {
   reason: string;
 }[] = [
   {
+    name: "HR_PAYROLL_DPIA_ADDENDUM_REF",
+    file: "src/modules/_shared/payroll-dpia-addendum-gate.ts",
+    needle: /=\s*"HR_PAYROLL_DPIA_ADDENDUM_REF"/,
+    reason:
+      "The payroll addendum gate reads the environment by a constant name. The scheduled payout account purge asks it (Issue #959), so the job container needs the value or the purge never runs."
+  },
+  {
+    name: "HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON",
+    file: "src/modules/_shared/payroll-dpia-addendum-gate.ts",
+    needle: /=\s*"HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON"/,
+    reason:
+      "The payroll addendum gate reads the environment by a constant name. The scheduled payout account purge asks it (Issue #959), so the job container needs the value or the purge never runs."
+  },
+  {
+    name: "HR_PAYROLL_DPIA_ADDENDUM_SHA256",
+    file: "src/modules/_shared/payroll-dpia-addendum-gate.ts",
+    needle: /=\s*"HR_PAYROLL_DPIA_ADDENDUM_SHA256"/,
+    reason:
+      "The payroll addendum gate reads the environment by a constant name. The scheduled payout account purge asks it (Issue #959), so the job container needs the value or the purge never runs."
+  },
+  {
+    name: "HR_PAYROLL_DPIA_ADOPTED_VERSION",
+    file: "src/modules/_shared/payroll-dpia-addendum-gate.ts",
+    needle: /=\s*"HR_PAYROLL_DPIA_ADOPTED_VERSION"/,
+    reason:
+      "The payroll addendum gate reads the environment by a constant name. The scheduled payout account purge asks it (Issue #959), so the job container needs the value or the purge never runs."
+  },
+  {
     name: "WORKER_DATABASE_URL",
     file: "src/lib/database/client.ts",
     needle: /\?\s*"WORKER_DATABASE_URL"/,
