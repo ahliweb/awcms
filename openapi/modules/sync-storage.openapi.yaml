@@ -307,8 +307,20 @@ paths:
             enum:
               - "2"
               - "3"
-        - $ref: "#/components/parameters/SyncKeyId"
-        - $ref: "#/components/parameters/SyncNonce"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       requestBody:
         required: true
         content:
@@ -364,7 +376,7 @@ paths:
         "413":
           $ref: "#/components/responses/BadRequest"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/objects/status:
     get:
       operationId: syncGetObjectsStatus
@@ -387,8 +399,20 @@ paths:
             enum:
               - "2"
               - "3"
-        - $ref: "#/components/parameters/SyncKeyId"
-        - $ref: "#/components/parameters/SyncNonce"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       responses:
         "200":
           description: Non-sent object sync queue entries for this node (limit 100), oldest first.
@@ -413,7 +437,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/pull:
     post:
       operationId: syncPull
@@ -436,8 +460,20 @@ paths:
             enum:
               - "2"
               - "3"
-        - $ref: "#/components/parameters/SyncKeyId"
-        - $ref: "#/components/parameters/SyncNonce"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       requestBody:
         required: false
         content:
@@ -482,7 +518,7 @@ paths:
         "413":
           $ref: "#/components/responses/BadRequest"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/push:
     post:
       operationId: syncPush
@@ -505,8 +541,20 @@ paths:
             enum:
               - "2"
               - "3"
-        - $ref: "#/components/parameters/SyncKeyId"
-        - $ref: "#/components/parameters/SyncNonce"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       requestBody:
         required: true
         content:
@@ -578,7 +626,7 @@ paths:
         "413":
           $ref: "#/components/responses/BadRequest"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/status:
     get:
       operationId: syncGetStatus
@@ -601,8 +649,20 @@ paths:
             enum:
               - "2"
               - "3"
-        - $ref: "#/components/parameters/SyncKeyId"
-        - $ref: "#/components/parameters/SyncNonce"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       responses:
         "200":
           description: Sync node status.
@@ -622,4 +682,4 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"

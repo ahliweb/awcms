@@ -48,11 +48,8 @@ describe("the published sync signature contract", () => {
         "v2:<tenantId>:<nodeCode>:<timestamp>:<body>"
       );
       expect(header?.description).toContain("AWCMS-SYNC-V3");
-      expect(operation.parameters?.map((p) => p.$ref)).toEqual(
-        expect.arrayContaining([
-          "#/components/parameters/SyncKeyId",
-          "#/components/parameters/SyncNonce"
-        ])
+      expect(operation.parameters?.map((p) => p.name)).toEqual(
+        expect.arrayContaining(["X-AWCMS-Key-ID", "X-AWCMS-Nonce"])
       );
     }
   );

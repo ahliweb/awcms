@@ -110,16 +110,6 @@ echoed back in every response's `meta` object
   - Required: yes
   - Type: string
   - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
-- **`SyncKeyId`**
-  - Header/query: `X-AWCMS-Key-ID` (header)
-  - Required: no
-  - Type: string
-  - Description: Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other.
-- **`SyncNonce`**
-  - Header/query: `X-AWCMS-Nonce` (header)
-  - Required: no
-  - Type: string
-  - Description: Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401.
 
 ### Standard success envelope
 
@@ -4011,14 +4001,14 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Objects queued (re-enqueuing an existing objectKey upserts it back to pending).                                | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Objects queued (re-enqueuing an existing objectKey upserts it back to pending).                                                        | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/sync/objects/status` — List this node's pending/failed object sync queue entries (HMAC-authenticated).
 
@@ -4060,12 +4050,12 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Non-sent object sync queue entries for this node (limit 100), oldest first.                                    | object                                 |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Non-sent object sync queue entries for this node (limit 100), oldest first.                                                            | object                                 |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/sync/pull` — Pull events newer than the node's stored checkpoint (HMAC-authenticated).
 
@@ -4109,14 +4099,14 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Events since the node's last checkpoint, and the new checkpoint.                                               | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Events since the node's last checkpoint, and the new checkpoint.                                                                       | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/sync/push` — Push a batch of local events to the server (idempotent per batchId, HMAC-authenticated).
 
@@ -4160,14 +4150,14 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Batch accepted (or already applied, if the batchId was seen before).                                           | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Batch accepted (or already applied, if the batchId was seen before).                                                                   | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/sync/status` — Get the calling node's sync status (HMAC-authenticated).
 
@@ -4209,12 +4199,12 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Sync node status.                                                                                              | object                                 |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Sync node status.                                                                                                                      | object                                 |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ## Workflow Approval
 

@@ -311,8 +311,7 @@ export async function handleSyncRequest<T>(
     return bodyTooLargeResponse(bodyRead.limitBytes);
   }
 
-  const bytes = bodyRead.value;
-  const rawBody = new TextDecoder().decode(bytes);
+  const { bytes, text: rawBody } = bodyRead.value;
   const facts: RequestFacts = { tenantId, nodeCode, bytes, rawBody };
   const credential = classifyRequest(request, options, facts);
 
