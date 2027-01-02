@@ -417,7 +417,9 @@ suite("ADR-0200 slice 2: one check for the node routes", () => {
     const newer = await issueKey(TENANT_A, nodes.a!, 2, 0, 0);
 
     expect(await v3(older)).toEqual(OK);
-    expect(await count("awcms_sync_node_keys", "retire_at IS NOT NULL")).toBe(0);
+    expect(await count("awcms_sync_node_keys", "retire_at IS NOT NULL")).toBe(
+      0
+    );
     expect(await v3(newer)).toEqual(OK);
     // Overlap 0 of the new key: the old one has ended.
     expect(await v3(older)).toEqual(REFUSED);

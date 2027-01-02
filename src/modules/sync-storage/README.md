@@ -89,30 +89,38 @@ The node-to-node endpoints (`/sync/push`, `/sync/pull`, `/sync/status`,
 `/sync/objects`, `/sync/objects/status`) are machine-to-machine and do **not**
 use bearer token/session. They authenticate via HMAC headers
 (`X-AWCMS-Node-ID`, `X-AWCMS-Timestamp`, `X-AWCMS-Signature`,
-`X-AWCMS-Signature-Version`) with a single deployment-wide secret from the
-environment (`AWCMS_SYNC_HMAC_SECRET`), verified with a timing-safe compare
-against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s) for anti-replay.
-`X-AWCMS-Tenant-ID` is required for tenant isolation. A key per node is decided in
+`X-AWCMS-Signature-Version`, and for version 3 `X-AWCMS-Key-ID` and
+`X-AWCMS-Nonce`), signed with the deployment-wide secret
+(`AWCMS_SYNC_HMAC_SECRET`) or with the node's own key, compared in constant time
+against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s).
+`X-AWCMS-Tenant-ID` is required for tenant isolation.
+
+### One check for the five routes (ADR-0200 slice 2)
+
+`application/sync-request.ts` is the only check. A key per node is decided in
 [ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md).
-Only its storage and signing primitives exist (next section); every route still
-uses the shared secret.
+**Nothing issues a key yet (slice 3)**, so a running deployment notices nothing.
 
-### Per-node keys: primitives only (ADR-0200 slice 1)
-
-- `awcms_sync_node_keys` (`sql/1560`) holds at most two unrevoked keys per node,
-  encrypted. `awcms_app` cannot select `ciphertext`; it calls
-  `awcms_sync_node_keys_live(tenant, node_code)`. It has no `INSERT` yet
-  (nothing issues a key) and no `DELETE`, and
-  `awcms_worker` has no right at all. A guard trigger keeps a key from moving,
-  coming back or lasting longer.
-- `awcms_sync_nodes.auth_scheme` is `shared` for every node. Nothing reads or
-  writes it, `last_contact_at` or `old_scheme_refused_at` yet.
-- `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` is the key ring
-  (`domain/sync-node-key-ring.ts`). Optional; `config:validate` checks a present
-  one.
-- `computeSyncSignatureV3` / `verifySyncSignatureV3` (`domain/sync-hmac.ts`),
-  with fixed vectors in `tests/sync-hmac-v3.test.ts`. The key id is the 32
-  lower-case hex digits that the key text carries. No route accepts version 3.
+- A node signs with the shared secret (v2, or v1 while allowed) or with its own
+  key (v2 or v3). Version 3 signs the method, path, key id, timestamp, nonce and
+  body bytes, and accepts no query string.
+- A version 3 nonce is accepted once (`awcms_sync_node_nonces`, kept 30
+  minutes). Version 2 carries no nonce.
+- The first accepted request with the own key raises
+  `awcms_sync_nodes.auth_scheme` to `node-v2` or `node-v3`. It only goes up.
+  After that the shared secret, and version 2 after version 3, answer
+  `401 SYNC_NODE_KEY_REQUIRED`.
+- The first use of a new key retires the older ones after their overlap.
+- A signature that fails counts against its source. The budget of 600 requests a
+  minute per node is report-only: it logs and never refuses.
+- `last_contact_at` is written at most once an hour.
+- A tenant has at most 50 waiting (self-registered, never served) nodes.
+- `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` is the key ring. A deployment with a ring and
+  no shared secret is accepted.
+- `awcms_app` cannot select `ciphertext`; it calls
+  `awcms_sync_node_keys_live(tenant, node_code)` (`sql/1560`).
+- **Not yet enforced:** a newly registered node can be activated without its own
+  key. The owner moved that rule to slice 3 (2027-01-02).
 
 ### Signature versions (security advisory GHSA-c972-3q5p-g3h4)
 

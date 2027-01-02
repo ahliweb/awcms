@@ -14,33 +14,33 @@ export const POST: APIRoute = ({ request }) =>
     method: "POST",
     bodyTier: "large",
     prepare(rawBody) {
-  let parsedBody: unknown = null;
+      let parsedBody: unknown = null;
 
-  if (rawBody.length > 0) {
-    try {
-      parsedBody = JSON.parse(rawBody);
-    } catch {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "Sync push body must be valid JSON."
-      );
-    }
-  }
+      if (rawBody.length > 0) {
+        try {
+          parsedBody = JSON.parse(rawBody);
+        } catch {
+          return fail(
+            400,
+            "VALIDATION_ERROR",
+            "Sync push body must be valid JSON."
+          );
+        }
+      }
 
-  const validation = validateSyncPushRequestBody(parsedBody);
+      const validation = validateSyncPushRequestBody(parsedBody);
 
-  if (!validation.valid) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "Sync push body is invalid.",
-      {},
-      validation.errors
-    );
-  }
+      if (!validation.valid) {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "Sync push body is invalid.",
+          {},
+          validation.errors
+        );
+      }
 
-  return validation.value;
+      return validation.value;
     },
     async work({ tx, tenantId, node, value }) {
       const { batchId, events } = value;

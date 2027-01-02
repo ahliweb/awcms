@@ -15,90 +15,90 @@ export const POST: APIRoute = ({ request }) =>
     method: "POST",
     bodyTier: "large",
     prepare(rawBody, { tenantId, nodeCode }) {
-  let parsedBody: unknown = null;
+      let parsedBody: unknown = null;
 
-  if (rawBody.length > 0) {
-    try {
-      parsedBody = JSON.parse(rawBody);
-    } catch {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "Object sync enqueue body must be valid JSON."
-      );
-    }
-  }
+      if (rawBody.length > 0) {
+        try {
+          parsedBody = JSON.parse(rawBody);
+        } catch {
+          return fail(
+            400,
+            "VALIDATION_ERROR",
+            "Object sync enqueue body must be valid JSON."
+          );
+        }
+      }
 
-  const validation = validateObjectSyncEnqueueRequestBody(parsedBody);
+      const validation = validateObjectSyncEnqueueRequestBody(parsedBody);
 
-  if (!validation.valid) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "Object sync enqueue body is invalid.",
-      {},
-      validation.errors
-    );
-  }
+      if (!validation.valid) {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "Object sync enqueue body is invalid.",
+          {},
+          validation.errors
+        );
+      }
 
-  // Finding A7 — `localPath` is used by the cron dispatcher as a path on the
-  // SERVER (`Bun.file(...)`), so it is confined to a configured root HERE, at
-  // the boundary, and a refusal never becomes a queue row. Doing it only at
-  // upload time would leave the arbitrary path durably stored and answerable
-  // through `GET /sync/objects/status`.
-  //
-  // Every refusal reports the same sentence. Which rule was broken goes to the
-  // server log, not to the node: naming the rule is most of what an oracle
-  // needs, and an operator debugging a genuinely misconfigured node reads the
-  // log rather than the node's console.
-  const objectSyncConfig = resolveObjectSyncConfig();
-  const pathErrors = [];
+      // Finding A7 — `localPath` is used by the cron dispatcher as a path on the
+      // SERVER (`Bun.file(...)`), so it is confined to a configured root HERE, at
+      // the boundary, and a refusal never becomes a queue row. Doing it only at
+      // upload time would leave the arbitrary path durably stored and answerable
+      // through `GET /sync/objects/status`.
+      //
+      // Every refusal reports the same sentence. Which rule was broken goes to the
+      // server log, not to the node: naming the rule is most of what an oracle
+      // needs, and an operator debugging a genuinely misconfigured node reads the
+      // log rather than the node's console.
+      const objectSyncConfig = resolveObjectSyncConfig();
+      const pathErrors = [];
 
-  for (const [index, object] of validation.value.objects.entries()) {
-    const confined = resolveConfinedPath(
-      objectSyncConfig.localRootPath,
-      object.localPath
-    );
+      for (const [index, object] of validation.value.objects.entries()) {
+        const confined = resolveConfinedPath(
+          objectSyncConfig.localRootPath,
+          object.localPath
+        );
 
-    if (confined.ok) continue;
+        if (confined.ok) continue;
 
-    log("warning", "sync_storage.object_enqueue.path_refused", {
-      moduleKey: "sync_storage",
-      tenantId,
-      nodeCode,
-      refusal: confined.refusal
-    });
-    pathErrors.push({
-      field: `objects[${index}].localPath`,
-      message: confinedPathRefusalMessage()
-    });
-  }
+        log("warning", "sync_storage.object_enqueue.path_refused", {
+          moduleKey: "sync_storage",
+          tenantId,
+          nodeCode,
+          refusal: confined.refusal
+        });
+        pathErrors.push({
+          field: `objects[${index}].localPath`,
+          message: confinedPathRefusalMessage()
+        });
+      }
 
-  if (pathErrors.length > 0) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "Object sync enqueue body is invalid.",
-      {},
-      pathErrors
-    );
-  }
+      if (pathErrors.length > 0) {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "Object sync enqueue body is invalid.",
+          {},
+          pathErrors
+        );
+      }
 
-  return validation.value;
+      return validation.value;
     },
     async work({ tx, tenantId, node, value }) {
-  // Dedupe by objectKey (last one wins) before the batched INSERT below —
-  // `ON CONFLICT DO UPDATE` errors ("cannot affect row a second time") if the
-  // same conflict target appears twice in one statement. The previous
-  // per-object loop tolerated a client resending the same objectKey twice in
-  // one request (each INSERT was its own statement); this preserves that
-  // same last-write-wins behavior while still batching into one round trip.
-  const objects = [
-    ...new Map(
-      value.objects.map((object) => [object.objectKey, object])
-    ).values()
-  ];
-  const requiresUpload = process.env.R2_ENABLED === "true";
+      // Dedupe by objectKey (last one wins) before the batched INSERT below —
+      // `ON CONFLICT DO UPDATE` errors ("cannot affect row a second time") if the
+      // same conflict target appears twice in one statement. The previous
+      // per-object loop tolerated a client resending the same objectKey twice in
+      // one request (each INSERT was its own statement); this preserves that
+      // same last-write-wins behavior while still batching into one round trip.
+      const objects = [
+        ...new Map(
+          value.objects.map((object) => [object.objectKey, object])
+        ).values()
+      ];
+      const requiresUpload = process.env.R2_ENABLED === "true";
 
       // Batched (single round trip via unnest) instead of one INSERT per
       // object — Issue #435 N+1 audit (skill `awcms-performance`

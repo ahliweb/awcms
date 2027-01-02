@@ -273,3 +273,20 @@ The decision above is unchanged. What the first slice fixed or moved:
 - **Bound to the node too:** the associated data is purpose `sync_storage.node_key`, the tenant, and `<node id>:<key id>` as the row id (`syncNodeKeyFieldContext`), not the key id alone as section 2 says. A ciphertext or a row moved to another node does not decrypt.
 - **Actors and end:** `created_by` and `revoked_by` are tenant users of the same tenant (composite foreign keys), and a revocation needs a reason. A revoked row is final in every column, `first_used_at` is written once and `overlap_days` does not change after creation.
 - **Accepted by the v3 functions:** a node code of printable ASCII only (a node with another character in its code has to be renamed before it can sign version 3), a key text of exactly `awcmsn_<key id>_<43 base64url characters>` with the key id of the signed lines, and a signature of 64 lower-case hex digits.
+
+## Slice 2 as built (Issue #2568)
+
+The five routes now share one check (`application/sync-request.ts`). No node has a key yet, so a running deployment notices nothing.
+
+- **Migration** `1640_awcms_sync_node_nonces_schema.sql`.
+- **Nonces** are stored for version 3 only, because version 2 carries none.
+- **A lower version after `node-v3`:** version 2 with the node's own key, and a correct signature, answers `401 SYNC_NODE_KEY_REQUIRED` and sets `old_scheme_refused_at`. So does the shared secret after a node has moved.
+- **The budget per node** is report-only and starts at 600 requests a minute, the `machine_bulk` number of ADR-0193. It logs and never refuses. A failing signature counts against its source.
+- **A waiting node** is inactive and has never pushed, pulled or contacted. A tenant has at most 50.
+- **A ring without the shared secret** is accepted by `config:validate` and `security:readiness`.
+
+### Moved to slice 3: activation only with an own key
+
+**Owner decision, 2027-01-02** (choice dialog in the coordinating session). The rule of section 1, "a node registered this way after this change can be activated only once it has its own key", is not part of slice 2. Nothing can issue a key before slice 3, so applying it now would lock out every new node.
+
+**Obligation of slice 3:** enforce the rule in the same change that can issue a key, with a negative test. Until then an administrator can still activate a newly registered node that has no key, and it uses the shared secret.

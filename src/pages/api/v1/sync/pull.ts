@@ -17,41 +17,45 @@ export const POST: APIRoute = ({ request }) =>
     path: "/api/v1/sync/pull",
     method: "POST",
     prepare(rawBody) {
-  let parsedBody: { limit?: unknown } = {};
+      let parsedBody: { limit?: unknown } = {};
 
-  if (rawBody.length > 0) {
-    try {
-      parsedBody = JSON.parse(rawBody);
-    } catch {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "Sync pull body must be valid JSON."
-      );
-    }
-  }
+      if (rawBody.length > 0) {
+        try {
+          parsedBody = JSON.parse(rawBody);
+        } catch {
+          return fail(
+            400,
+            "VALIDATION_ERROR",
+            "Sync pull body must be valid JSON."
+          );
+        }
+      }
 
-  // Older nodes may send the number as a text of digits, and null, 0 or an
-  // empty text for the default. A refused pull would stop their
-  // synchronization, so these forms are still taken.
-  const sentLimit = parsedBody?.limit ?? 0;
-  const requestedLimit =
-    typeof sentLimit === "string" && /^[0-9]*$/.test(sentLimit)
-      ? Number(sentLimit)
-      : sentLimit;
+      // Older nodes may send the number as a text of digits, and null, 0 or an
+      // empty text for the default. A refused pull would stop their
+      // synchronization, so these forms are still taken.
+      const sentLimit = parsedBody?.limit ?? 0;
+      const requestedLimit =
+        typeof sentLimit === "string" && /^[0-9]*$/.test(sentLimit)
+          ? Number(sentLimit)
+          : sentLimit;
 
-  if (
-    typeof requestedLimit !== "number" ||
-    !Number.isInteger(requestedLimit) ||
-    requestedLimit < 0
-  ) {
-    return fail(400, "VALIDATION_ERROR", "limit must be a positive integer.");
-  }
+      if (
+        typeof requestedLimit !== "number" ||
+        !Number.isInteger(requestedLimit) ||
+        requestedLimit < 0
+      ) {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "limit must be a positive integer."
+        );
+      }
 
-  // More than the maximum is lowered to it, as before.
-  const limit = Math.min(requestedLimit || DEFAULT_LIMIT, MAX_LIMIT);
+      // More than the maximum is lowered to it, as before.
+      const limit = Math.min(requestedLimit || DEFAULT_LIMIT, MAX_LIMIT);
 
-  return limit;
+      return limit;
     },
     async work({ tx, tenantId, node, value: limit }) {
       const checkpointRows = await tx`

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4ba797f6a3284d116bf0a802e04a3181fadc1415bc78721af015e7d1896ea853 -->
+<!-- i18n-source-hash: sha256:0c2730c8474fa9dd41d09da055a631658aeaa3acda0533b0b6abf1fd36b704de -->
 
 # Sync Storage
 
@@ -95,32 +95,42 @@ Endpoint node-ke-node (`/sync/push`, `/sync/pull`, `/sync/status`,
 `/sync/objects`, `/sync/objects/status`) bersifat mesin-ke-mesin dan **tidak**
 memakai bearer token/sesi. Semuanya berautentikasi lewat header HMAC
 (`X-AWCMS-Node-ID`, `X-AWCMS-Timestamp`, `X-AWCMS-Signature`,
-`X-AWCMS-Signature-Version`) dengan satu secret se-deployment dari
-environment (`AWCMS_SYNC_HMAC_SECRET`), diverifikasi dengan perbandingan
-timing-safe terhadap skew maksimum (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300 detik, paling besar 600)
-demi anti-replay. `X-AWCMS-Tenant-ID` wajib demi isolasi tenant. Satu kunci per node
-diputuskan di [ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.id.md).
-Baru penyimpanan dan primitif tanda tangannya yang ada (bagian berikut); semua
-rute masih memakai rahasia bersama.
+`X-AWCMS-Signature-Version`, dan untuk versi 3 `X-AWCMS-Key-ID` serta
+`X-AWCMS-Nonce`), ditandatangani dengan rahasia se-deployment
+(`AWCMS_SYNC_HMAC_SECRET`) atau dengan kunci milik node, dibandingkan dalam
+waktu konstan terhadap skew maksimum (`AWCMS_SYNC_MAX_SKEW_SEC`, bawaan 300
+detik, paling besar 600). `X-AWCMS-Tenant-ID` wajib demi isolasi tenant.
 
-### Kunci per node: baru primitifnya (ADR-0200 slice 1)
+### Satu pemeriksaan untuk kelima rute (ADR-0200 slice 2)
 
-- `awcms_sync_node_keys` (`sql/1560`) menyimpan paling banyak dua kunci yang belum
-  dicabut per node, terenkripsi. `awcms_app` tidak bisa men-`SELECT`
-  `ciphertext`; ia memanggil
-  `awcms_sync_node_keys_live(tenant, node_code)`. Ia belum punya `INSERT`
-  (belum ada yang menerbitkan kunci) dan tidak punya `DELETE`, dan
-  `awcms_worker` tidak punya hak apa pun. Trigger penjaga mencegah kunci
-  berpindah, hidup lagi, atau berlaku lebih lama.
-- `awcms_sync_nodes.auth_scheme` bernilai `shared` untuk setiap node. Belum ada
-  yang membaca atau menulisnya, `last_contact_at`, atau `old_scheme_refused_at`.
-- `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` adalah ring kuncinya
-  (`domain/sync-node-key-ring.ts`). Opsional; `config:validate` memeriksa ring
-  yang diisi.
-- `computeSyncSignatureV3` / `verifySyncSignatureV3` (`domain/sync-hmac.ts`),
-  dengan vektor tetap di `tests/sync-hmac-v3.test.ts`. Id kunci adalah 32 digit
-  heksadesimal huruf kecil yang dibawa teks kunci. Belum ada rute yang menerima
-  versi 3.
+`application/sync-request.ts` adalah satu-satunya pemeriksaan. Satu kunci per
+node diputuskan di
+[ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.id.md).
+**Belum ada yang menerbitkan kunci (slice 3)**, jadi deployment yang berjalan
+tidak merasakan perubahan.
+
+- Node menandatangani dengan rahasia bersama (v2, atau v1 selama diizinkan) atau
+  dengan kuncinya sendiri (v2 atau v3). Versi 3 menandatangani metode, path, id
+  kunci, cap waktu, nonce, dan byte body, serta tidak menerima query string.
+- Nonce versi 3 diterima satu kali (`awcms_sync_node_nonces`, disimpan 30
+  menit). Versi 2 tidak membawa nonce.
+- Permintaan pertama yang diterima dengan kunci sendiri menaikkan
+  `awcms_sync_nodes.auth_scheme` menjadi `node-v2` atau `node-v3`. Nilainya
+  hanya naik. Sesudah itu rahasia bersama, dan versi 2 sesudah versi 3, dijawab
+  `401 SYNC_NODE_KEY_REQUIRED`.
+- Pemakaian pertama kunci baru mengakhiri kunci lama sesudah masa tumpang
+  tindihnya.
+- Tanda tangan yang gagal dihitung terhadap sumbernya. Anggaran 600 permintaan
+  per menit per node hanya laporan: ia mencatat log dan tidak pernah menolak.
+- `last_contact_at` ditulis paling banyak sekali per jam.
+- Satu tenant punya paling banyak 50 node menunggu (mendaftar sendiri, belum
+  pernah dilayani).
+- `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` adalah ring kuncinya. Deployment dengan ring
+  tanpa rahasia bersama diterima.
+- `awcms_app` tidak bisa men-`SELECT` `ciphertext`; ia memanggil
+  `awcms_sync_node_keys_live(tenant, node_code)` (`sql/1560`).
+- **Belum ditegakkan:** node yang baru mendaftar masih bisa diaktifkan tanpa
+  kunci sendiri. Pemilik menggeser aturan itu ke slice 3 (2027-01-02).
 
 ### Versi tanda tangan (advisory keamanan GHSA-c972-3q5p-g3h4)
 
