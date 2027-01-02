@@ -666,8 +666,11 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect({
       ...during,
       audits: before.audits,
-      events: before.events
+      events: before.events,
+      listed: before.listed
     }).toEqual(before as never);
+    // The opt-out is listed, so it is repeated after another restore (#2437).
+    expect(during.listed).toBe((before.listed as number) + 1);
     expect(during.audits).toBe((before.audits as number) + 1);
     expect(during.events).toBe((before.events as number) + 1);
     const purposes = (await live`

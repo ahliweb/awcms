@@ -377,6 +377,10 @@ pg_class WHERE relrowsecurity` for FORCE.
      the key of an entry it is counted `manual`. A restored entry shows
      `repeated after a restore` instead of the masked address or number;
 
+   - Telegram opt-outs of customer contacts (one kind per purpose) and ended staff chat
+     bindings are on the list too (ADR-0210) and are counted as `stopped`. A replayed
+     binding shows the cause `admin`. Nothing is opted in or linked again;
+
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
      have under that id. That person was added after the backup, or the backup is older than
@@ -427,9 +431,9 @@ pg_class WHERE relrowsecurity` for FORCE.
    ```
 
    Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents the
-   processing restrictions, and the e-mail and WhatsApp suppressions with a keyed hash. The
-   restore still
-   brings back unkeyed e-mail suppressions, Telegram opt-outs, comment reply unsubscribes, CRM follow-up stops,
+   processing restrictions, the e-mail and WhatsApp suppressions with a keyed hash, and the
+   Telegram opt-outs and ended bindings. The restore still
+   brings back unkeyed e-mail suppressions, revoked Telegram bot endpoints, CRM follow-up stops,
    deactivations, removed group memberships and role permissions, other
    revoked access and used MFA recovery codes. The list of step 7 does not hold them. Where the database that is about to be overwritten can still be read, run these
    read-only queries on it BEFORE the restore, with the role the backup uses, and apply the
@@ -461,6 +465,7 @@ pg_class WHERE relrowsecurity` for FORCE.
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
     WHERE updated_at > :since;
+   -- The next and the bindings: for a backup or a list from before sql/1900.
    SELECT tenant_id, contact_id, purpose FROM awcms_telegram_engagement_consents
     WHERE action = 'opt_out' AND recorded_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
@@ -494,7 +499,7 @@ pg_class WHERE relrowsecurity` for FORCE.
     WHERE created_at > :since ORDER BY created_at;
    ```
 
-   The queries do not cover removed push subscriptions, comment reply unsubscribes,
+   The queries do not cover removed push subscriptions,
    channel account disconnections, or anything that was deleted rather than marked.
 
    Step 7 takes away the passwords and second factors that were changed. The manual way,

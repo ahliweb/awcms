@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:a87bff10699d14fed5dc49cecbeee0581d0e245ecd763ad28f59e521cedb7b78 -->
+<!-- i18n-source-hash: sha256:634f5927a99bc946b3882da5e86028ddae0c62e4f9d5e6cd210ef6f3e804aeda -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -388,6 +388,11 @@ WHERE relrowsecurity` untuk FORCE.
      entri, ia dihitung `manual`. Entri yang dipulihkan menampilkan
      `repeated after a restore`, bukan alamat atau nomor tersamar;
 
+   - opt-out Telegram dari kontak pelanggan (satu jenis per tujuan) dan tautan chat staf
+     yang diakhiri juga ada di daftar (ADR-0210) dan dihitung `stopped`. Tautan yang
+     diakhiri replay menampilkan sebab `admin`. Tidak ada yang di-opt-in atau ditautkan
+     lagi;
+
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
      `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil
      pemulihan dengan id itu. Orang itu ditambahkan sesudah backup, atau backup-nya lebih
@@ -441,8 +446,9 @@ WHERE relrowsecurity` untuk FORCE.
    ```
 
    Langkah 7 mengulang penghentian dan penyingkiran newsletter, persetujuan pemasaran WhatsApp yang ditarik,
-   pembatasan pemrosesan, serta supresi surel dan WhatsApp yang ber-hash kunci. Pemulihan masih
-   mengembalikan supresi surel tanpa kunci, opt-out Telegram, berhenti berlangganan balasan komentar, penghentian tindak lanjut CRM,
+   pembatasan pemrosesan, supresi surel dan WhatsApp yang ber-hash kunci, serta opt-out dan
+   tautan yang diakhiri di Telegram. Pemulihan masih
+   mengembalikan supresi surel tanpa kunci, endpoint bot Telegram yang dicabut, penghentian tindak lanjut CRM,
    penonaktifan, keanggotaan grup dan permission peran yang dihapus, akses lain yang
    dicabut, serta kode pemulihan MFA yang sudah dipakai. Daftar
    di langkah 7 tidak memuatnya. Bila basis data yang akan ditimpa masih bisa
@@ -475,6 +481,7 @@ WHERE relrowsecurity` untuk FORCE.
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
     WHERE updated_at > :since;
+   -- Ini dan tautan (bindings): untuk backup atau daftar dari sebelum sql/1900.
    SELECT tenant_id, contact_id, purpose FROM awcms_telegram_engagement_consents
     WHERE action = 'opt_out' AND recorded_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
@@ -508,8 +515,7 @@ WHERE relrowsecurity` untuk FORCE.
     WHERE created_at > :since ORDER BY created_at;
    ```
 
-   Kueri itu tidak mencakup langganan push yang dihapus, berhenti berlangganan balasan
-   komentar, pemutusan akun channel, atau apa pun yang dihapus alih-alih ditandai.
+   Kueri itu tidak mencakup langganan push yang dihapus, pemutusan akun channel, atau apa pun yang dihapus alih-alih ditandai.
 
    Langkah 7 mengambil kata sandi dan faktor kedua yang berubah. Cara manual, untuk daftar
    atau backup dari sebelum `sql/1370` (replay memperingatkan dan menghitungnya terbuka)

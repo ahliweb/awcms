@@ -1581,6 +1581,7 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
     const ledger = (targetId: string) =>
       getAdminSql()`
         SELECT kind FROM awcms_executed_erasures WHERE target_id = ${targetId}
+        ORDER BY kind
       `.then((rows: { kind: string }[]) => [...rows]);
 
     test("ending a contact erases what identifies the person and keeps the evidence", async () => {
@@ -1600,7 +1601,11 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
       expect(ended!.masked_label).toBeNull();
       expect(ended!.contact_hash).not.toBe(contact!.contact_hash);
       // Issue #2404: listed for a repeat after a restore.
-      expect(await ledger(contact!.id)).toEqual([{ kind: "telegram_contact" }]);
+      // The withdrawal of `/start`'s support consent is listed too (Issue #2437).
+      expect(await ledger(contact!.id)).toEqual([
+        { kind: "telegram_contact" },
+        { kind: "telegram_support_consent_withdrawn" }
+      ]);
 
       const evidence = (await getAdminSql()`
         SELECT action FROM awcms_telegram_engagement_consents WHERE contact_id = ${contact!.id}

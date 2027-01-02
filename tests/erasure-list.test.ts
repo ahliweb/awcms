@@ -107,6 +107,40 @@ describe("parseErasureList", () => {
     }
   });
 
+  test("reads a Telegram stop only by its record id, without a hash", () => {
+    const entry = (kind: string, extra: object = {}) => ({
+      ...lead,
+      kind,
+      ...extra
+    });
+    const good = [
+      entry("telegram_support_consent_withdrawn"),
+      entry("telegram_transactional_consent_withdrawn"),
+      entry("telegram_marketing_consent_withdrawn"),
+      entry("telegram_binding_ended")
+    ];
+
+    expect(
+      parseErasureList(
+        list(header, ...good, { count: 4, manual_repeat: 0 })
+      ).entries.map((parsed) => parsed.kind as string)
+    ).toEqual(good.map((row) => row.kind));
+
+    for (const wrong of [
+      entry("telegram_binding_ended", {
+        recipient_hashes: `k1:${"a".repeat(64)}`
+      }),
+      entry("telegram_support_consent_withdrawn", { id: null }),
+      entry("telegram_support_consent_withdrawn", { id: "123456789" }),
+      // Only a stop is listed.
+      entry("telegram_support_consent_granted")
+    ]) {
+      expect(() => parseErasureList(list(header, wrong, trailer))).toThrow(
+        "is not an entry"
+      );
+    }
+  });
+
   test("reads a suppression only with its one hash", () => {
     const keyed = `k1:${"a".repeat(64)}`;
     const entry = (kind: string, recipient_hashes: unknown) => ({

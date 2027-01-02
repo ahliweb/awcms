@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:b1ce7bdb0bf0395877c8a4a5faede44a94e9ec126503c9525c5537a78635db4e -->
+<!-- i18n-source-hash: sha256:ec8fe1bda4e8785c196e82fe51a83700174b933a322977117532442dcfbf2815 -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -69,6 +69,18 @@ lagi.
    `repeated after a restore` dan alasan menurut kekuatannya, bukan yang asli.
    Replay menambah atau memperluas baris dan tidak menghapus apa pun. Tanpa kunci
    hash itu di ring, entrinya dihitung `manual`.
+8. Penghentian Telegram (bagian ketiga #2437). Tujuan yang ditarik oleh kontak
+   pelanggan, dan tautan chat staf yang diakhiri, dicatat oleh `sql/1900` (yang
+   terhenti sekarang, oleh `sql/1901`). Ini tetap di dalam bagian 1: entri
+   menyebut kontak atau tautannya, dan itu saja yang dibutuhkan replay, tanpa id
+   chat, id pengguna, atau hash. Kontak atau tautan yang tidak ada di basis data
+   hasil pemulihan tidak punya tujuan kiriman (bagian 6). Tujuan menjadi bagian
+   jenis entri, jadi replay tidak menghentikan lebih dari yang dihentikan. Replay
+   menambahkan `opt_out` ke buku persetujuan dan membatalkan pesan yang menunggu
+   untuk tujuan itu, atau mengakhiri tautan lewat satu-satunya jalur pencabutan.
+   Tautan yang diakhiri replay menampilkan sebab `admin`, bukan yang asli, dan
+   kontak mempertahankan keadaan hasil pemulihannya: setiap pengiriman membaca
+   buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
 
 ## Alternatif
 
@@ -98,5 +110,8 @@ lagi.
   paling lambat setelah 400 hari; salinan di luar situs harus dikedaluwarsakan di
   sana.
 - Supresi surel tanpa kunci yang ditambahkan setelah cadangan tidak diulang.
-- Belum diulang, masih ditinjau manual (#2437): opt-out dan binding Telegram, berhenti berlangganan balasan komentar,
-  langganan push yang dihapus, dan penghentian tindak lanjut CRM.
+- Belum diulang, masih ditinjau manual (#2437): endpoint bot Telegram yang
+  dicabut, langganan push yang dihapus, dan penghentian tindak lanjut CRM.
+- Langganan balasan komentar belum punya aksi berhenti berlangganan, jadi tidak
+  ada yang perlu diulang. Perubahan yang menambahkannya harus mencatatnya di buku
+  catatan.

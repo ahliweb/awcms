@@ -1,0 +1,53 @@
+/**
+ * Repeats the withdrawal of one Telegram purpose against a restored database
+ * (ADR-0210, Issue #2437), inside the caller's transaction: an `opt_out` is
+ * appended to the consent ledger and the waiting messages of that purpose are
+ * cancelled. It never records an opt-in.
+ */
+import type { Purpose } from "../domain/telegram-engagement-constants";
+import {
+  fetchContact,
+  latestConsent,
+  recordConsent
+} from "./contact-directory";
+
+export async function replayTelegramConsentWithdrawal(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  contactId: string,
+  purpose: Purpose,
+  options: { correlationId: string; withdrawnAt: Date }
+): Promise<"stopped" | "already" | "missing"> {
+  // The row lock every consent writer takes, so the evidence order holds.
+  const contact = await fetchContact(tx, tenantId, contactId, { lock: true });
+
+  if (!contact) return "missing";
+
+  const latest = await latestConsent(tx, tenantId, contactId, purpose);
+
+  // No opt-in in force: nothing can be sent for this purpose as it is.
+  if (latest?.action !== "opt_in") return "already";
+
+  await recordConsent(tx, tenantId, {
+    accountId: contact.account_id,
+    contactId,
+    purpose,
+    action: "opt_out",
+    method: "operator_withdrawal",
+    noticeVersion: null,
+    updateId: null,
+    occurredAt: options.withdrawnAt,
+    recordedBy: actorTenantUserId,
+    correlationId: options.correlationId
+  });
+  await tx`
+    UPDATE awcms_telegram_engagement_messages
+    SET status = 'cancelled', failure_code = 'CONSENT_WITHDRAWN',
+        text_ciphertext = NULL, finalized_at = now(), updated_at = now()
+    WHERE tenant_id = ${tenantId} AND contact_id = ${contactId}
+      AND purpose = ${purpose} AND status = 'queued'
+  `;
+
+  return "stopped";
+}
