@@ -185,8 +185,11 @@ export async function auditChannelAccounts(
  * route: a person who HAS an MFA factor must present a fresh step-up; a person
  * with none is not locked out (no enrolment is imposed by this check). Used by
  * the acts that put an unofficial provider into service: acknowledging its risk
- * and attesting a device (Issue #1142, audit M4). Returns the refusal to send, or
- * `null` to go on.
+ * and attesting a device (Issue #1142, audit M4); and by registering an
+ * account, disconnecting it (disconnect, delete, connection revoke) and changing
+ * its status to `disabled` or `pending` (Issue #1154, owner decision
+ * 2027-01-02). Revoking a risk acknowledgement, which degrades accounts, does
+ * not use it. Returns the refusal to send, or `null` to go on.
  */
 export async function requireConditionalStepUp(
   context: Pick<

@@ -392,7 +392,7 @@ Defined by each implementing issue and kept in sync with `openapi/` and `asyncap
 
 _Columns:_ Area — Outline
 
-- **Permissions:** `channel_accounts.accounts.read`, `.connect`, `.disconnect`, `.capabilities.grant`, `.credentials.manage` (high-risk, step-up), `.senders.use`, `.assignments.manage`; `whatsapp_delivery.senders.read`, `.policy.configure`, `.risk.acknowledge`; each seeded by a migration in the same change as its route
+- **Permissions:** `channel_accounts.accounts.read`, `.connect`, `.disconnect`, `.capabilities.grant`, `.credentials.manage` (high-risk, step-up), `.senders.use`, `.assignments.manage`; `whatsapp_delivery.senders.read`, `.policy.configure`, `.risk.acknowledge`; each seeded by a migration in the same change as its route. Registering and disconnecting an account (including delete, connection revoke and a status change) ask a person with an MFA factor for a fresh step-up (conditional; #1154)
 - **Routes:** Account list, connect (start and callback), disconnect, capability list, health, assignment; sender list and policy; no route ever returns a secret
 - **Events:** `channel.account.connected`, `.degraded`, `.revoked`, `.disconnected`; `channel.interaction.received` (redacted envelope); `whatsapp.message.*` gain the sender id; payloads carry ids and codes, never a token, an address or a body
 - **Ports:** `ChannelAccountPort` (resolve a usable sender or account for a purpose, no secret); `WhatsappDeliveryPort` additive `senderAccountId`; `SocialPublishingPort` unchanged; `SecretStorePort` internal

@@ -16,6 +16,7 @@ import {
   loadAuthorizedAccount,
   readIdempotencyKey,
   readValidatedBody,
+  requireConditionalStepUp,
   runIdempotent
 } from "../../../../../../modules/channel-accounts/application/channel-accounts-route-support";
 import { defaultSecretStore } from "../../../../../../modules/channel-accounts/application/secret-store";
@@ -69,7 +70,9 @@ type PatchPrepared = {
  * account, or `disabled` / re-enable it (`pending`: a re-enabled account stays
  * `pending` until a connector verifies it again, so enabling never skips the
  * check that it still works). `connected` and `degraded` cannot be set by a
- * person; `revoked` and `deleted` have their own endpoints.
+ * person; `revoked` and `deleted` have their own endpoints. A `status` change
+ * needs a fresh step-up from a person with an MFA factor (`403
+ * STEP_UP_REQUIRED`, conditional; Issue #1154); a rename alone does not.
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
@@ -106,6 +109,15 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
     );
 
     if ("denied" in loaded) return loaded.denied;
+
+    // `disabled` stops the account and `pending` puts it back in play, so a
+    // status change is a disconnect or a reactivation (Issue #1154). A rename
+    // changes neither and stays free.
+    if (prepared.input.status !== null) {
+      const stepUp = await requireConditionalStepUp(context);
+
+      if (stepUp) return stepUp;
+    }
 
     return runIdempotent(
       tx,
@@ -158,6 +170,8 @@ type DeletePrepared = { id: string; idempotencyKey: string };
  * and while it still has child accounts. Erases the account's stored credential
  * and releases its external id for re-registration. High-risk: audited at
  * `warning`. Terminal: a deleted account is not restored (the database refuses).
+ * A person with an MFA factor must present a fresh step-up (`403
+ * STEP_UP_REQUIRED`, conditional; Issue #1154).
  */
 export const DELETE = defineTenantRoute<DeletePrepared>({
   workClass: "interactive",
@@ -188,6 +202,12 @@ export const DELETE = defineTenantRoute<DeletePrepared>({
     );
 
     if ("denied" in loaded) return loaded.denied;
+
+    // Deleting also ends the account and erases its credential, so it must not
+    // be a way around the step-up of `disconnect` (Issue #1154).
+    const stepUp = await requireConditionalStepUp(context);
+
+    if (stepUp) return stepUp;
 
     return runIdempotent(
       tx,

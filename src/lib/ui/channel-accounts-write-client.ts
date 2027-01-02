@@ -31,6 +31,7 @@ import {
 } from "./admin-form-client";
 import { createIdempotencyKeySource } from "./admin-idempotency-key";
 import { authorizationTarget } from "./channel-accounts-connect";
+import { createStepUpField } from "./channel-accounts-step-up";
 import { confirmationMatches } from "./channel-accounts-screen";
 
 const ACCOUNTS_URL = "/api/v1/channel-accounts/accounts";
@@ -353,8 +354,16 @@ export function mountRegistration(): void {
   const form = document.getElementById("channel-register-form");
   const combo = document.getElementById("channel-register-combo");
 
+  const stepUp = createStepUpField("channel-register");
+
   function message(code: string | null): string {
     switch (code) {
+      case "STEP_UP_REQUIRED":
+        return say("stepUpPrompt");
+      case "MFA_INVALID_CODE":
+        return say("codeInvalid");
+      case "MFA_LOCKED":
+        return say("codeLocked");
       case "ACCOUNT_ALREADY_REGISTERED":
         return say("alreadyRegistered");
       case "EXTERNAL_ID_INVALID":
@@ -489,14 +498,32 @@ export function mountRegistration(): void {
       return;
     }
 
+    if (stepUp.missing()) {
+      error.show(say("stepUpPrompt"));
+      stepUp.focus();
+      return;
+    }
+
     const unlock = submit ? lockElement(submit, say("busy")) : () => {};
-    const result = await sendJsonForData<{ id?: unknown }>(
-      "POST",
-      ACCOUNTS_URL,
-      body,
-      { "Idempotency-Key": keyFor({ method: "POST", url: ACCOUNTS_URL, body }) }
-    );
-    const id = result.data?.id;
+    let id: unknown;
+    const result = await stepUp.run(async () => {
+      const answer = await sendJsonForData<{ id?: unknown }>(
+        "POST",
+        ACCOUNTS_URL,
+        body,
+        {
+          "Idempotency-Key": keyFor({
+            method: "POST",
+            url: ACCOUNTS_URL,
+            body
+          })
+        }
+      );
+
+      id = answer.data?.id;
+
+      return answer;
+    });
 
     if (result.ok && typeof id === "string" && UUID.test(id)) {
       holdForNavigation();
@@ -512,8 +539,11 @@ export function mountRegistration(): void {
       return;
     }
 
+    const asking = stepUp.asks(result.errorCode);
+
     error.show(message(result.errorCode));
     unlock();
+    if (asking) stepUp.focus();
   });
 }
 

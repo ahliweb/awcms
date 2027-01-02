@@ -15,6 +15,7 @@ import {
   commonRefusal,
   readIdempotencyKey,
   readValidatedBody,
+  requireConditionalStepUp,
   runIdempotent,
   scopeCoveredFor
 } from "../../../../../modules/channel-accounts/application/channel-accounts-route-support";
@@ -120,7 +121,8 @@ function refusalResponse(
  * oracle). The account starts `pending`; it becomes `connected` when a connector
  * verifies it, or at once when it is registered on a connection whose subject
  * the provider named as this very account (ADR-0205). No credential is accepted here: that is
- * `PUT /accounts/{id}/credential`.
+ * `PUT /accounts/{id}/credential`. A person with an MFA factor must present a
+ * fresh step-up (`403 STEP_UP_REQUIRED`, conditional; Issue #1154).
  */
 export const POST = defineTenantRoute<Prepared>({
   workClass: "interactive",
@@ -191,6 +193,12 @@ export const POST = defineTenantRoute<Prepared>({
 
       if (parentRefusal) return parentRefusal;
     }
+
+    // Checked after authorization (no oracle for a caller without it) and
+    // before the idempotent section, so a replay needs a fresh step-up too.
+    const stepUp = await requireConditionalStepUp(context);
+
+    if (stepUp) return stepUp;
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;

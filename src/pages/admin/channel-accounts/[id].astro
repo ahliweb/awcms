@@ -1461,6 +1461,32 @@ function quota(health: AccountHealthView): string | null {
                     required
                   />
                 </div>
+                <div
+                  class="admin-field"
+                  id="channel-account-disconnect-stepup"
+                  hidden
+                >
+                  <label for="channel-account-disconnect-stepup-code">
+                    {t("Authenticator code")}
+                  </label>
+                  <input
+                    id="channel-account-disconnect-stepup-code"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="12"
+                    spellcheck="false"
+                    aria-describedby="channel-account-disconnect-stepup-hint"
+                  />
+                  <p
+                    class="admin-field-hint"
+                    id="channel-account-disconnect-stepup-hint"
+                  >
+                    {t(
+                      "Enter the current six-digit code, then disconnect the account again."
+                    )}
+                  </p>
+                </div>
                 <div>
                   <button
                     type="submit"
@@ -1519,6 +1545,32 @@ function quota(health: AccountHealthView): string | null {
                     spellcheck="false"
                     required
                   />
+                </div>
+                <div
+                  class="admin-field"
+                  id="channel-account-revoke-stepup"
+                  hidden
+                >
+                  <label for="channel-account-revoke-stepup-code">
+                    {t("Authenticator code")}
+                  </label>
+                  <input
+                    id="channel-account-revoke-stepup-code"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="12"
+                    spellcheck="false"
+                    aria-describedby="channel-account-revoke-stepup-hint"
+                  />
+                  <p
+                    class="admin-field-hint"
+                    id="channel-account-revoke-stepup-hint"
+                  >
+                    {t(
+                      "Enter the current six-digit code, then revoke the authorization again."
+                    )}
+                  </p>
                 </div>
                 <div>
                   <button
@@ -1597,6 +1649,8 @@ function quota(health: AccountHealthView): string | null {
           "Enter the current six-digit code from your authenticator app to confirm."
         )}
         data-step-up-cancelled={t("Confirmation cancelled. Nothing changed.")}
+        data-code-invalid={t("That code is not valid. Try again.")}
+        data-code-locked={t("Too many wrong codes. Wait before trying again.")}
         data-secret-store-unavailable={t(
           "Credentials cannot be stored on this deployment right now."
         )}
@@ -1657,6 +1711,7 @@ function quota(health: AccountHealthView): string | null {
     newKey
   } from "../../../lib/ui/admin-idempotency-key";
   import { confirmationMatches } from "../../../lib/ui/channel-accounts-screen";
+  import { createStepUpField } from "../../../lib/ui/channel-accounts-step-up";
   import { mountDeliveryProgress } from "../../../lib/ui/delivery-progress-client";
   import {
     mountAssignments,
@@ -1877,7 +1932,8 @@ function quota(health: AccountHealthView): string | null {
     inputId: string,
     url: string,
     notice: string,
-    failureKey: string
+    failureKey: string,
+    stepUp: ReturnType<typeof createStepUpField>
   ): Promise<void> {
     errors.clear();
 
@@ -1893,19 +1949,42 @@ function quota(health: AccountHealthView): string | null {
       return;
     }
 
+    if (stepUp.missing()) {
+      errors.show(say("stepUpPrompt"));
+      stepUp.focus();
+      return;
+    }
+
     const unlock = submit ? lockElement(submit, say("busy")) : () => {};
-    const result = await sendJson("POST", url, undefined, {
-      "Idempotency-Key": keyFor({ method: "POST", url })
-    });
+    const result = await stepUp.run(() =>
+      sendJson("POST", url, undefined, {
+        "Idempotency-Key": keyFor({ method: "POST", url })
+      })
+    );
 
     if (result.ok) {
       finish(notice);
       return;
     }
 
-    errors.show(messageFor(result.errorCode, failureKey));
+    const asking = stepUp.asks(result.errorCode);
+
+    // The typed confirmation stays in its field for the retry.
+    errors.show(
+      result.errorCode === "STEP_UP_REQUIRED"
+        ? say("stepUpPrompt")
+        : result.errorCode === "MFA_INVALID_CODE"
+          ? say("codeInvalid")
+          : result.errorCode === "MFA_LOCKED"
+            ? say("codeLocked")
+            : messageFor(result.errorCode, failureKey)
+    );
     unlock();
+    if (asking) stepUp.focus();
   }
+
+  const disconnectStepUp = createStepUpField("channel-account-disconnect");
+  const revokeStepUp = createStepUpField("channel-account-revoke");
 
   onSubmit("channel-account-disconnect-form", ({ form, submit }) =>
     confirmedPost(
@@ -1915,7 +1994,8 @@ function quota(health: AccountHealthView): string | null {
       "channel-account-disconnect-confirm",
       `/api/v1/channel-accounts/accounts/${form.dataset.accountId}/disconnect`,
       "disconnected",
-      "disconnectFailed"
+      "disconnectFailed",
+      disconnectStepUp
     )
   );
 
@@ -1927,7 +2007,8 @@ function quota(health: AccountHealthView): string | null {
       "channel-account-revoke-confirm",
       `/api/v1/channel-accounts/connections/${form.dataset.connectionId}/revoke`,
       "connection-revoked",
-      "revokeFailed"
+      "revokeFailed",
+      revokeStepUp
     )
   );
 

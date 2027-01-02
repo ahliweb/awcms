@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](mfa-totp-step-up.md)
 
-<!-- i18n-source-hash: sha256:e1d9fb509b5401f9ccf768798e63a8e3107cea89e78ff5dd3396055e9c746ea4 -->
+<!-- i18n-source-hash: sha256:11ef427b22af5d555d46e8d4e934dfe08ad3ec2a3b03e1f8865be4639db9c2d7 -->
 
 # MFA TOTP, recovery codes, dan step-up authentication
 
@@ -115,6 +115,8 @@ tanpa enroll ulang.
 Selain rate limit per-sumber dan cap `failed_attempts` per-challenge, tiap factor punya `failed_verify_count`/`locked_until` kumulatif (independen source IP dan rotasi challenge, meniru lockout password). Setelah `AUTH_MFA_MAX_VERIFY_ATTEMPTS` verify gagal, factor terkunci `AUTH_MFA_LOCKOUT_MINUTES` menit; verify sukses mereset. Pada login challenge, factor terkunci kolaps ke `MFA_CHALLENGE_INVALID`; pada step-up, mengembalikan `MFA_LOCKED` (429).
 
 **Sejak ADR-0087 lockout itu GLOBAL**, karena penghitungnya menempel pada faktor dan faktornya pindah — konsekuensi yang sama yang ADR-0086 ambil untuk password: penyerang yang tahu password seseorang bisa mengunci authenticator orang itu di semua tenant sekaligus. Aturan ADR-0086 berlaku penuh, jadi trade-off itu diambil bersama **ketiga** tuas pemulihannya yang kini juga global: recovery code, `disable` mandiri + enroll ulang, dan reset administratif. Sebelumnya lockout faktor di tenant A tidak bisa dibatalkan admin tenant B; sesudahnya siapa pun dari ketiga jalur itu memulihkan orangnya sepenuhnya — pemulihannya lebih baik dari sebelumnya, bukan lebih buruk.
+
+**Penguncian juga menahan aksi yang meminta step-up (Issue #1154).** Memutus akun kanal (putuskan, hapus, cabut koneksi, nonaktifkan) meminta step-up segar dari orang yang punya faktor, sehingga orang yang terkunci tidak dapat melakukannya sampai penguncian berakhir, kecuali sesinya masih memegang step-up segar. Bila tidak bisa menunggu: minta orang lain yang memegang izinnya, atau administrator mereset faktornya (§4). Untuk segera menghentikan akun yang disusupi, cabut juga aplikasinya di penyedia.
 
 ### 1.7 Izin yang mewajibkan faktor terdaftar (ADR-0141)
 

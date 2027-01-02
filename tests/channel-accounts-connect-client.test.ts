@@ -431,6 +431,66 @@ describe("mountRegistration under an authorization that names its account", () =
     connection.listeners.get("change")!({});
     expect(identity.hidden).toBe(false);
   });
+
+  // Issue #1154: runs on the form mounted above.
+  test("a step-up is asked for in the form, and the retry reuses the Idempotency-Key", async () => {
+    restoreOnPageShow({ persisted: true });
+
+    const form = elements.get("channel-register-form")!;
+    const box = new Node();
+    const input = new Input();
+    const words = elements.get("channel-register-i18n")!;
+    const error = elements.get("channel-register-error")!;
+    const submit = async () => {
+      form.listeners.get("submit")!({ preventDefault: () => {} });
+      await Bun.sleep(5);
+    };
+
+    box.hidden = true;
+    elements.set("channel-register-stepup", box);
+    elements.set("channel-register-stepup-code", input);
+    words.dataset = { stepUpPrompt: "enter a code", codeInvalid: "bad code" };
+
+    refusals.length = 0;
+    refusals.push("STEP_UP_REQUIRED");
+    const first = sent.length;
+
+    await submit();
+
+    expect(box.hidden).toBe(false);
+    expect(input.focused).toBe(1);
+    expect(error.textContent).toBe("enter a code");
+
+    const key = sent[first]!.headers["Idempotency-Key"];
+
+    // No code typed: nothing is sent.
+    await submit();
+    expect(sent.length).toBe(first + 1);
+
+    input.value = "000000";
+    refusals.push("MFA_INVALID_CODE");
+    await submit();
+
+    expect(sent.slice(first + 1).map((r) => r.url)).toEqual([
+      "/api/v1/auth/mfa/step-up"
+    ]);
+    expect(input.value).toBe("");
+    expect(input.attributes.get("aria-invalid")).toBe("true");
+    expect(error.textContent).toBe("bad code");
+    expect(box.hidden).toBe(false);
+
+    const at = sent.length;
+
+    input.value = "123456";
+    await submit();
+
+    expect(sent.slice(at).map((r) => r.url)).toEqual([
+      "/api/v1/auth/mfa/step-up",
+      "/api/v1/channel-accounts/accounts"
+    ]);
+    expect(sent.at(-1)!.headers["Idempotency-Key"]).toBe(key);
+    expect(input.value).toBe("");
+  });
 });
 
 describe("announceConnectResult", () => {

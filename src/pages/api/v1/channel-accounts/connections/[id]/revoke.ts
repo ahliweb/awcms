@@ -7,6 +7,7 @@ import {
   commonRefusal,
   mayRevokeConnection,
   readIdempotencyKey,
+  requireConditionalStepUp,
   runIdempotent
 } from "../../../../../../modules/channel-accounts/application/channel-accounts-route-support";
 import {
@@ -26,7 +27,9 @@ type Prepared = { id: string; idempotencyKey: string };
  * to it becomes `revoked`, so nothing can use the old grant on the next claim.
  * It does not call the provider's revoke endpoint (the connector's job); the
  * local half must not depend on the provider being reachable. High-risk:
- * `disconnect` permission, `Idempotency-Key`, audited at `warning`.
+ * `disconnect` permission, `Idempotency-Key`, audited at `warning`, and a fresh
+ * step-up from a person with an MFA factor (`403 STEP_UP_REQUIRED`,
+ * conditional; Issue #1154).
  */
 export const POST = defineTenantRoute<Prepared>({
   workClass: "interactive",
@@ -70,6 +73,12 @@ export const POST = defineTenantRoute<Prepared>({
     ) {
       return fail(404, "RESOURCE_NOT_FOUND", "Connection not found.");
     }
+
+    // Revoking disconnects every bound account, so it must not be a way around
+    // the step-up of `disconnect` (Issue #1154).
+    const stepUp = await requireConditionalStepUp(context);
+
+    if (stepUp) return stepUp;
 
     return runIdempotent(
       tx,

@@ -10084,6 +10084,15 @@ msgstr "Kode autentikator"
 msgid "Enter the current six-digit code, then replace the credential again."
 msgstr "Masukkan kode enam digit saat ini, lalu ganti kredensial sekali lagi."
 
+msgid "Enter the current six-digit code, then register the account again."
+msgstr "Masukkan kode enam digit saat ini, lalu daftarkan akun sekali lagi."
+
+msgid "Enter the current six-digit code, then disconnect the account again."
+msgstr "Masukkan kode enam digit saat ini, lalu putuskan akun sekali lagi."
+
+msgid "Enter the current six-digit code, then revoke the authorization again."
+msgstr "Masukkan kode enam digit saat ini, lalu cabut otorisasi sekali lagi."
+
 msgid "This tenant has more accounts than this screen loads. Showing the newest {count}. The provider and status filters cover every account; search covers only these. The API lists the rest."
 msgstr "Tenant ini memiliki lebih banyak akun daripada yang dimuat layar ini. Menampilkan {count} terbaru. Filter penyedia dan status mencakup semua akun; pencarian hanya mencakup yang ditampilkan. API menampilkan sisanya."
 

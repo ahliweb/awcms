@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e75082d018d77a38ad811c43411fe6e7c26adb115d4e790c0485c382dcbf7e6c -->
+<!-- i18n-source-hash: sha256:af1c6a090dc1ba1eadfd2cae1075830dd88ccf597765aab43cd117b7396608ad -->
 
 # `channel_accounts`
 
@@ -68,6 +68,8 @@ Sebuah **jenis** akun dapat ditolak untuk kapabilitas yang diizinkan sel penyedi
 `AccessAction` adalah kosakata tertutup yang dipakai bersama semua modul, sehingga nama kerja paket dipetakan ke sana: connect ke `create`, disconnect ke `revoke`, `capabilities.grant` ke `capabilities.configure`, `assignments.manage` ke `assignments.assign`. Izin `channel_accounts.senders.use` dari paket **masih tidak di-seed**: port tidak melakukan pemeriksaan akses (konsumen mengotorisasi aksi bisnisnya sendiri, ADR-0011), sehingga tidak ada yang dapat menegakkannya. Izin pengirim `whatsapp_delivery` (`senders.read`, `sender_policy.configure`) di-seed oleh `sql/323` bersama rutenya (#1141).
 
 Setiap mutasi kecuali start dan callback OAuth mewajibkan `Idempotency-Key` (hash permintaan HMAC berkunci; respons disimpan dalam bentuk tersamar). Setiap rute menolak machine credential (`403 INTERACTIVE_SESSION_REQUIRED`) dan menjawab `503 CHANNEL_ACCOUNTS_DISABLED` kecuali deployment mengaktifkan modul.
+
+**Step-up untuk mendaftarkan dan memutus (Issue #1154, keputusan pemilik 2 Januari 2027).** `POST accounts`, `POST accounts/{id}/disconnect`, `DELETE accounts/{id}`, `POST connections/{id}/revoke`, dan `PATCH accounts/{id}` yang membawa `status` (`disabled` atau `pending`; ganti nama saja bebas) meminta step-up segar dari orang yang punya faktor MFA (`403 STEP_UP_REQUIRED`, tidak ada yang ditulis, juga pada pemutaran ulang idempoten). Ini aturan kondisional ADR-0141 bagian 4: orang tanpa faktor tidak ditolak dan tidak ada pendaftaran MFA yang dipaksakan. Hapus, pencabutan koneksi, dan perubahan status disertakan karena juga menghentikan atau memulihkan akun. `POST risk-acknowledgements/{id}/revoke` menurunkan akun menjadi `degraded` dan belum memintanya. Pemeriksaan berjalan setelah otorisasi, dan layar meminta kode di dalam formulir tanpa menghapus isian. Orang yang faktornya terkunci setelah kode salah tidak dapat memutus akun sampai penguncian berakhir (lihat [penguncian MFA](../../../docs/awcms/mfa-totp-step-up.id.md)).
 
 ## Akses per akun
 

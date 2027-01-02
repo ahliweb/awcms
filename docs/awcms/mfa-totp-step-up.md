@@ -116,6 +116,8 @@ Besides the per-source rate limit and the per-challenge `failed_attempts` cap, e
 
 **Since ADR-0087 that lockout is GLOBAL**, because the counter is attached to the factor and the factor moved — the same consequence ADR-0086 took for passwords: an attacker who knows someone's password can lock that person's authenticator across every tenant at once. The ADR-0086 rule applies in full, so that trade-off is taken together with **all three** of its recovery levers, which are now global too: recovery codes, self-service `disable` + re-enrolment, and an administrative reset. Previously a factor lockout in tenant A could not be undone by an admin of tenant B; afterwards any of those three paths fully restores the person — recovery is better than before, not worse.
 
+**A lockout also blocks actions that ask for step-up (Issue #1154).** Disconnecting a channel account (disconnect, delete, connection revoke, disable) asks a person with a factor for a fresh step-up, so a locked person cannot do it until the lockout ends, unless their session still holds a fresh step-up. When it cannot wait: ask another person who holds the permission, or an administrator resets the factor (§4). To stop a compromised account at once, also revoke the application at the provider.
+
 ### 1.7 Permissions that require an enrolled factor (ADR-0141)
 
 Step-up is **conditional** (§1.3): a person with no factor is not asked for one, because an unconditional `requireStepUp` would lock out everyone who has not enrolled. The consequence is that a person with no factor performs a high-risk action with no second factor at all. A module closes that for the permissions that matter by declaring them in its descriptor:
