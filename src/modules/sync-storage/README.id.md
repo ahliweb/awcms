@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c6fc2fd03b47dc367fe82ed05b6951e9cee9df32d8d06f8367c6c52fb0e4f614 -->
+<!-- i18n-source-hash: sha256:a140ca3e4bb0b5cfe5ab74522da449e678ff854fa1d0b20e527d72ee1fd89af2 -->
 
 # Sync Storage
 
@@ -106,8 +106,7 @@ detik, paling besar 600). `X-AWCMS-Tenant-ID` wajib demi isolasi tenant.
 `application/sync-request.ts` adalah satu-satunya pemeriksaan. Satu kunci per
 node diputuskan di
 [ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.id.md).
-**Belum ada yang menerbitkan kunci (slice 3)**, jadi deployment yang berjalan
-tidak merasakan perubahan.
+Administrator menerbitkan kuncinya (slice 3, lihat "Permukaan admin").
 
 - Node menandatangani dengan rahasia bersama (v2, atau v1 selama diizinkan) atau
   dengan kuncinya sendiri (v2 atau v3). Versi 3 menandatangani metode, path, id
@@ -130,8 +129,10 @@ tidak merasakan perubahan.
   tanpa rahasia bersama diterima.
 - `awcms_app` tidak bisa men-`SELECT` `ciphertext`; ia memanggil
   `awcms_sync_node_keys_live(tenant, node_code)` (`sql/1560`).
-- **Belum ditegakkan:** node yang baru mendaftar masih bisa diaktifkan tanpa
-  kunci sendiri. Pemilik menggeser aturan itu ke slice 3 (2027-01-02).
+- Node yang mendaftar sendiri hanya diaktifkan setelah punya kunci sendiri
+  (`409 SYNC_NODE_HAS_NO_KEY`). Node dari sebelum slice 3 tidak terdampak.
+  **Deployment tanpa ring kunci tidak bisa mengaktifkan node yang baru
+  mendaftar.**
 
 ### Versi tanda tangan (advisory keamanan GHSA-c972-3q5p-g3h4)
 
@@ -172,7 +173,22 @@ push/pull/status/objects.
 
 - `GET /api/v1/sync/nodes` + `PATCH /api/v1/sync/nodes/{id}` — mendaftar node dan
   mengaktifkan/menonaktifkan/mengganti nama (digerbangi
-  `sync_storage.node_management.*`, diaudit).
+  `sync_storage.node_management.*`, diaudit). `nodeCode` hanya berubah untuk
+  kode yang tidak bisa menandatangani versi 3.
+- `POST /api/v1/sync/nodes` — membuat node yang aktif dan hanya menandatangani
+  dengan kuncinya sendiri (`node_management.create`, `Idempotency-Key`).
+- `GET|POST /api/v1/sync/nodes/{id}/keys`,
+  `POST .../keys/{keyId}/revoke` — mendaftar, menerbitkan, dan mencabut kunci.
+  Penerbitan (`node_keys.create`, pendaftaran MFA, step-up) menampilkan kunci
+  satu kali dan tidak menerima `Idempotency-Key`; paling banyak dua kunci hidup,
+  `overlapDays` 0 sampai 30 (bawaan 7). Pencabutan (`node_keys.revoke`,
+  `Idempotency-Key`) berlaku seketika.
+- `POST /api/v1/sync/nodes/{id}/shared-scheme` — mengembalikan node yang
+  mendaftar sendiri, atau yang lebih lama, ke rahasia bersama
+  (`node_keys.create`, step-up, alasan).
+- Sesudah upgrade, jalankan `bun run identity-access:permissions:backfill` untuk
+  memberikan tiga izin baru ke peran owner yang sudah ada. Layarnya menyusul di
+  slice 4.
 - `GET /api/v1/sync/object-queue` (filter `?status=`, paginasi keyset
   `?cursor=`/`nextCursor`) — tampilan admin se-tenant untuk semua node, berbeda
   dari `GET /sync/objects/status` HMAC yang ber-scope node. Digerbangi
@@ -189,7 +205,8 @@ push/pull/status/objects.
 `src/pages/admin/sync.astro` (ADR-0051) — konsol operator untuk ketiga
 permukaan di atas: daftar node dengan aktifkan/nonaktifkan, daftar konflik dengan
 ketiga resolusinya, dan antrean objek dengan retry pada entri `failed`.
-Keenam izin modul ini digerakkan dari satu halaman ini. Pembacaan melewati
+Keenam izin dari sebelum kunci node digerakkan dari satu halaman ini; tiga izin
+ADR-0200 hanya lewat API sampai slice 4-nya. Pembacaan melewati
 `application/sync-directory.ts` di dalam satu `withTenantOrThrow` — persis
 "halaman SSR `/admin/sync` masa depan" yang selalu disebut komentar header berkas
 itu sendiri.

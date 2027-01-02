@@ -14,6 +14,12 @@ import {
 } from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { validateUpdateSyncNodeInput } from "../../../../../modules/sync-storage/domain/node-management";
+import {
+  activationRefusal,
+  lockSyncNode,
+  renameSyncNodeCode,
+  syncNodeNotFound
+} from "../../../../../modules/sync-storage/application/sync-node-admin";
 
 const UPDATE_GUARD = {
   moduleKey: "sync_storage",
@@ -82,13 +88,25 @@ export const PATCH: APIRoute = async ({ request, cookies, params }) => {
 
     const input = validation.value;
 
-    const nodeRows = await tx`
-      SELECT id FROM awcms_sync_nodes
-      WHERE tenant_id = ${tenantId} AND id = ${nodeId}
-    `;
+    const node = await lockSyncNode(tx, tenantId, nodeId);
 
-    if (!nodeRows[0]) {
-      return fail(404, "RESOURCE_NOT_FOUND", "Sync node not found.");
+    if (!node) return syncNodeNotFound();
+
+    if (input.status === "active") {
+      const refused = await activationRefusal(tx, tenantId, node);
+
+      if (refused) return refused;
+    }
+
+    if (input.nodeCode !== undefined) {
+      const refused = await renameSyncNodeCode(
+        tx,
+        { tenantId, tenantUserId: auth.context.tenantUserId },
+        node,
+        input.nodeCode
+      );
+
+      if (refused) return refused;
     }
 
     if (input.status !== undefined) {
@@ -119,6 +137,11 @@ export const PATCH: APIRoute = async ({ request, cookies, params }) => {
       attributes: { status: input.status, nodeName: input.nodeName }
     });
 
-    return ok({ nodeId, status: input.status, nodeName: input.nodeName });
+    return ok({
+      nodeId,
+      status: input.status,
+      nodeName: input.nodeName,
+      nodeCode: input.nodeCode
+    });
   });
 };

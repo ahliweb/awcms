@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:ca1fe731433993897e05ae923a5fbf37d65227ac98517a74820e6eeafd72c977 -->
+<!-- i18n-source-hash: sha256:c6c69d5deeffdb1739c6bcbc52c13530347c066cf923a1636402f12d5c163123 -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
@@ -293,3 +293,18 @@ Kelima rute kini berbagi satu pemeriksaan (`application/sync-request.ts`). Belum
 **Keputusan pemilik, 2027-01-02** (dialog pilihan di sesi koordinator). Aturan bagian 1, "node yang mendaftar dengan cara ini sesudah perubahan ini baru bisa diaktifkan setelah punya kunci sendiri", tidak termasuk slice 2. Tidak ada yang bisa menerbitkan kunci sebelum slice 3, jadi menerapkannya sekarang mengunci setiap node baru.
 
 **Kewajiban slice 3:** tegakkan aturan itu dalam perubahan yang sama yang bisa menerbitkan kunci, dengan uji negatif. Sampai saat itu administrator masih bisa mengaktifkan node baru yang tidak punya kunci, dan node itu memakai rahasia bersama.
+
+**Selesai di slice 3** (lihat di bawah).
+
+## Slice 3 sebagaimana dibangun (Issue #2568)
+
+- **Migrasi** `1800_awcms_sync_node_keys_issue.sql` (kolom `awcms_sync_nodes.registration`, `INSERT` tingkat kolom pada tabel kunci) dan `1801_awcms_sync_node_keys_permissions.sql`.
+- **Rute:** `POST /api/v1/sync/nodes` (`node_management.create`), `GET` dan `POST /api/v1/sync/nodes/{id}/keys` (`node_management.read`, `node_keys.create`), `POST .../keys/{keyId}/revoke` (`node_keys.revoke`), `POST /api/v1/sync/nodes/{id}/shared-scheme` (`node_keys.create`).
+- **Penerbitan** menuntut pendaftaran MFA dan step-up bagi orang yang punya faktor, tidak menerima `Idempotency-Key`, dan menjawab kuncinya satu kali. **Pencabutan** tidak menuntut faktor maupun step-up, dan menerima `Idempotency-Key`.
+- **Aturan aktivasi:** `registration` bernilai `legacy` untuk baris yang sudah ada, `self` untuk node yang didaftarkan oleh permintaan, `admin` untuk yang dibuat. Node `self` yang belum aktif hanya diaktifkan bila punya kunci yang tidak dicabut dan belum melewati masa tumpang tindih (`409 SYNC_NODE_HAS_NO_KEY`). Aturan ini juga berlaku pada deployment tanpa ring kunci, yang karena itu tidak bisa mengaktifkan node yang baru mendaftar.
+- **Mengembalikan node:** ADR ini tidak menyebut izinnya. Slice ini memakai yang paling ketat, `node_keys.create` dengan step-up, dan sebuah alasan. Node yang dibuat administrator ditolak (`409 SYNC_NODE_NEVER_SHARED`).
+- **Kode node yang tidak bisa menandatangani versi 3** (di luar ASCII tercetak) bisa diganti sekali menjadi kode yang bisa, lewat `PATCH` dan `nodeCode`. Kode lain tidak bisa diubah. Node baru hanya menerima ASCII tercetak.
+- **Kunci kedaluwarsa** dicabut dan dihapus isinya saat kunci berikutnya diterbitkan, sehingga tempatnya di antara dua kunci bebas.
+- **Pendaftaran yang kalah balapan** dengan node yang dibuat diperiksa menurut skema node itu, bukan sebagai node rahasia bersama.
+- **Readiness** memeriksa bahwa kunci hidup punya ring dan bisa didekripsi dengannya.
+- **Tersisa:** node `self` yang diaktifkan dengan kunci tetap `shared` sampai pemakaian pertama kunci; mencabut kunci itu sebelumnya membuatnya tetap aktif dengan rahasia bersama.

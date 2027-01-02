@@ -43,6 +43,18 @@ export const SYNC_NODE_KEY_APP_UPDATE_COLUMNS: readonly string[] = [
   "ring_key_id"
 ];
 
+/** sql/1800: the columns a new key needs, and no other. */
+export const SYNC_NODE_KEY_APP_INSERT_COLUMNS: readonly string[] = [
+  "ciphertext",
+  "created_by",
+  "id",
+  "node_id",
+  "overlap_days",
+  "ring_key_id",
+  "slot",
+  "tenant_id"
+];
+
 /** sql/1560: EVERY privilege the owner of the function holds, as columns. */
 export const SYNC_NODE_KEY_READER_COLUMN_GRANTS = {
   awcms_sync_node_keys: {
@@ -91,6 +103,7 @@ export async function findSyncNodeKeyRightFindings(
            has_column_privilege(r.oid, a.attrelid, a.attnum, 'UPDATE') AS upd,
            has_table_privilege(r.oid, a.attrelid, 'SELECT') AS whole_select,
            has_table_privilege(r.oid, a.attrelid, 'UPDATE') AS whole_update,
+           has_table_privilege(r.oid, a.attrelid, 'INSERT') AS whole_insert,
            has_table_privilege(r.oid, a.attrelid, 'DELETE') AS del,
            has_table_privilege(r.oid, a.attrelid, 'TRUNCATE') AS trunc
     FROM pg_roles r
@@ -106,6 +119,7 @@ export async function findSyncNodeKeyRightFindings(
     upd: boolean;
     whole_select: boolean;
     whole_update: boolean;
+    whole_insert: boolean;
     del: boolean;
     trunc: boolean;
   }[];
@@ -117,9 +131,9 @@ export async function findSyncNodeKeyRightFindings(
 
   const findings: string[] = [];
 
-  if (app[0]!.whole_select || app[0]!.whole_update) {
+  if (app[0]!.whole_select || app[0]!.whole_update || app[0]!.whole_insert) {
     findings.push(
-      `awcms_app holds SELECT or UPDATE on ${SYNC_NODE_KEY_TABLE} at table level`
+      `awcms_app holds SELECT, INSERT or UPDATE on ${SYNC_NODE_KEY_TABLE} at table level`
     );
   }
   if (app[0]!.del || app[0]!.trunc) {
@@ -133,14 +147,13 @@ export async function findSyncNodeKeyRightFindings(
     const expected = [
       ["SELECT", row.sel, SYNC_NODE_KEY_APP_SELECT_COLUMNS.includes(column)],
       ["UPDATE", row.upd, SYNC_NODE_KEY_APP_UPDATE_COLUMNS.includes(column)],
-      // No writer yet; the slice that issues keys grants INSERT and flips this.
-      ["INSERT", row.ins, false]
+      ["INSERT", row.ins, SYNC_NODE_KEY_APP_INSERT_COLUMNS.includes(column)]
     ] as const;
 
     for (const [privilege, held, reviewed] of expected) {
       if (held !== reviewed) {
         findings.push(
-          `awcms_app ${held ? "holds an unreviewed" : "lost the"} ${privilege} on ${SYNC_NODE_KEY_TABLE}.${column} (sql/1560)`
+          `awcms_app ${held ? "holds an unreviewed" : "lost the"} ${privilege} on ${SYNC_NODE_KEY_TABLE}.${column} (sql/1560, sql/1800)`
         );
       }
     }

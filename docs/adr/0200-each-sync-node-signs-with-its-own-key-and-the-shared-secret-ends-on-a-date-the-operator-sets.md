@@ -291,3 +291,18 @@ The five routes now share one check (`application/sync-request.ts`). No node has
 **Owner decision, 2027-01-02** (choice dialog in the coordinating session). The rule of section 1, "a node registered this way after this change can be activated only once it has its own key", is not part of slice 2. Nothing can issue a key before slice 3, so applying it now would lock out every new node.
 
 **Obligation of slice 3:** enforce the rule in the same change that can issue a key, with a negative test. Until then an administrator can still activate a newly registered node that has no key, and it uses the shared secret.
+
+**Done in slice 3** (see below).
+
+## Slice 3 as built (Issue #2568)
+
+- **Migrations** `1800_awcms_sync_node_keys_issue.sql` (column `awcms_sync_nodes.registration`, column-level `INSERT` on the key table) and `1801_awcms_sync_node_keys_permissions.sql`.
+- **Routes:** `POST /api/v1/sync/nodes` (`node_management.create`), `GET` and `POST /api/v1/sync/nodes/{id}/keys` (`node_management.read`, `node_keys.create`), `POST .../keys/{keyId}/revoke` (`node_keys.revoke`), `POST /api/v1/sync/nodes/{id}/shared-scheme` (`node_keys.create`).
+- **Issue** needs MFA enrolment and a step-up for a person with a factor, takes no `Idempotency-Key` and answers the key once. **Revoke** needs neither factor nor step-up, and takes an `Idempotency-Key`.
+- **Activation rule:** `registration` is `legacy` for rows that existed before, `self` for a node registered by a request, `admin` for a created one. A `self` node that is not active is activated only with a key that is neither revoked nor past its overlap (`409 SYNC_NODE_HAS_NO_KEY`). It holds also on a deployment without a key ring, which therefore cannot activate a newly registered node.
+- **Set a node back:** this ADR names no permission for it. The slice uses the strictest one, `node_keys.create` with the step-up, and a reason. A created node is refused (`409 SYNC_NODE_NEVER_SHARED`).
+- **A node code that cannot sign version 3** (outside printable ASCII) can be renamed once to one that can, with `PATCH` and `nodeCode`. Other codes are immutable. A new node takes printable ASCII only.
+- **Expired keys** are revoked and erased when the next key is issued, which frees their place among the two.
+- **A registration that loses the race** to a created node is checked against that node's scheme, not as a shared-secret node.
+- **Readiness** checks that live keys have a ring and decrypt with it.
+- **Left:** a `self` node activated with a key stays on `shared` until the first use of a key; revoking that key before then leaves it active on the shared secret.

@@ -332,7 +332,9 @@ export async function handleSyncRequest<T>(
       let key: LiveSyncNodeKey | undefined;
 
       if (credential.kind === "shared") {
-        node = await findSyncNode(tx, tenantId, nodeCode);
+        // The scheme is judged on the node as resolved: an administrator may
+        // have created it between the first lookup and the registration.
+        node = await resolveOrRegisterSyncNode(tx, tenantId, nodeCode);
 
         if (node && node.auth_scheme !== "shared") {
           await recordOldSchemeRefusal(tx, tenantId, node.id);
@@ -340,8 +342,6 @@ export async function handleSyncRequest<T>(
 
           return nodeKeyRequired();
         }
-
-        node ??= await resolveOrRegisterSyncNode(tx, tenantId, nodeCode);
       } else {
         const keys = await readLiveSyncNodeKeys(
           tx,

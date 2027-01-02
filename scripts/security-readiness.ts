@@ -293,7 +293,8 @@ import {
   listMissingCdnPurgeSettings,
   loadCdnPurgeConfig
 } from "../src/lib/edge-cache/cdn-purge-config";
-import { validateEnv } from "./validate-env";
+import { syncNodeKeyRingProblems, validateEnv } from "./validate-env";
+import { readLiveSyncNodeKeys } from "../src/modules/sync-storage/application/sync-node-auth";
 import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
 import {
   PAYROLL_ADDENDUM_GATED_MODULE_KEYS,
@@ -1212,9 +1213,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `findChannelSecretAppReadFindings`.
   awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
   // ADR-0200 / `sql/1560`. NOT retired -- the signing key of a sync node. No
-  // table-level verb at all: SELECT and UPDATE are COLUMN-level (never a
-  // ciphertext read), there is no DELETE, and INSERT waits for the slice that
-  // issues keys. The exact columns are pinned by
+  // table-level verb at all: SELECT, UPDATE and (sql/1800) INSERT are
+  // COLUMN-level (never a ciphertext read) and there is no DELETE. The exact
+  // columns are pinned by
   // `findSyncNodeKeyRightFindings`.
   awcms_sync_node_keys: [],
   // ADR-0200 / `sql/1710`. NOT retired -- the replay store of sync version 3.
@@ -19476,6 +19477,101 @@ export async function checkSyncNodeKeyAccess(): Promise<SecurityCheckResult> {
   }
 }
 
+export type SyncNodeKeyMaterialFindings = {
+  /** Keys that are not revoked and not past their overlap. */
+  liveKeys: number;
+  /** Of those, the ones the configured ring does not decrypt. */
+  undecryptable: number;
+};
+
+/** Every live node key of every tenant, decrypted as a sync request would. */
+export async function probeSyncNodeKeys(
+  env: NodeJS.ProcessEnv,
+  // Type inferred on purpose, see `probeWebsiteEngagementMaterial`.
+  sql = getDatabaseClient()
+): Promise<SyncNodeKeyMaterialFindings> {
+  const ring = resolveSyncNodeKeyRing(env);
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as { id: string }[];
+  const findings = { liveKeys: 0, undecryptable: 0 };
+
+  for (const tenant of tenants) {
+    await withTenantOrThrow(sql, tenant.id, async (tx) => {
+      const nodes = (await tx`
+        SELECT n.node_code, count(*)::int AS live
+        FROM awcms_sync_node_keys k
+        JOIN awcms_sync_nodes n
+          ON n.tenant_id = k.tenant_id AND n.id = k.node_id
+        WHERE k.tenant_id = ${tenant.id} AND k.revoked_at IS NULL
+          AND (k.retire_at IS NULL OR k.retire_at > now())
+        GROUP BY n.node_code
+      `) as { node_code: string; live: number }[];
+
+      for (const node of nodes) {
+        const live = Number(node.live);
+        const readable = ring.ok
+          ? (await readLiveSyncNodeKeys(tx, tenant.id, node.node_code, ring))
+              .length
+          : 0;
+
+        findings.liveKeys += live;
+        findings.undecryptable += live - readable;
+      }
+    });
+  }
+
+  return findings;
+}
+
+/**
+ * ADR-0200 section 9: once nodes have their own keys, the ring must be there,
+ * valid, its own, and able to decrypt every live key. Counts only.
+ */
+export async function checkSyncNodeKeyMaterial(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<SecurityCheckResult> {
+  const name = "Sync node keys: the key ring is its own and decrypts them";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const { liveKeys, undecryptable } = await probeSyncNodeKeys(env);
+    const problems = syncNodeKeyRingProblems(env);
+
+    if (liveKeys > 0) {
+      if (!resolveSyncNodeKeyRing(env).ok) {
+        problems.unshift(
+          `${liveKeys} live sync node key(s) and no valid AWCMS_SYNC_NODE_ENCRYPTION_KEYS: those nodes cannot authenticate.`
+        );
+      } else if (undecryptable > 0) {
+        problems.unshift(
+          `${undecryptable} of ${liveKeys} live sync node key(s) do not decrypt under AWCMS_SYNC_NODE_ENCRYPTION_KEYS.`
+        );
+      }
+    }
+
+    return problems.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${liveKeys} live sync node key(s), all readable with a ring of their own.`
+        }
+      : { name, severity, status: "fail", evidence: problems.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the sync node keys: ${errorMessage(error)}`
+    };
+  }
+}
+
 /** Every pin of sql/1610, sql/1620 and sql/1630: per table, the owner role and its functions. */
 export async function findDefinerRetentionPurgeFindings(
   db: Bun.SQL
@@ -21269,6 +21365,7 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
     await checkSyncNodeKeyAccess(),
+    await checkSyncNodeKeyMaterial(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
     await checkDefinerRetentionPurges(),
