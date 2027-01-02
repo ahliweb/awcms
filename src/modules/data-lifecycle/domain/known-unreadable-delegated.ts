@@ -73,6 +73,14 @@ export const PAYROLL_NOT_COUNTED_DELEGATED_TABLES: Readonly<
     issue: "#957",
     reason: "payroll family: the worker holds no privilege on it"
   },
+  awcms_hr_payslips: {
+    issue: "#961",
+    reason: "the pay of each person: no worker path, not even a count"
+  },
+  awcms_hr_payslip_notes: {
+    issue: "#961",
+    reason: "payroll family: the worker holds no privilege on it"
+  },
   awcms_hr_payroll_run_lines: {
     issue: "#957",
     reason: "the pay of each person: no worker path, not even a count"

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0141-permissions-may-require-an-enrolled-mfa-factor.md)
 
-<!-- i18n-source-hash: sha256:5e78449bf6f44e87d0128b2f3aa62803563e741b4460f9b37f62138d223c1048 -->
+<!-- i18n-source-hash: sha256:0c7e77e5b7ec3b02f60c026674f8c69f5941711cf2aa60abd3f71c1ac1104588 -->
 
 # ADR-0141 — Sebuah izin dapat mewajibkan faktor MFA yang sudah terdaftar untuk dijalankan
 
@@ -149,8 +149,8 @@ Sengaja tidak ditandai: `calculate`, `lock`, `release`, dan keluarga `read`/`cre
 
 **Masalah.** `hr_workforce.employments.assign` menautkan login yang MERUPAKAN seorang karyawan. Tautan itu adalah dasar "karyawan melihat miliknya sendiri", termasuk slip gaji pada #961 (temuan PS-14: tautan kepemilikan adalah kunci slip gaji). Ia tidak meminta faktor kedua: tautan pertama tidak meminta apa pun, dan penautan ulang yang punya riwayat menerapkan step-up bersyarat bagian 4, yang dilewati pemegang tanpa faktor.
 
-**Keputusan (pemilik, 2027-01-02).** `hr_workforce.employments.assign` mendeklarasikan `requiresMfaEnrolment: true`. Pemegang tanpa faktor aktif mendapat `403 MFA_ENROLMENT_REQUIRED` untuk setiap penautan dan pelepasan tautan, dan kredensial mesin ditolak. `hr_payroll.payslips.export` membawa tanda yang sama; izin itu belum ada dan **datang bersama #961**.
+**Keputusan (pemilik, 2027-01-02).** `hr_workforce.employments.assign` mendeklarasikan `requiresMfaEnrolment: true`. Pemegang tanpa faktor aktif mendapat `403 MFA_ENROLMENT_REQUIRED` untuk setiap penautan dan pelepasan tautan, dan kredensial mesin ditolak. `hr_payroll.payslips.export`, yang ditambahkan #961, membawa tanda yang sama.
 
-- Step-up bersyarat pada penautan ulang yang punya riwayat tetap ada. Setiap pemanggil yang kini mencapainya sudah terdaftar, sehingga nilai audit `stepUp: "not_enrolled"` hanya tersisa untuk faktor yang dicabut di antara dua pembacaan dalam satu permintaan. Baris yang ditulis sebelumnya tetap memuatnya.
+- Step-up bersyarat pada penautan ulang yang punya riwayat tetap ada; sejak #961 ia diminta untuk setiap perubahan tautan pada kepegawaian yang punya riwayat, termasuk penautan pertama, dan slip gaji (dirilis atau belum) adalah riwayat. Setiap pemanggil yang kini mencapainya sudah terdaftar, sehingga nilai audit `stepUp: "not_enrolled"` hanya tersisa untuk faktor yang dicabut di antara dua pembacaan dalam satu permintaan. Baris yang ditulis sebelumnya tetap memuatnya.
 - Tidak ada izin `hr_workforce` lain yang ditandai, dan tidak perlu migrasi (bagian 1: tanda dideklarasikan di kode).
 - **Operator harus memastikan setiap pemegang sudah mendaftar sebelum ini di-deploy**, dan menjalankan dengan `AUTH_MFA_ENABLED=true`; kalau tidak, penautan ditolak. `bun run security:readiness` mencantumkan pemegang yang belum terdaftar (bagian 5). Peran `owner` tenant yang di-seed memegang izin ini.
