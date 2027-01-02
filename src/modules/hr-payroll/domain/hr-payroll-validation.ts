@@ -568,6 +568,28 @@ export function validateRekey(
   });
 }
 
+/** Characters, as `char_length` counts them. Mirrors the CHECK of `sql/2000`. */
+export const PAYSLIP_NOTE_MAX_LENGTH = 500;
+
+/** A correction note on a payslip (Issue #961): one line, stored as it was written. */
+export function validatePayslipNote(raw: unknown): Validated<{ note: string }> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["note"], errors);
+
+  return finish(errors, {
+    note: text(
+      body,
+      "note",
+      (value) =>
+        value.trim().length >= 3 &&
+        [...value].length <= PAYSLIP_NOTE_MAX_LENGTH &&
+        !NOT_ONE_LINE.test(value),
+      `must be one line of 3 to ${PAYSLIP_NOTE_MAX_LENGTH} characters.`,
+      errors
+    )
+  });
+}
+
 /** A decision has nothing to say beyond its path. An absent body is accepted. */
 export function validateEmptyBody(
   raw: unknown

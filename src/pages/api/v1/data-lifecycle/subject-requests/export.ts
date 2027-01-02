@@ -61,10 +61,11 @@ import {
  *
  * ## Pay is gated twice (Issue #1018)
  *
- * A payroll-boundary table (`awcms_hr_commission_accruals` and, since Issue #957,
- * `awcms_hr_compensation` and `awcms_hr_payroll_run_lines`) is read only for a caller
+ * A payroll-boundary table (`awcms_hr_commission_accruals`, since Issue #957
+ * `awcms_hr_compensation` and `awcms_hr_payroll_run_lines`, and since Issue #961
+ * `awcms_hr_payslips` and `awcms_hr_payslip_notes`) is read only for a caller
  * who ALSO holds that table's own read permission (`PAYROLL_EXPORT_GUARDS`). For the
- * two `hr_payroll` tables that permission must be tenant-wide and the caller not
+ * `hr_payroll` tables that permission must be tenant-wide and the caller not
  * confined to a business scope, as on the payroll routes. The commission of a person
  * goes to a caller limited to an office only if every employment of the person is in
  * that office or below it. Otherwise the table is WITHHELD and named in `withheld`,
@@ -130,6 +131,17 @@ const PAYROLL_EXPORT_GUARDS: Readonly<Record<string, AccessRequest>> = {
   awcms_hr_payroll_run_lines: {
     moduleKey: "hr_payroll",
     activityCode: "run_lines",
+    action: "read"
+  },
+  // Issue #961: a correction note is read by whoever reads the payslip it is on.
+  awcms_hr_payslips: {
+    moduleKey: "hr_payroll",
+    activityCode: "payslips",
+    action: "read"
+  },
+  awcms_hr_payslip_notes: {
+    moduleKey: "hr_payroll",
+    activityCode: "payslips",
     action: "read"
   }
 };
@@ -274,6 +286,14 @@ async function recordPayrollRead(
   } else if (input.tableName === "awcms_hr_payroll_run_lines") {
     await recordSensitiveRead(tx, {
       permission: "hr_payroll.run_lines.read",
+      ...read
+    });
+  } else if (
+    input.tableName === "awcms_hr_payslips" ||
+    input.tableName === "awcms_hr_payslip_notes"
+  ) {
+    await recordSensitiveRead(tx, {
+      permission: "hr_payroll.payslips.read",
       ...read
     });
   } else {

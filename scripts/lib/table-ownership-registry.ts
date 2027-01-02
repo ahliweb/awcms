@@ -184,7 +184,9 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_hr_payroll_run_findings",
     "awcms_hr_payroll_run_lines",
     "awcms_hr_payroll_runs",
-    "awcms_hr_payroll_settings"
+    "awcms_hr_payroll_settings",
+    "awcms_hr_payslip_notes",
+    "awcms_hr_payslips"
   ],
   hr_workforce: [
     "awcms_hr_attendance_corrections",

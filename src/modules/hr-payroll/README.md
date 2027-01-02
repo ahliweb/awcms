@@ -32,6 +32,8 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `awcms_hr_pay_rule_versions`          | the terms of a rule, each version with its own start date                       |
 | `awcms_hr_payroll_rule_publications`  | which revision of a version was published                                       |
 | `awcms_hr_payroll_rule_run_decisions` | what was decided about each affected run finalized by then                      |
+| `awcms_hr_payslips`                   | one payslip per employment per run, derived by the database; immutable          |
+| `awcms_hr_payslip_notes`              | correction notes appended to a payslip                                          |
 
 | Route (under `/api/v1/hr-payroll`)                               | Permission                                                |
 | ---------------------------------------------------------------- | --------------------------------------------------------- |
@@ -62,6 +64,11 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `GET /runs/{id}/calculation`                                     | `run_lines.read` (what it used and found)                 |
 | `POST /runs/{id}/approve`, `/finalize`, `/pay`                   | `runs.approve`, `runs.finalise`, `runs.pay`               |
 | `POST /runs/{id}/reversal`                                       | `runs.reverse`                                            |
+| `GET /payslips?mine=true`, `GET /payslips/{id}` (own)            | none: ownership of a released payslip                     |
+| `GET /payslips?runId=`, `/payslips/{id}` (others)                | `payslips.read` (totals and notes, audited)               |
+| `GET /payslips/export?runId=`                                    | `payslips.export` (audited, enrolled factor, step-up)     |
+| `POST /payslips/{id}/acknowledge`                                | `payslip_acknowledgements.create`                         |
+| `POST /payslips/{id}/notes`                                      | `payslip_notes.create`                                    |
 
 **Pay rules (#958).** `awcms_hr_pay_rule_sets` and `awcms_hr_pay_rule_versions`
 hold effective-dated terms a tenant wrote: drafted by one person, published by another,
@@ -96,7 +103,7 @@ calculated regular run: `domain/hr-payroll-run-calculation.ts` (pure, exact deci
 rest. What is not settled becomes a finding instead of a line, and a run with a finding is not
 approved. Section 7.3 of the design lists the findings and the open questions. **Not here
 yet:** off-cycle runs, the netting of claims, the replacement of a reversed run (later slices
-of #960) and payslips (#961). There is no admin screen. The module contains no tax rate and no
+of #960). There is no admin screen. The module contains no tax rate and no
 rule of any country.
 
 ## The rules that make it safe
@@ -153,6 +160,13 @@ refusal into the right status.
   `Idempotency-Key`. Audit rows carry no amount either.
 - **The worker has no access.** The retention job reports these tables as not counted.
 
+**Payslips (#961, `sql/2000`, `sql/2001`).** The database derives them when a run is finalized
+and releases them when the payment is recorded; there is no release step. Only the release and
+the acknowledgement stamps ever change. A run already paid before `sql/2000` has none. An
+employee reads their own through the login linked to the employment now; anybody else's is
+`404` without `payslips.read`. Rules, limits and the open `employments.assign` question are in
+section 7.6 of the design.
+
 ## Limits to know before you use it
 
 - **Two conditions are held by a route only, not by the database.** That a payment names the
@@ -162,7 +176,7 @@ refusal into the right status.
 - **SQL as `awcms_app` chooses the actor.** The triggers stop a handler mistake, not a
   compromised application role. That session can also overwrite a stored account ciphertext.
 - **An approver of a payout account types its number again** and sees only the last four characters. Whoever has revealed the number, under any login, may not approve it, and an account the proposer or the approver is paid to is not approved for another employee (`docs/awcms/hr-payroll.md` section 7.1). Wrong numbers are limited per login, not per account. An account another employee has is allowed after `acknowledgeSharedAccount`.
-- **No run records a payout account yet** (#961). Finalize and pay are refused when the
+- **A payslip records the payout account approved when it was derived; a run line records none.** Finalize and pay are refused when the
   account of an employee the run pays changed after the approval (`sql/1470`,
   `docs/awcms/hr-payroll.md` section 7.2); a new run is the way out only if no money
   was sent (same section).
