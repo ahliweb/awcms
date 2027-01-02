@@ -231,7 +231,10 @@ describe("the purge", () => {
     ]);
 
     for (const descriptor of (syncStorageModule.dataLifecycle ?? []).filter(
-      (d) => d.key.startsWith("sync_storage.sync_")
+      (d) =>
+        d.key.startsWith("sync_storage.sync_") &&
+        // The replay nonces of ADR-0200 live a day, not 90.
+        d.key !== "sync_storage.sync_node_nonces"
     )) {
       expect(descriptor.retentionMinDays).toBe(SYNC_RETENTION_DAYS);
       expect(descriptor.defaultRetentionDays).toBe(SYNC_RETENTION_DAYS);

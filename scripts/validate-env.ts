@@ -1315,9 +1315,14 @@ export function validateEnv(
   // Aturan silang bergantung.
   if (env.AWCMS_SYNC_ENABLED === "true") {
     const secret = env.AWCMS_SYNC_HMAC_SECRET?.trim() ?? "";
-    if (secret === "" || PLACEHOLDER_SECRETS.has(secret)) {
+    // ADR-0200 section 9: a node key ring, a shared secret, or both. A
+    // placeholder secret is refused either way, because the server accepts it.
+    const ringOnly =
+      secret === "" && resolveSyncNodeKeyRing(env as NodeJS.ProcessEnv).ok;
+
+    if (!ringOnly && (secret === "" || PLACEHOLDER_SECRETS.has(secret))) {
       problems.push(
-        "AWCMS_SYNC_HMAC_SECRET wajib berisi secret nyata saat AWCMS_SYNC_ENABLED=true."
+        "AWCMS_SYNC_ENABLED=true requires a real AWCMS_SYNC_HMAC_SECRET, or AWCMS_SYNC_NODE_ENCRYPTION_KEYS and no shared secret."
       );
     }
   }

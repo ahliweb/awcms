@@ -43,6 +43,8 @@
  * reason each — never silently dropped.
  */
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
+import { resolveSyncNodeKeyRing } from "../src/modules/sync-storage/domain/sync-node-key-ring";
+import { resolveSyncSharedSecret } from "../src/modules/sync-storage/domain/sync-hmac";
 import {
   closeProbeConnection,
   openProbeConnection,
@@ -1215,6 +1217,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // issues keys. The exact columns are pinned by
   // `findSyncNodeKeyRightFindings`.
   awcms_sync_node_keys: [],
+  // ADR-0200 / `sql/1710`. NOT retired -- the replay store of sync version 3.
+  // The web role stores a nonce and can neither change nor remove one.
+  awcms_sync_node_nonces: ["SELECT", "INSERT"],
   // `sql/1154`: the approval of a netting. The same.
   awcms_hr_payroll_recovery_approvals: ["SELECT"],
   // Issue #958 / `sql/1381`. NOT retired -- what was decided about each finalized run
@@ -2581,6 +2586,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // table-wide SELECT sql/022 gave and re-granted six columns, none of them a
   // credential. See WORKER_COLUMN_GRANTS and WORKER_CREDENTIAL_COLUMN_EXCEPTIONS.
   awcms_sync_nodes: ["SELECT"],
+  // ADR-0200 / `sql/1710` -- the generic purge of expired sync nonces.
+  awcms_sync_node_nonces: ["SELECT", "DELETE"],
   // sync_storage -- sync:retention:purge (sql/990, Issue #1695): DELETE only; SELECT
   // is COLUMN-ONLY (see WORKER_COLUMN_GRANTS): never `payload_json` or
   // `resolution_note`. No INSERT and no UPDATE, so the clocks the floors rest on
@@ -14264,6 +14271,8 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
     "keyed hash of the IP recorded as consent evidence; not a login secret",
   "awcms_omes_worker_nonces.nonce":
     "a request replay-guard nonce recorded after use, not a credential: knowing a consumed nonce grants nothing",
+  "awcms_sync_node_nonces.nonce":
+    "a request replay-guard nonce recorded after use, not a credential: knowing a consumed nonce grants nothing",
   "awcms_push_subscriptions.endpoint_hash":
     "hash of the push endpoint URL used as a unique key; the endpoint itself is not a login secret",
   "awcms_sessions.client_ip_hash":
@@ -15345,7 +15354,18 @@ export function checkSyncHmacSecretNotDefault(
     };
   }
 
-  const secret = env.AWCMS_SYNC_HMAC_SECRET;
+  const secret = resolveSyncSharedSecret(env);
+
+  // ADR-0200: with a node key ring the shared secret is optional.
+  if (!secret && resolveSyncNodeKeyRing(env).ok) {
+    return {
+      name,
+      severity: "warning",
+      status: "pass",
+      evidence:
+        "AWCMS_SYNC_ENABLED=true without AWCMS_SYNC_HMAC_SECRET: sync nodes authenticate with their own keys only."
+    };
+  }
 
   if (!secret || secret === SYNC_SECRET_PLACEHOLDER) {
     return {

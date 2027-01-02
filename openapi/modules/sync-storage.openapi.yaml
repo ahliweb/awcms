@@ -301,11 +301,26 @@ paths:
         - name: X-AWCMS-Signature-Version
           in: header
           required: false
-          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          description: "Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED."
           schema:
             type: string
             enum:
               - "2"
+              - "3"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       requestBody:
         required: true
         content:
@@ -360,6 +375,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/objects/status:
     get:
       operationId: syncGetObjectsStatus
@@ -376,11 +393,26 @@ paths:
         - name: X-AWCMS-Signature-Version
           in: header
           required: false
-          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          description: "Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED."
           schema:
             type: string
             enum:
               - "2"
+              - "3"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       responses:
         "200":
           description: Non-sent object sync queue entries for this node (limit 100), oldest first.
@@ -404,6 +436,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/pull:
     post:
       operationId: syncPull
@@ -420,11 +454,26 @@ paths:
         - name: X-AWCMS-Signature-Version
           in: header
           required: false
-          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          description: "Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED."
           schema:
             type: string
             enum:
               - "2"
+              - "3"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       requestBody:
         required: false
         content:
@@ -468,6 +517,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/push:
     post:
       operationId: syncPush
@@ -484,11 +535,26 @@ paths:
         - name: X-AWCMS-Signature-Version
           in: header
           required: false
-          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          description: "Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED."
           schema:
             type: string
             enum:
               - "2"
+              - "3"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       requestBody:
         required: true
         content:
@@ -559,6 +625,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"
   /api/v1/sync/status:
     get:
       operationId: syncGetStatus
@@ -575,11 +643,26 @@ paths:
         - name: X-AWCMS-Signature-Version
           in: header
           required: false
-          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          description: "Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED."
           schema:
             type: string
             enum:
               - "2"
+              - "3"
+        - name: X-AWCMS-Key-ID
+          in: header
+          required: false
+          description: "Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other."
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+        - name: X-AWCMS-Nonce
+          in: header
+          required: false
+          description: "Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.:-]{16,128}$"
       responses:
         "200":
           description: Sync node status.
@@ -598,3 +681,5 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimitedNoRetryAfter"

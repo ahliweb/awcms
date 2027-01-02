@@ -296,6 +296,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Throttle of the v1-signature warning, at most one line per node per hour in each process; holds no decision.",
     "Pembatas peringatan tanda tangan v1, paling banyak satu baris per node per jam di tiap proses; tidak menyimpan keputusan apa pun."
   ),
+  "src/modules/sync-storage/application/sync-log-throttle.ts#loggedAt": pure(
+    "Throttle of the sync log lines, at most one per key per hour in each process; holds no decision.",
+    "Pembatas baris log sync, paling banyak satu per kunci per jam di tiap proses; tidak menyimpan keputusan apa pun."
+  ),
   "src/modules/email/domain/email-recipient-ring-source.ts#source": pure(
     "Ring source installed once by the composition root at startup; it resolves the same environment ring in every process.",
     "Sumber cincin yang dipasang sekali oleh composition root saat start; ia me-resolve cincin lingkungan yang sama di setiap proses."

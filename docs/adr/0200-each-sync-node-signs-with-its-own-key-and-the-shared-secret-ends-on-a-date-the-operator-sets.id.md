@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:27e8c53f7ce531214d59fa0c0dee91ba55b1f216bfa37027779a6d5779a60f03 -->
+<!-- i18n-source-hash: sha256:ca1fe731433993897e05ae923a5fbf37d65227ac98517a74820e6eeafd72c977 -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
@@ -275,3 +275,21 @@ Keputusan di atas tidak berubah. Yang ditetapkan atau digeser oleh slice pertama
 - **Terikat juga pada node:** associated data-nya adalah tujuan `sync_storage.node_key`, tenant, dan `<id node>:<id kunci>` sebagai id baris (`syncNodeKeyFieldContext`), bukan id kunci saja seperti bagian 2. Ciphertext atau baris yang dipindah ke node lain tidak dapat didekripsi.
 - **Pelaku dan akhir masa:** `created_by` dan `revoked_by` adalah tenant user dari tenant yang sama (kunci asing gabungan), dan pencabutan wajib beralasan. Baris yang sudah dicabut final di semua kolom, `first_used_at` ditulis sekali dan `overlap_days` tidak berubah setelah dibuat.
 - **Yang diterima fungsi v3:** kode node yang hanya ASCII tercetak (node dengan karakter lain pada kodenya harus diganti nama sebelum bisa menandatangani versi 3), teks kunci persis `awcmsn_<id kunci>_<43 karakter base64url>` dengan id kunci dari baris yang ditandatangani, dan tanda tangan 64 digit heksadesimal huruf kecil.
+
+## Slice 2 sebagaimana dibangun (Issue #2568)
+
+Kelima rute kini berbagi satu pemeriksaan (`application/sync-request.ts`). Belum ada node yang punya kunci, jadi deployment yang berjalan tidak merasakan perubahan.
+
+- **Migrasi** `1710_awcms_sync_node_nonces_schema.sql`.
+- **Nonce** disimpan hanya untuk versi 3, karena versi 2 tidak membawanya.
+- **Versi lebih rendah sesudah `node-v3`:** versi 2 dengan kunci milik node itu, dengan tanda tangan yang benar, dijawab `401 SYNC_NODE_KEY_REQUIRED` dan mengisi `old_scheme_refused_at`. Begitu juga rahasia bersama sesudah node berpindah.
+- **Anggaran per node** hanya laporan dan dimulai pada 600 permintaan per menit, angka `machine_bulk` ADR-0193. Ia mencatat log dan tidak pernah menolak. Tanda tangan yang gagal dihitung terhadap sumbernya.
+- **Node menunggu** berstatus tidak aktif, belum pernah push, pull, atau berkontak, dan tidak pernah diubah sejak mendaftar (`updated_at = created_at`). Satu tenant punya paling banyak 50. Kontak pertama yang dipalsukan bisa memenuhi daftar itu dan tidak ada yang mengosongkannya sendiri; administrator membebaskan tempat dengan menyimpan sebuah node lewat `PATCH /api/v1/sync/nodes/{id}` (misalnya `{"status":"inactive"}`).
+- **Upgrade:** node yang mendaftar sendiri dan belum pernah diubah atau dilayani ikut dihitung dalam 50 sejak upgrade, setua apa pun. Tenant dengan 50 atau lebih node seperti itu menolak pendaftaran baru sampai administrator menyimpan sebagian.
+- **Ring tanpa rahasia bersama** diterima oleh `config:validate` dan `security:readiness`.
+
+### Digeser ke slice 3: aktivasi hanya dengan kunci sendiri
+
+**Keputusan pemilik, 2027-01-02** (dialog pilihan di sesi koordinator). Aturan bagian 1, "node yang mendaftar dengan cara ini sesudah perubahan ini baru bisa diaktifkan setelah punya kunci sendiri", tidak termasuk slice 2. Tidak ada yang bisa menerbitkan kunci sebelum slice 3, jadi menerapkannya sekarang mengunci setiap node baru.
+
+**Kewajiban slice 3:** tegakkan aturan itu dalam perubahan yang sama yang bisa menerbitkan kunci, dengan uji negatif. Sampai saat itu administrator masih bisa mengaktifkan node baru yang tidak punya kunci, dan node itu memakai rahasia bersama.

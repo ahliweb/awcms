@@ -2,10 +2,12 @@ import { log } from "../../../lib/logging/logger";
 import {
   isTimestampWithinSkew,
   resolveSyncMaxSkewSeconds,
+  resolveSyncSharedSecret,
   SYNC_SIGNATURE_VERSION_V2,
   verifySyncSignature,
   verifySyncSignatureV2
 } from "../domain/sync-hmac";
+import { logSyncThrottled } from "./sync-log-throttle";
 
 export type SyncAuthFailure = {
   ok: false;
@@ -14,9 +16,15 @@ export type SyncAuthFailure = {
   message: string;
 };
 
-export type SyncAuthSuccess = {
-  ok: true;
-  node: { id: string; status: string };
+/** Registered nodes that wait for an administrator, per tenant (ADR-0200). */
+export const MAX_WAITING_SYNC_NODES = 50;
+
+export type SyncAuthScheme = "shared" | "node-v2" | "node-v3";
+
+export type SyncNodeRow = {
+  id: string;
+  status: string;
+  auth_scheme: SyncAuthScheme;
 };
 
 /**
@@ -76,7 +84,7 @@ export function verifySyncHeaders(
     };
   }
 
-  const secret = process.env.AWCMS_SYNC_HMAC_SECRET;
+  const secret = resolveSyncSharedSecret();
 
   if (!secret) {
     return {
@@ -157,6 +165,20 @@ export function verifySyncHeaders(
   return { ok: true };
 }
 
+/** An existing node of the tenant, by its code. */
+export async function findSyncNode(
+  tx: Bun.SQL,
+  tenantId: string,
+  nodeCode: string
+): Promise<SyncNodeRow | null> {
+  const rows = (await tx`
+    SELECT id, status, auth_scheme FROM awcms_sync_nodes
+    WHERE tenant_id = ${tenantId} AND node_code = ${nodeCode}
+  `) as SyncNodeRow[];
+
+  return rows[0] ?? null;
+}
+
 /**
  * Resolve an existing sync node, or register an unknown one as `inactive`.
  *
@@ -174,31 +196,54 @@ export async function resolveOrRegisterSyncNode(
   tx: Bun.SQL,
   tenantId: string,
   nodeCode: string
-): Promise<{ id: string; status: string } | null> {
-  const existing = await tx`
-    SELECT id, status FROM awcms_sync_nodes
-    WHERE tenant_id = ${tenantId} AND node_code = ${nodeCode}
+): Promise<SyncNodeRow | null> {
+  const existing = await findSyncNode(tx, tenantId, nodeCode);
+
+  if (existing) return existing;
+
+  // ADR-0200 section 7: a bounded number of nodes may wait. A waiting node is
+  // inactive, was never served and was never touched since it registered, so
+  // an administrator who saves it (PATCH) frees its place. The lock keeps
+  // parallel first contacts from passing the count together.
+  await tx`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended(${`sync_node_register:${tenantId}`}, 0)
+    )
   `;
 
-  if (existing[0]) {
-    return existing[0] as { id: string; status: string };
+  const waiting = (await tx`
+    SELECT count(*)::int AS waiting FROM awcms_sync_nodes
+    WHERE tenant_id = ${tenantId} AND status = 'inactive'
+      AND last_pushed_at IS NULL AND last_pulled_at IS NULL
+      AND last_contact_at IS NULL AND updated_at = created_at
+  `) as { waiting: number }[];
+
+  if (waiting[0]!.waiting >= MAX_WAITING_SYNC_NODES) {
+    logSyncThrottled(
+      "warning",
+      "sync.node_registration_refused",
+      tenantId,
+      {
+        moduleKey: "sync_storage",
+        tenantId,
+        limit: MAX_WAITING_SYNC_NODES
+      },
+      { refusal: true }
+    );
+
+    return null;
   }
 
   const inserted = await tx`
     INSERT INTO awcms_sync_nodes (tenant_id, node_code, node_name, status)
     VALUES (${tenantId}, ${nodeCode}, ${nodeCode}, 'inactive')
     ON CONFLICT (tenant_id, node_code) DO NOTHING
-    RETURNING id, status
+    RETURNING id, status, auth_scheme
   `;
 
   if (inserted[0]) {
-    return inserted[0] as { id: string; status: string };
+    return inserted[0] as SyncNodeRow;
   }
 
-  const rows = await tx`
-    SELECT id, status FROM awcms_sync_nodes
-    WHERE tenant_id = ${tenantId} AND node_code = ${nodeCode}
-  `;
-
-  return (rows[0] as { id: string; status: string } | undefined) ?? null;
+  return findSyncNode(tx, tenantId, nodeCode);
 }

@@ -17,6 +17,8 @@ export const OBJECT_SYNC_QUEUE_LIFECYCLE_KEY = "sync_storage.object_sync_queue";
 export const SYNC_INBOX_LIFECYCLE_KEY = "sync_storage.sync_inbox";
 export const SYNC_CONFLICTS_LIFECYCLE_KEY = "sync_storage.sync_conflicts";
 
+export const SYNC_NODE_NONCES_LIFECYCLE_KEY = "sync_storage.sync_node_nonces";
+
 export const syncStorageModule = defineModule({
   key: "sync_storage",
   name: "Sync Storage",
@@ -197,6 +199,17 @@ export const syncStorageModule = defineModule({
       rationale:
         "One signing key of a sync node (ADR-0200). The people are the administrators who issued and revoked it, and that record must survive as who had which key and when. The key is a machine's, stored encrypted, and erased on revocation.",
       redactedColumns: ["ciphertext", "revoke_reason"]
+    },
+    {
+      key: SYNC_NODE_NONCES_LIFECYCLE_KEY,
+      tableName: "awcms_sync_node_nonces",
+      ownerModuleKey: "sync_storage",
+      unreachableBySubject: true,
+      subjectColumns: [],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "The nonces of signed requests of a sync node, kept to refuse a replay and deleted a day after they expire. A node is a machine; no person is in the row."
     },
     {
       key: "sync_storage.sync_push_batches",
@@ -440,6 +453,50 @@ export const syncStorageModule = defineModule({
       purgeableRows: {
         rows: "all",
         reason: "A row records a finished push; it has no state."
+      }
+    },
+    {
+      // ADR-0200 sections 6 and 9 (sql/1710). Deleted by the generic purge.
+      key: SYNC_NODE_NONCES_LIFECYCLE_KEY,
+      tableName: "awcms_sync_node_nonces",
+      ownerModuleKey: "sync_storage",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 1,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 1,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per version 3 request, deleted a day after it expires, so the live set is bounded by about a day of requests."
+      },
+      archive: {
+        archivable: false,
+        rationale: "An expired nonce carries no evidence of anything."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Expired rows are deleted; awcms_worker holds SELECT and DELETE only (sql/1710)."
+      },
+      legalHold: { applicable: false, precedence: "not_applicable" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_sync_node_nonces_expiry_idx (sql/1710), the age purge."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Replay protection for 30 minutes; a restored row is past its end and is deleted by the next run.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at"],
+        reason:
+          "The cursor is the end of the nonce, so an old row is always over."
       }
     }
   ]

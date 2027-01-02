@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "d23bb42f5d808cbfc3dc041958c7ea612aaf0dbd8782ec8a1f9def9d36264036",
-  "contentSha256": "3482671c2cb4c12e29c8ccfd7f8f42ff94b8e2d5b6bd9587259f39c32ba2f00e",
+  "contractSha256": "02471ca6a3b70c5708e6a151d98af5a44b17bf4fe38a3ac879e3f9967d18c564",
+  "contentSha256": "7aaaf43c4e213bab26c1043864f28e9e27d06172e1994ebed11456d168b7f8f6",
   "summary": {
     "operations": 856,
     "fixtures": 2242,
@@ -46062,6 +46062,9 @@
         },
         "413": {
           "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimitedNoRetryAfter"
         }
       },
       "operationId": "syncEnqueueObjects",
@@ -46099,6 +46102,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimitedNoRetryAfter"
         }
       },
       "operationId": "syncGetObjectsStatus"
@@ -46130,6 +46136,9 @@
         },
         "413": {
           "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimitedNoRetryAfter"
         }
       },
       "operationId": "syncPull",
@@ -46167,6 +46176,9 @@
         },
         "413": {
           "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimitedNoRetryAfter"
         }
       },
       "operationId": "syncPush",
@@ -46202,6 +46214,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimitedNoRetryAfter"
         }
       },
       "operationId": "syncGetStatus"

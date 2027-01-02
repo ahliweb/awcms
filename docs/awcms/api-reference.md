@@ -3984,20 +3984,31 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 - **`X-AWCMS-Signature-Version`**
   - In: header
   - Required: no
-  - Type: enum(`2`)
-  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
+  - Type: enum(`2`, `3`)
+  - Description: Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED.
+- **`X-AWCMS-Key-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other.
+- **`X-AWCMS-Nonce`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401.
 
 **Request body** (required): object
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Objects queued (re-enqueuing an existing objectKey upserts it back to pending). | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Objects queued (re-enqueuing an existing objectKey upserts it back to pending).                                                        | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/sync/objects/status` — List this node's pending/failed object sync queue entries (HMAC-authenticated).
 
@@ -4024,16 +4035,27 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 - **`X-AWCMS-Signature-Version`**
   - In: header
   - Required: no
-  - Type: enum(`2`)
-  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
+  - Type: enum(`2`, `3`)
+  - Description: Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED.
+- **`X-AWCMS-Key-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other.
+- **`X-AWCMS-Nonce`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401.
 
 **Responses**
 
-| Status | Description                                                                 | Schema                                 |
-| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Non-sent object sync queue entries for this node (limit 100), oldest first. | object                                 |
-| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Non-sent object sync queue entries for this node (limit 100), oldest first.                                                            | object                                 |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/sync/pull` — Pull events newer than the node's stored checkpoint (HMAC-authenticated).
 
@@ -4060,20 +4082,31 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 - **`X-AWCMS-Signature-Version`**
   - In: header
   - Required: no
-  - Type: enum(`2`)
-  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
+  - Type: enum(`2`, `3`)
+  - Description: Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED.
+- **`X-AWCMS-Key-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other.
+- **`X-AWCMS-Nonce`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401.
 
 **Request body** (optional): object
 
 **Responses**
 
-| Status | Description                                                      | Schema                                 |
-| ------ | ---------------------------------------------------------------- | -------------------------------------- |
-| 200    | Events since the node's last checkpoint, and the new checkpoint. | object                                 |
-| 400    | Validation error.                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                      | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.                                                | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Events since the node's last checkpoint, and the new checkpoint.                                                                       | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/sync/push` — Push a batch of local events to the server (idempotent per batchId, HMAC-authenticated).
 
@@ -4100,20 +4133,31 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 - **`X-AWCMS-Signature-Version`**
   - In: header
   - Required: no
-  - Type: enum(`2`)
-  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
+  - Type: enum(`2`, `3`)
+  - Description: Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED.
+- **`X-AWCMS-Key-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other.
+- **`X-AWCMS-Nonce`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401.
 
 **Request body** (required): object
 
 **Responses**
 
-| Status | Description                                                          | Schema                                 |
-| ------ | -------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Batch accepted (or already applied, if the batchId was seen before). | object                                 |
-| 400    | Validation error.                                                    | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                          | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                          | [`ApiError`](#standard-error-envelope) |
-| 413    | Validation error.                                                    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Batch accepted (or already applied, if the batchId was seen before).                                                                   | object                                 |
+| 400    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 413    | Validation error.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/sync/status` — Get the calling node's sync status (HMAC-authenticated).
 
@@ -4140,16 +4184,27 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 - **`X-AWCMS-Signature-Version`**
   - In: header
   - Required: no
-  - Type: enum(`2`)
-  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
+  - Type: enum(`2`, `3`)
+  - Description: Signature scheme. Send 3, or 2. Version 2: X-AWCMS-Signature is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), with the shared secret or the node's own key. Version 3 (own key only): HMAC-SHA256, keyed with the whole key text, over nine lines joined by a line feed, none at the end: `AWCMS-SYNC-V3`, method, path, tenant id, node code, key id, timestamp (`YYYY-MM-DDTHH:MM:SSZ`), nonce, and the lower-case hex SHA-256 of the body bytes; it needs X-AWCMS-Key-ID and X-AWCMS-Nonce and refuses a query string. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true. A node moves to its own key with its first verified request signed with it: from then on the shared secret, and after version 3 also version 2, get 401 SYNC_NODE_KEY_REQUIRED.
+- **`X-AWCMS-Key-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: the 32 lower-case hex digits of the node key that signed, as the key text `awcmsn_<key id>_<random>` carries them. The server uses that key and tries no other.
+- **`X-AWCMS-Nonce`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Version 3 only: a fresh value for every attempt, 16 to 128 characters of `A-Z a-z 0-9 _ . : -`. A nonce this node already used is answered 401.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Sync node status.           | object                                 |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Sync node status.                                                                                                                      | object                                 |
+| 401    | Missing or invalid session.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff. | [`ApiError`](#standard-error-envelope) |
 
 ## Workflow Approval
 

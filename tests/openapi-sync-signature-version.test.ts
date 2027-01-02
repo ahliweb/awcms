@@ -36,16 +36,20 @@ describe("the published sync signature contract", () => {
   });
 
   test.each(signed.map((entry) => [entry.path, entry.operation] as const))(
-    "%s declares X-AWCMS-Signature-Version with the v2 material",
+    "%s declares X-AWCMS-Signature-Version with the v2 and v3 material",
     (_path, operation) => {
       const header = operation.parameters?.find(
         (p) => p.name === "X-AWCMS-Signature-Version"
       );
 
       expect(header?.in).toBe("header");
-      expect(header?.schema?.enum).toEqual(["2"]);
+      expect(header?.schema?.enum).toEqual(["2", "3"]);
       expect(header?.description).toContain(
         "v2:<tenantId>:<nodeCode>:<timestamp>:<body>"
+      );
+      expect(header?.description).toContain("AWCMS-SYNC-V3");
+      expect(operation.parameters?.map((p) => p.name)).toEqual(
+        expect.arrayContaining(["X-AWCMS-Key-ID", "X-AWCMS-Nonce"])
       );
     }
   );

@@ -863,6 +863,10 @@ function evaluateCall(
   if (name === "readCappedText" || name === "readCappedBytes") {
     return { tooLarge: false, text: new BodyText(), bytes: new BodyText() };
   }
+  if (name === "readByteBody") {
+    const value = { bytes: new BodyText(), text: new BodyText() };
+    return { tooLarge: false, value };
+  }
   if (name === "readTextBody") {
     return { tooLarge: false, value: new BodyText() };
   }
