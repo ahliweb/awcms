@@ -66,7 +66,7 @@ The layout shells (admin/POS/portal) and the route→persona→API table are in 
 
 <!-- aspirational:mulai -->
 
-> **Target, not yet met ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)).** The internal family row-action standard is adopted only as a **target**. [ADR-0211](../../../docs/adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.md) amends UX rule 8: an annotated content list (today the post list) uses `RowIconActions` and `RowIconAction` (every action a glyph, destructive last with `danger`, `aria-describedby` on the row name); other lists keep `RowActions` until annotated, with `tests/admin-row-actions-contract.test.ts` for both. No raw `title=` tooltips, no per-screen icon sets. Do not claim conformance in a PR or doc.
+> **Target, not yet met ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)).** The internal family row-action standard is adopted only as a **target**. [ADR-0211](../../../docs/adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.md) amends UX rule 8: an annotated content list (today the post, page and institution lists) uses `RowIconActions` and `RowIconAction` (every action a glyph, destructive last with `danger`, `aria-describedby` on the row name); other lists keep `RowActions` until annotated, with `tests/admin-row-actions-contract.test.ts` for both. No raw `title=` tooltips, no per-screen icon sets. Do not claim conformance in a PR or doc.
 
 <!-- aspirational:selesai -->
 

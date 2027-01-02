@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:634f5927a99bc946b3882da5e86028ddae0c62e4f9d5e6cd210ef6f3e804aeda -->
+<!-- i18n-source-hash: sha256:7313203a5a29a0d6b7189d49d55c9b25fa9a3bf6213befa38fe97bc5a9fb3ce1 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -390,7 +390,9 @@ WHERE relrowsecurity` untuk FORCE.
 
    - opt-out Telegram dari kontak pelanggan (satu jenis per tujuan) dan tautan chat staf
      yang diakhiri juga ada di daftar (ADR-0210) dan dihitung `stopped`. Tautan yang
-     diakhiri replay menampilkan sebab `admin`. Tidak ada yang di-opt-in atau ditautkan
+     diakhiri replay menampilkan sebab `admin`. Penarikan persetujuan yang diulang dicatat
+     dengan metode `operator_withdrawal` dan operatornya, bukan cara orangnya berhenti;
+     penarikan `support` yang diulang juga membuat kontak `stopped`. Tidak ada yang di-opt-in atau ditautkan
      lagi;
 
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri

@@ -122,7 +122,7 @@ function retained(input: {
     ],
     batchLimit: 1000,
     backupRestoreNotes:
-      "Included in ordinary backups. Restoring an old backup can revive a consent that was withdrawn afterwards or an un-ended contact; the dispatch-time re-check reads the restored row, so after a restore re-apply withdrawals and erasures recorded in the audit log before re-enabling TELEGRAM_ENGAGEMENT_ENABLED.",
+      "Included in ordinary backups. Restoring an old backup can revive a consent that was withdrawn afterwards or an un-ended contact; the dispatch-time re-check reads the restored row, so after a restore run `erasures:replay` before re-enabling TELEGRAM_ENGAGEMENT_ENABLED; it repeats the withdrawals and ended contacts on the erasure list (sql/1900). For a list from before sql/1900, or stops made after the list was written, re-apply them from the audit log.",
     executionMode: "delegated",
     existingAdopter: {
       purgeFunctionRef:

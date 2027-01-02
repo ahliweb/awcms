@@ -17,6 +17,10 @@
 -- One CHECK widened, two unique indexes rebuilt, four triggers on the function
 -- of sql/1580. The backfill is sql/1901.
 
+-- No stop may commit between the constraint change and the new triggers.
+LOCK TABLE awcms_telegram_engagement_consents, awcms_telegram_bindings
+  IN SHARE ROW EXCLUSIVE MODE;
+
 ALTER TABLE awcms_executed_erasures
   DROP CONSTRAINT awcms_executed_erasures_kind_check;
 

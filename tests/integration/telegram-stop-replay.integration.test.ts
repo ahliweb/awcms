@@ -126,7 +126,7 @@ async function consent(
   sql: Bun.SQL,
   tenantId: string,
   contactId: string,
-  purpose: "support" | "marketing",
+  purpose: "support" | "transactional" | "marketing",
   action: "opt_in" | "opt_out"
 ): Promise<void> {
   const method =
@@ -189,6 +189,10 @@ async function endBinding(id: string): Promise<void> {
 /** What the restored copy would still send. */
 async function state(): Promise<Record<string, unknown>> {
   const purposes = async (contactId: string) => {
+    const [contact] = (await live`
+      SELECT state FROM awcms_telegram_engagement_contacts
+      WHERE id = ${contactId}
+    `) as { state: string }[];
     const rows = (await live`
       SELECT DISTINCT ON (purpose) purpose, action
       FROM awcms_telegram_engagement_consents
@@ -196,7 +200,10 @@ async function state(): Promise<Record<string, unknown>> {
       ORDER BY purpose, evidence_seq DESC
     `) as { purpose: string; action: string }[];
 
-    return rows.map((row) => `${row.purpose}:${row.action}`).join(" ");
+    return [
+      contact!.state,
+      ...rows.map((row) => `${row.purpose}:${row.action}`)
+    ].join(" ");
   };
   const binding = async (id: string) => {
     const [row] = (await live`
@@ -222,9 +229,9 @@ async function state(): Promise<Record<string, unknown>> {
 }
 
 const RESTORED = {
-  leaver: "marketing:opt_in support:opt_in",
-  marketingOnly: "marketing:opt_in support:opt_in",
-  stays: "marketing:opt_in support:opt_in",
+  leaver: "started marketing:opt_in support:opt_in",
+  marketingOnly: "started marketing:opt_in support:opt_in transactional:opt_in",
+  stays: "started marketing:opt_in support:opt_in",
   binding: "active",
   pending: "pending_confirmation",
   message: "queued"
@@ -232,8 +239,10 @@ const RESTORED = {
 
 const STOPPED = {
   ...RESTORED,
-  leaver: "marketing:opt_out support:opt_out",
-  marketingOnly: "marketing:opt_out support:opt_in",
+  leaver: "stopped marketing:opt_out support:opt_out",
+  // Without a support withdrawal the contact stays `started`.
+  marketingOnly:
+    "started marketing:opt_out support:opt_in transactional:opt_out",
   binding: "revoked erased",
   pending: "revoked erased",
   message: "cancelled"
@@ -265,6 +274,13 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
     ids.leaver = await seedContact(world.tenantId, ids.account, "a");
     ids.marketingOnly = await seedContact(world.tenantId, ids.account, "b");
     ids.stays = await seedContact(world.tenantId, ids.account, "c");
+    await consent(
+      admin(),
+      world.tenantId,
+      ids.marketingOnly,
+      "transactional",
+      "opt_in"
+    );
     const [message] = (await admin()`
       INSERT INTO awcms_telegram_engagement_messages
         (tenant_id, account_id, contact_id, purpose, kind,
@@ -306,6 +322,13 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
       "marketing",
       "opt_out"
     );
+    await consent(
+      admin(),
+      world.tenantId,
+      ids.marketingOnly,
+      "transactional",
+      "opt_out"
+    );
     await endBinding(ids.binding);
     await endBinding(ids.pending);
     // Someone who came after the backup: nothing to send to in the copy.
@@ -341,7 +364,7 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
       entry.kind.startsWith("telegram")
     );
 
-    expect(telegram.length).toBe(6);
+    expect(telegram.length).toBe(7);
     expect(telegram.every((entry) => entry.recipientHashes === null)).toBe(
       true
     );
@@ -359,6 +382,9 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
     );
     expect(run.output).toContain(
       "telegram_marketing_consent_withdrawn: would_stop=2"
+    );
+    expect(run.output).toContain(
+      "telegram_transactional_consent_withdrawn: would_stop=1"
     );
     expect(run.output).toContain("telegram_binding_ended: would_stop=2");
     expect(run.exitCode).toBe(0);
@@ -411,6 +437,9 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
     expect(first.output).toContain(
       "telegram_marketing_consent_withdrawn: stopped=2"
     );
+    expect(first.output).toContain(
+      "telegram_transactional_consent_withdrawn: stopped=1"
+    );
     expect(first.output).toContain("telegram_binding_ended: stopped=2");
     expect(first.exitCode).toBe(0);
     expect(await state()).toEqual(STOPPED);
@@ -426,7 +455,7 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
     expect(second.output).not.toContain("stopped=");
     expect(await state()).toEqual({
       ...STOPPED,
-      leaver: "marketing:opt_out support:opt_in"
+      leaver: "stopped marketing:opt_out support:opt_in"
     });
   }, 120_000);
 
@@ -444,7 +473,7 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
       )
     );
 
-    expect(before.length).toBe(6);
+    expect(before.length).toBe(7);
     expect(await telegramEntries(world.tenantId)).toEqual(before);
   });
 
@@ -470,6 +499,24 @@ suite("erasures:replay repeats Telegram opt-outs (Issue #2437)", () => {
            chat_masked, revoked_at, revoke_cause)
         VALUES (${bindingId}, ${tenantId}, ${crypto.randomUUID()}, 'revoked',
                 ${`k1:${"9".repeat(64)}`}, 'k1', 'tg-0000', now(), 'admin')
+      `;
+
+      // Older than the 400 days the ledger keeps: not listed.
+      const old = new Date(Date.now() - 401 * 86_400_000);
+
+      await tx`
+        INSERT INTO awcms_telegram_engagement_consents
+          (tenant_id, contact_id, purpose, action, method, occurred_at,
+           recorded_at)
+        VALUES (${tenantId}, ${crypto.randomUUID()}, 'support', 'opt_out',
+                'stop_command', ${old}, ${old})
+      `;
+      await tx`
+        INSERT INTO awcms_telegram_bindings
+          (tenant_id, principal_id, status, chat_hash, hash_key_id,
+           chat_masked, revoked_at, revoke_cause)
+        VALUES (${tenantId}, ${crypto.randomUUID()}, 'revoked',
+                ${`k1:${"8".repeat(64)}`}, 'k1', 'tg-0000', ${old}, 'admin')
       `;
     });
     expect(await telegramEntries(tenantId)).toEqual([]);

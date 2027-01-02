@@ -66,7 +66,8 @@
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
 import ReasonPanel from "../../components/ReasonPanel.astro";
-import RowActions from "../../components/RowActions.astro";
+import RowIconAction from "../../components/RowIconAction.astro";
+import RowIconActions from "../../components/RowIconActions.astro";
 import PortableTextEditor from "../../components/PortableTextEditor.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -472,7 +473,10 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
               pages.map((entry) => (
                 <tr data-page-row={entry.id}>
                   <td data-label={t("Title")}>
-                    <span set:text={entry.title} />
+                    <span
+                      id={`page-title-${entry.id}`}
+                      set:text={entry.title}
+                    />
                     <span class="cell-muted">
                       {" "}
                       · <span class="cell-code">{entry.slug}</span> ·{" "}
@@ -508,73 +512,59 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
                   </td>
                   {showsRowActions && (
                     <td data-label={t("Actions")}>
-                      <RowActions
-                        menuId={`page-menu-${entry.id}`}
-                        label={t("More actions for {name}", {
-                          name: entry.title
-                        })}
-                        menu={
-                          (!showsBin &&
-                            ((canPublish && entry.status !== "published") ||
-                              (canArchive && entry.status === "published") ||
-                              canDelete)) ||
-                          (canPurge &&
-                            (showsBin || entry.status === "archived"))
-                        }
-                      >
-                        <Fragment slot="primary">
-                          {canUpdate && !showsBin && (
-                            <a
-                              class="btn btn-secondary admin-row-primary"
-                              href={linkWith({ edit: entry.id })}
-                            >
-                              {t("Edit")}
-                            </a>
-                          )}
-                          {/* Restore undoes the BIN, not `status === "archived"`
-                              (the defect #351 fixed on the post console). */}
-                          {canRestore && showsBin && (
-                            <button
-                              type="button"
-                              class="btn-secondary admin-row-primary page-restore-btn"
-                              data-page-id={entry.id}
-                            >
-                              {t("Restore")}
-                            </button>
-                          )}
-                        </Fragment>
-                        {/* `transitionBlogPageStatus` matches
-                            `deleted_at IS NULL`, so a binned page has no
-                            transition to offer. */}
+                      {/* Icons with a tooltip (ADR-0211). Each one is described
+                          by the title cell, so its row is announced. */}
+                      <RowIconActions>
+                        {canUpdate && !showsBin && (
+                          <RowIconAction
+                            icon="edit"
+                            label={t("Edit")}
+                            aria-describedby={`page-title-${entry.id}`}
+                            href={linkWith({ edit: entry.id })}
+                          />
+                        )}
+                        {/* Restore undoes the BIN, not `status === "archived"`
+    (the defect #351 fixed on the post console). */}
+                        {canRestore && showsBin && (
+                          <RowIconAction
+                            icon="restore"
+                            label={t("Restore")}
+                            aria-describedby={`page-title-${entry.id}`}
+                            class="page-restore-btn"
+                            data-page-id={entry.id}
+                          />
+                        )}
+                        {/* `transitionBlogPageStatus` matches `deleted_at IS NULL`,
+    so a binned page has no transition to offer. */}
                         {canPublish &&
                           !showsBin &&
                           entry.status !== "published" && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="admin-row-menu-item page-publish-btn"
+                            <RowIconAction
+                              icon="publish"
+                              label={t("Publish")}
+                              aria-describedby={`page-title-${entry.id}`}
+                              class="page-publish-btn"
                               data-page-id={entry.id}
-                            >
-                              {t("Publish")}
-                            </button>
+                            />
                           )}
                         {canArchive &&
                           !showsBin &&
                           entry.status === "published" && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="admin-row-menu-item page-archive-btn"
+                            <RowIconAction
+                              icon="archive"
+                              label={t("Archive")}
+                              aria-describedby={`page-title-${entry.id}`}
+                              class="page-archive-btn"
                               data-page-id={entry.id}
-                            >
-                              {t("Archive")}
-                            </button>
+                            />
                           )}
                         {canDelete && !showsBin && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            class="admin-row-menu-item admin-row-menu-item--danger page-delete-btn"
+                          <RowIconAction
+                            icon="delete"
+                            danger
+                            label={t("Delete")}
+                            aria-describedby={`page-title-${entry.id}`}
+                            class="page-delete-btn"
                             data-reason-title={t("Delete {label}?", {
                               label: `"${entry.title}"`
                             })}
@@ -586,25 +576,23 @@ const editorRows = editableBody ? toEditorRows(editableBody) : null;
                             data-reason-method="DELETE"
                             data-reason-label={t("Delete")}
                             data-reason-danger
-                          >
-                            {t("Delete")}
-                          </button>
+                          />
                         )}
                         {/* `canPurgePage` accepts archived OR soft-deleted,
-                            so both views can offer it. */}
+    so both views can offer it. */}
                         {canPurge &&
                           (showsBin || entry.status === "archived") && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="admin-row-menu-item admin-row-menu-item--danger page-purge-btn"
+                            <RowIconAction
+                              icon="purge"
+                              danger
+                              label={t("Purge")}
+                              aria-describedby={`page-title-${entry.id}`}
+                              class="page-purge-btn"
                               data-page-id={entry.id}
                               data-page-title={entry.title}
-                            >
-                              {t("Purge")}
-                            </button>
+                            />
                           )}
-                      </RowActions>
+                      </RowIconActions>
                     </td>
                   )}
                 </tr>

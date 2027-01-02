@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:ec8fe1bda4e8785c196e82fe51a83700174b933a322977117532442dcfbf2815 -->
+<!-- i18n-source-hash: sha256:0f85b8c9f2c2b94fbf9e667c1494e6a1eefad2dfb656009e228634309d1584ae -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -69,7 +69,8 @@ lagi.
    `repeated after a restore` dan alasan menurut kekuatannya, bukan yang asli.
    Replay menambah atau memperluas baris dan tidak menghapus apa pun. Tanpa kunci
    hash itu di ring, entrinya dihitung `manual`.
-8. Penghentian Telegram (bagian ketiga #2437). Tujuan yang ditarik oleh kontak
+8. Penghentian Telegram (bagian ketiga #2437; **menunggu konfirmasi pemilik
+   repositori**). Tujuan yang ditarik oleh kontak
    pelanggan, dan tautan chat staf yang diakhiri, dicatat oleh `sql/1900` (yang
    terhenti sekarang, oleh `sql/1901`). Ini tetap di dalam bagian 1: entri
    menyebut kontak atau tautannya, dan itu saja yang dibutuhkan replay, tanpa id
@@ -78,9 +79,12 @@ lagi.
    jenis entri, jadi replay tidak menghentikan lebih dari yang dihentikan. Replay
    menambahkan `opt_out` ke buku persetujuan dan membatalkan pesan yang menunggu
    untuk tujuan itu, atau mengakhiri tautan lewat satu-satunya jalur pencabutan.
-   Tautan yang diakhiri replay menampilkan sebab `admin`, bukan yang asli, dan
-   kontak mempertahankan keadaan hasil pemulihannya: setiap pengiriman membaca
-   buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
+   Tautan yang diakhiri replay menampilkan sebab `admin`, bukan yang asli. Bukti
+   persetujuan yang ditambahkannya mencatat metode `operator_withdrawal` dan
+   operator yang menjalankan replay, bukan cara orangnya berhenti. Penarikan
+   `support` yang diulang juga membuat kontak `started` menjadi `stopped`; selain
+   itu kontak mempertahankan keadaan hasil pemulihannya, dan setiap pengiriman
+   membaca buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
 
 ## Alternatif
 

@@ -2,7 +2,8 @@
  * Repeats the withdrawal of one Telegram purpose against a restored database
  * (ADR-0210, Issue #2437), inside the caller's transaction: an `opt_out` is
  * appended to the consent ledger and the waiting messages of that purpose are
- * cancelled. It never records an opt-in.
+ * cancelled. It never records an opt-in. `support` is only withdrawn by a stop,
+ * a block or an end, so a `started` contact is also set to `stopped`.
  */
 import type { Purpose } from "../domain/telegram-engagement-constants";
 import {
@@ -48,6 +49,15 @@ export async function replayTelegramConsentWithdrawal(
     WHERE tenant_id = ${tenantId} AND contact_id = ${contactId}
       AND purpose = ${purpose} AND status = 'queued'
   `;
+
+  if (purpose === "support" && contact.state === "started") {
+    await tx`
+      UPDATE awcms_telegram_engagement_contacts
+      SET state = 'stopped', stopped_at = ${options.withdrawnAt},
+          version = version + 1, updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${contactId}
+    `;
+  }
 
   return "stopped";
 }

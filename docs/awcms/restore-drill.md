@@ -379,7 +379,10 @@ pg_class WHERE relrowsecurity` for FORCE.
 
    - Telegram opt-outs of customer contacts (one kind per purpose) and ended staff chat
      bindings are on the list too (ADR-0210) and are counted as `stopped`. A replayed
-     binding shows the cause `admin`. Nothing is opted in or linked again;
+     binding shows the cause `admin`. A replayed consent withdrawal is recorded with the
+     method `operator_withdrawal` and the operator, not how the person stopped; a replayed
+     `support` withdrawal also sets the contact to `stopped`. Nothing is opted in or linked
+     again;
 
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
