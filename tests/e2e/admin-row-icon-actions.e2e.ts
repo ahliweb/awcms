@@ -146,6 +146,64 @@ for (const locale of LOCALES) {
       expect(violations).toEqual([]);
     });
 
+    test("the tooltip crosses the gap, stays dismissed and returns to focus", async ({
+      page
+    }) => {
+      const row = await draftRow(page, `Tahan ${locale} ${run}`);
+      const tip = page.locator(".row-tooltip");
+      const edit = row.locator('[data-icon="edit"]');
+      const remove = row.locator('[data-icon="delete"]');
+
+      // A slow pointer may rest in the gap between the button and the tooltip.
+      await remove.hover();
+      await expect(tip).toBeVisible();
+      const button = (await remove.boundingBox())!;
+      const above = (await tip.boundingBox())!;
+      await page.mouse.move(
+        button.x + button.width / 2,
+        (above.y + above.height + button.y) / 2
+      );
+      await page.waitForTimeout(400);
+      await expect(tip).toHaveText(say(locale, "Delete"));
+      await expect(tip).toBeVisible();
+
+      // Escape sticks while the pointer stays on the button, glyph included.
+      await page.mouse.move(0, 0);
+      await expect(tip).toBeHidden();
+      await page.mouse.move(button.x + 3, button.y + 3);
+      await expect(tip).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.mouse.move(
+        button.x + button.width / 2,
+        button.y + button.height / 2,
+        { steps: 8 }
+      );
+      await page.waitForTimeout(400);
+      await expect(tip).toBeHidden();
+      await page.mouse.move(0, 0);
+
+      // Keyboard focus keeps its tooltip while the pointer visits another one.
+      await edit.focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await expect(edit).toBeFocused();
+      await expect(tip).toHaveText(say(locale, "Edit"));
+      await remove.hover();
+      await expect(tip).toHaveText(say(locale, "Delete"));
+      await page.mouse.move(0, 0);
+      await expect(tip).toHaveText(say(locale, "Edit"));
+      await expect(tip).toBeVisible();
+
+      // Dismissed for the focused action: another hover does not bring it back.
+      await page.keyboard.press("Escape");
+      await expect(tip).toBeHidden();
+      await remove.hover();
+      await expect(tip).toBeVisible();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await expect(tip).toBeHidden();
+    });
+
     test("glyphs and tooltip have contrast in the light and dark theme", async ({
       page
     }) => {

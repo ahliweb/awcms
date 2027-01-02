@@ -2,9 +2,9 @@
 
 # ADR-0211 — Content-list row actions may be always-visible icons with a tooltip
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2027-01-02
-- **Decision maker:** the repository owner (pending). The record becomes Accepted only by that decision, which has to be recorded before the change that carries it is merged. The owner decided on 2027-01-02, by a choice dialog recorded on issue #2208, that #2208 is done before #2207. That decision orders the work and does not accept this record.
+- **Decision maker:** the repository owner, 2027-01-02, by a choice dialog in the orchestrator session: this record is accepted. The same day, by a dialog recorded on issue #2208, the owner put #2208 before #2207.
 - **Related:** Issue #2208; [ADR-0198](0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md), [ADR-0120](0120-the-admin-redesign-splits-one-hue-into-three-roles.md), [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md), [`14_ui_ux_design_system.md`](../awcms/14_ui_ux_design_system.md) rule 8.
 
 ## Context
@@ -29,7 +29,9 @@ it, and ADR-0198 requires an ADR amending rule 8 before any icon row appears.
    row. Putting the row's name into the accessible name is a proposal of the
    standard that is not adopted upstream and is not adopted here.
 5. **Tooltip.** One element, `position: fixed` through the CSSOM, on hover and on
-   keyboard focus; the pointer can move onto it and Escape closes it. No CSS
+   keyboard focus; the pointer can move onto it, across the gap, and Escape
+   closes it. When the pointer leaves another action, the tooltip of the focused
+   one comes back. No CSS
    `::after` tooltip and no `style` attribute (CSP `style-src 'self'`).
 6. **Targets** are 36 px square, and 44 px below 768 px.
 7. **Without JavaScript** the row is text buttons and links that wrap. The client
@@ -50,8 +52,10 @@ it, and ADR-0198 requires an ADR amending rule 8 before any icon row appears.
   one screen at a time, each with its tests (slices S3 to S7 of #2208). This is
   **not** a claim of conformance with the standard.
 - A row of a draft post shows seven glyphs. A sighted user who does not know a
-  glyph has to hover or focus it; a touch screen has neither, so there the glyph
-  alone carries the meaning until the action's own confirmation. Touch has not
+  glyph has to hover or focus it. A touch screen has neither, so there the glyph
+  alone carries the meaning. Delete, Purge, Publish and Archive then ask before
+  they act, and Schedule asks for a time. **Submit for review and Restore have no
+  confirmation**: a tap on them acts at once. This is left open. Touch has not
   been tried on a device.
 - Restore, Purge and View where no endpoint or route exists stay product
   decisions (ADR-0198).

@@ -56,9 +56,19 @@ function hide(): void {
   tip.hidden = true;
 }
 
+/**
+ * The pointer left: the tooltip of the action that still has keyboard focus
+ * comes back (WCAG 1.4.13, persistent), unless Escape dismissed it.
+ */
+function settle(): void {
+  const focused = actionOf(document.activeElement);
+  if (focused?.matches(":focus-visible:not([data-quiet])")) show(focused);
+  else hide();
+}
+
 function hideSoon(): void {
   keep();
-  timer = setTimeout(hide, HIDE_DELAY_MS);
+  timer = setTimeout(settle, HIDE_DELAY_MS);
 }
 
 function tooltip(): HTMLElement {
@@ -145,12 +155,16 @@ export function initRowIconActions(): void {
     if (action?.matches(":focus-visible")) show(action);
   });
   document.addEventListener("focusout", (event) => {
-    if (actionOf(event.target) === owner) hide();
+    const action = actionOf(event.target);
+    action?.removeAttribute("data-quiet");
+    if (action === owner) hide();
   });
   document.addEventListener(
     "keydown",
     (event) => {
-      if (event.key === "Escape") hide();
+      if (event.key !== "Escape") return;
+      owner?.setAttribute("data-quiet", "");
+      hide();
     },
     true
   );

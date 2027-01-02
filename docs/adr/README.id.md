@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f1c1853c82acb0af84c63572b49fd2b756446f222ea76f337d54cdd2e7d02ab8 -->
+<!-- i18n-source-hash: sha256:48d96c20f06507656460675d1703e1b300fd5d47846d28ab6279aa035e0fd569 -->
 
 # Architecture Decision Records (ADR)
 
@@ -366,6 +366,6 @@ _Kolom:_ ADR — Judul — Status
 | [0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md) | **`Usulan` — pemulihan mengulang pencabutan akses yang bersifat final.** Issue #2437: hibah peran, cakupan bisnis, kredensial mesin, dan hak akses titipan yang dicabut setelah cadangan dicantumkan dan diulang (`sql/1330`); batas cakupan terakhir diserahkan ke manusia. |
 | [0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.id.md) | **`Usulan` — pemulihan membuat kata sandi atau faktor kedua yang berubah diatur ulang.** Issue #2437: perubahan sesudah cadangan dicantumkan (`sql/1370`); replay mengambil kata sandi dan faktor lama, dan `identity:reset-link` melayani akun tanpa kotak surat. |
 | [0210](0210-a-restore-repeats-opt-outs-and-processing-restrictions.id.md) | **`Diterima` — pemulihan mengulang opt-out dan pembatasan pemrosesan.** Issue #2437: penghentian newsletter, penarikan persetujuan WhatsApp, dan pembatasan pemrosesan dicantumkan dan diulang (`sql/1580`); daftar supresi dan Telegram masih ditinjau manual. |
-| [0211](0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md) | **`Diusulkan` — aksi baris daftar konten boleh berupa ikon yang selalu terlihat dengan tooltip.** Mengubah aturan 8 UX untuk daftar konten yang dianotasi (pertama: daftar pos) dan membiarkan sisanya pada aturan lama. Tanpa klaim kepatuhan. Menunggu penerimaan pemilik sebelum merge. |
+| [0211](0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md) | **`Diterima` — aksi baris daftar konten boleh berupa ikon yang selalu terlihat dengan tooltip.** Mengubah aturan 8 UX untuk daftar konten yang dianotasi (pertama: daftar pos) dan membiarkan sisanya pada aturan lama. Tanpa klaim kepatuhan. Diterima pemilik pada 2027-01-02. |
 
 ADR spesifik skop fondasi ERP & integrasi bisnis ditambahkan mulai nomor berikutnya seiring keputusan diambil.

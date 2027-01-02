@@ -202,13 +202,16 @@ describe("ADR-0211: content lists draw every row action as a glyph", () => {
       expect(blocks.length).toBeGreaterThan(0);
 
       for (const block of blocks) {
-        const body = block.slice(0, block.indexOf("</RowIconActions>"));
+        const body = block
+          .slice(0, block.indexOf("</RowIconActions>"))
+          .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
         // All or nothing: no hand-written control beside the annotated ones.
         expect(body).not.toMatch(/<(button|a|input|select)\b/);
 
-        const actions = body.split("<RowIconAction\n").slice(1);
+        // Any white space after the tag name, so the layout does not matter.
+        const actions = body.split(/<RowIconAction(?=\s)/).slice(1);
         const glyphs = actions.map((action) => {
-          const name = action.match(/\bicon="([a-z]+)"/)?.[1] ?? "";
+          const name = action.match(/\sicon="([a-z]+)"/)?.[1] ?? "";
           expect(Object.keys(ROW_ICON_PATHS)).toContain(name);
           expect(action).toContain("label={t(");
           return name;
@@ -216,15 +219,19 @@ describe("ADR-0211: content lists draw every row action as a glyph", () => {
         // One action, one glyph.
         expect(new Set(glyphs).size).toBe(glyphs.length);
 
-        const danger = actions.map((action) => /^\s*danger$/m.test(action));
+        const danger = actions.map((a) => /\sdanger(?=[\s/])/.test(a));
         expect(danger).toEqual([...danger].sort());
-        expect(danger).toContain(true);
+        expect(danger.filter(Boolean)).toHaveLength(2);
+
+        // Each destructive action is gated by its OWN confirmation.
         for (const [i, action] of actions.entries()) {
-          if (!danger[i]) continue;
-          expect(
-            action.includes("data-reason-action") ||
-              source.includes("confirmAction(")
-          ).toBe(true);
+          if (!danger[i] || action.includes("data-reason-action")) continue;
+          const hook = action.match(/class="([a-z-]+)"/)?.[1];
+          const wiring = source
+            .split("wireLifecycle(")
+            .find((call) => call.trimStart().startsWith(`".${hook}"`));
+          expect(wiring).toBeDefined();
+          expect(wiring).toContain("confirm:");
         }
       }
     });

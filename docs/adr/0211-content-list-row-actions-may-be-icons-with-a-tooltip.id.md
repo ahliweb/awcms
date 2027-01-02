@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0211-content-list-row-actions-may-be-icons-with-a-tooltip.md)
 
-<!-- i18n-source-hash: sha256:dd6340098320317791ff96f4cff6ed4557d3c55f30e0c0fc7c4b09ce7d2d13fb -->
+<!-- i18n-source-hash: sha256:a50bb31cef0bf21b63c831d830569d6a82f991fbb3edd7ed7391e0ee29183b77 -->
 
 # ADR-0211 — Aksi baris daftar konten boleh berupa ikon yang selalu terlihat dengan tooltip
 
-- **Status:** Diusulkan
+- **Status:** Diterima
 - **Tanggal:** 2027-01-02
-- **Pengambil keputusan:** pemilik repositori (menunggu). Catatan ini menjadi Diterima hanya oleh keputusan itu, yang harus dicatat sebelum perubahan yang membawanya di-merge. Pada 2027-01-02, lewat dialog pilihan yang dicatat di issue #2208, pemilik memutuskan #2208 dikerjakan sebelum #2207. Keputusan itu mengurutkan pekerjaan dan tidak menerima catatan ini.
+- **Pengambil keputusan:** pemilik repositori, 2027-01-02, lewat dialog pilihan di sesi orkestrator: catatan ini diterima. Pada hari yang sama, lewat dialog yang dicatat di issue #2208, pemilik mendahulukan #2208 sebelum #2207.
 - **Terkait:** Issue #2208; [ADR-0198](0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md), [ADR-0120](0120-the-admin-redesign-splits-one-hue-into-three-roles.id.md), [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md), [`14_ui_ux_design_system.id.md`](../awcms/14_ui_ux_design_system.id.md) aturan 8.
 
 ## Konteks
@@ -33,7 +33,8 @@ More") bertentangan dengannya, dan ADR-0198 mewajibkan ADR yang mengubah aturan
    nama baris ke nama aksesibel adalah usulan standar yang belum diadopsi di hulu
    dan tidak diadopsi di sini.
 5. **Tooltip.** Satu elemen, `position: fixed` lewat CSSOM, muncul saat hover dan
-   fokus keyboard; penunjuk boleh berpindah ke atasnya dan Escape menutupnya.
+   fokus keyboard; penunjuk boleh berpindah ke atasnya dan Escape menutupnya; penunjuk boleh menyeberangi celahnya, dan saat penunjuk
+   meninggalkan aksi lain, tooltip aksi yang terfokus muncul kembali.
    Tanpa tooltip CSS `::after` dan tanpa atribut `style` (CSP `style-src 'self'`).
 6. **Target** persegi 36 px, dan 44 px di bawah 768 px.
 7. **Tanpa JavaScript** baris berupa tombol teks dan tautan yang membungkus.
@@ -56,9 +57,12 @@ More") bertentangan dengannya, dan ADR-0198 mewajibkan ADR yang mengubah aturan
   satu layar sekali, masing-masing dengan ujinya (slice S3 sampai S7 dari #2208).
   Ini **bukan** klaim kepatuhan terhadap standar.
 - Baris pos draf menampilkan tujuh glyph. Pengguna yang melihat dan tidak
-  mengenal sebuah glyph harus mengarahkan penunjuk atau memfokuskannya; layar
-  sentuh tidak punya keduanya, sehingga di sana glyph sendiri yang membawa arti
-  sampai konfirmasi aksi itu. Sentuh belum dicoba di perangkat.
+  mengenal sebuah glyph harus mengarahkan penunjuk atau memfokuskannya. Layar
+  sentuh tidak punya keduanya, sehingga di sana glyph sendiri yang membawa arti.
+  Delete, Purge, Publish, dan Archive lalu bertanya sebelum bertindak, dan
+  Schedule meminta waktu. **Submit for review dan Restore tidak punya
+  konfirmasi**: satu ketukan langsung bertindak. Ini masih terbuka. Sentuh belum
+  dicoba di perangkat.
 - Restore, Purge, dan View yang belum punya endpoint atau rute tetap keputusan
   produk (ADR-0198).
 

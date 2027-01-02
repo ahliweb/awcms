@@ -2175,8 +2175,11 @@ html {
   padding: 0 var(--sp-3);
 }
 
+/* The button is the only pointer target, so moving over the glyph does not
+   reopen a tooltip that Escape closed. */
 .row-action-icon {
   display: none;
+  pointer-events: none;
 }
 
 .row-icons.is-icons {
@@ -2198,23 +2201,25 @@ html {
   color: var(--color-danger);
 }
 
-.row-action--danger:hover:not(:disabled) {
-  background: var(--color-danger-soft);
-  color: var(--color-danger-on-soft);
-}
-
 /* The one tooltip of the icon actions, placed by the client from the button. */
 .row-tooltip {
   position: fixed;
   inset: auto;
-  max-width: 16rem;
   margin: 0;
+  overflow: visible;
   padding: var(--sp-1) var(--sp-2);
   background: var(--color-text);
   color: var(--color-surface);
-  border: 1px solid var(--color-surface);
+  border: 1px solid;
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
+}
+
+/* Covers the gap to the button, so the pointer can cross it at any speed. */
+.row-tooltip::after {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
 }
 
 /* Form card (Issue #1726): a titled card with a footer for the action, and an
