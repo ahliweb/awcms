@@ -90,9 +90,11 @@ itself duplicated into a mutable settings table.
   rows may go). Must NOT also declare `existingAdopter`.
 
 - **`"definer"`** — like `"generic"`, but for a table the job role gets no right
-  on (Issue #1397). The descriptor names two `SECURITY DEFINER` functions in
-  `definerPurge`: one counts the due rows, one deletes a batch of them. The
-  functions decide which rows may go and hold the age floor, so the descriptor
+  on (Issue #1397). The descriptor names its `SECURITY DEFINER` functions in
+  `definerPurge`: one counts the due rows, one deletes a batch of them, and two
+  optional ones count the rows the purge keeps (`heldCountFunction`) and the rows
+  of a linked table that go with them (`linkedCountFunction`), both for the dry
+  run. The functions decide which rows may go and hold the age floor, so the descriptor
   declares no `purgeableRows`, no `restrictionHolds`, no `existingAdopter` and no
   archive. Only this mode may be `scope: "global"` with an effect: the engine runs
   it once per job run, it cannot declare an applicable legal hold, and a hold that

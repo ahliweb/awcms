@@ -121,7 +121,11 @@ import {
   fetchActiveLegalHoldsForSweep
 } from "./legal-hold-service";
 import { getCursor, upsertCursor } from "./cursor-store";
-import { countDefinerEligible, purgeDefinerBatch } from "./definer-purge";
+import {
+  countDefinerEligible,
+  countDefinerLinked,
+  purgeDefinerBatch
+} from "./definer-purge";
 import {
   findArchivedThroughCursor,
   insertArchiveManifest,
@@ -704,6 +708,10 @@ export async function runGenericPurgePass(
  * One batch of a tenant `definer` descriptor: the same retention lock, legal
  * hold check, cursor and audit event as the generic pass, but the function of
  * the migration decides which rows go.
+ *
+ * The purge returns one number. Where the descriptor counts linked rows, the
+ * audit event states how many of them went: that count before the batch minus
+ * the count after it, in the same transaction.
  */
 export async function runDefinerPurgePass(
   sql: Bun.SQL,
@@ -721,7 +729,30 @@ export async function runDefinerPurgePass(
         return { count: 0 };
       }
 
+      const linkedBefore = await countDefinerLinked(
+        tx,
+        descriptor,
+        tenantId,
+        cutoff
+      );
       const count = await purgeDefinerBatch(tx, descriptor, tenantId, cutoff);
+      let linked: number | undefined;
+
+      if (linkedBefore !== undefined && count > 0) {
+        const linkedAfter = await countDefinerLinked(
+          tx,
+          descriptor,
+          tenantId,
+          cutoff
+        );
+
+        // Bounded by the batch: a link removed by someone else in between is
+        // not one this batch deleted.
+        linked = Math.min(
+          count,
+          Math.max(0, linkedBefore - (linkedAfter ?? 0))
+        );
+      }
 
       await upsertCursor(tx, tenantId, descriptor.key, "purge", {
         cursorValue: null,
@@ -735,10 +766,11 @@ export async function runDefinerPurgePass(
           action: "purge",
           resourceType: descriptor.key,
           severity: "warning",
-          message: `Purged ${count} row(s) of "${descriptor.key}" past its retention cutoff (definer function).`,
+          message: `Purged ${count} row(s) of "${descriptor.key}" past its retention cutoff (definer function)${linked === undefined ? "" : `, ${linked} of them linked row(s)`}.`,
           attributes: {
             descriptorKey: descriptor.key,
             purgedCount: count,
+            ...(linked === undefined ? {} : { purgedLinkedCount: linked }),
             cutoffIso: cutoff.toISOString()
           },
           correlationId

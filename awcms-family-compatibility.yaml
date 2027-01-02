@@ -52,6 +52,9 @@ family:
 # FAMILY_OWNED_CONTRACT_VERSIONS in src/modules/_shared/family-contract.ts and
 # given teeth by a SEMANTIC contract test that goes RED if the control drifts.
 contracts:
+  # 4.45.0 since Issue #1397: the optional fields
+  # `LifecycleDefinerPurge.heldCountFunction` and `linkedCountFunction`
+  # (additive, so MINOR).
   # 4.44.0 since Issue #1397: `executionMode` "definer" and the optional field
   # `HighVolumeTableDescriptor.definerPurge` (additive, so MINOR).
   # 4.43.0 since Issue #1397: the optional field
@@ -229,7 +232,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.44.0"
+  moduleDescriptorContractVersion: "4.45.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base

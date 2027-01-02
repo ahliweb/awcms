@@ -361,7 +361,7 @@ export function grantsPrivilege(
 
 /**
  * A `definer` descriptor gives the worker no table privilege, so what it needs
- * is EXECUTE on its two functions. Judged on the comment-stripped migrations:
+ * is EXECUTE on the functions it names. Judged on the comment-stripped migrations:
  * each function is SECURITY DEFINER, revoked from PUBLIC, granted to the worker
  * and owned by another role. `security:readiness` compares the live catalog.
  */
@@ -379,7 +379,12 @@ export function findDefinerPurgeGrantProblems(
 
       if (descriptor.executionMode !== "definer" || !declared) continue;
 
-      for (const fn of [declared.countFunction, declared.purgeFunction]) {
+      for (const fn of [
+        declared.countFunction,
+        declared.purgeFunction,
+        declared.heldCountFunction,
+        declared.linkedCountFunction
+      ].filter((name) => name !== undefined)) {
         const has = (pattern: string) => new RegExp(pattern, "i").test(sql);
         const missing = [
           !has(

@@ -127,7 +127,9 @@ ownership matrix — "no shared-table write").
    - The job role must get no right on the table (a configuration table, or the
      global catalog)? → `"definer"` (Issue #1397): name a count and a purge
      `SECURITY DEFINER` function in `definerPurge`. The functions decide which
-     rows may go and hold the age floor; `sql/1610` is the pattern, and
+     rows may go and hold the age floor; `sql/1610` is the pattern (`sql/1620`
+     adds linked rows and a per-person hold, with the optional counts
+     `heldCountFunction` and `linkedCountFunction`), and
      `scripts/lib/definer-purge-readiness.ts` pins them and their owner roles.
 
 3. `bun run data-lifecycle:registry:check` — fix the errors it
