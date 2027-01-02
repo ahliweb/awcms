@@ -1,0 +1,172 @@
+/**
+ * The limits on confirmation mails of reply subscriptions (Issue #2592): they
+ * fail closed, and only a queued mail stays charged for tenant, deployment and
+ * mailbox.
+ */
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import {
+  CONFIRMATION_MAIL_LIMITS,
+  spendConfirmationMailBudget,
+  spendConfirmationSourceBudget
+} from "../src/modules/comments/application/confirmation-mail-budget";
+import { resetRateLimitForTests } from "../src/lib/security/rate-limit";
+
+const NOW = 1_800_000_000_000;
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
+const LIMITS = CONFIRMATION_MAIL_LIMITS;
+
+beforeEach(() => resetRateLimitForTests());
+
+/** The Redis commands the limiter uses; `failOn` makes matching keys throw. */
+function fakeRedis(failOn?: RegExp) {
+  const counts = new Map<string, number>();
+
+  return {
+    counts,
+    async send(command: string, args: string[]): Promise<unknown> {
+      // The shared limiter encodes the bucket name in the Redis key.
+      const name = decodeURIComponent(args[0]!);
+
+      if (failOn?.test(name)) throw new Error("redis is down");
+      if (command === "SET") {
+        if (counts.has(name)) return null;
+        counts.set(name, 0);
+
+        return "OK";
+      }
+      if (command === "GET") return counts.get(name) ?? null;
+      if (command === "PEXPIRE") return 1;
+
+      const step = command === "INCR" ? 1 : -1;
+      const next = (counts.get(name) ?? 0) + step;
+      counts.set(name, next);
+
+      return next;
+    }
+  };
+}
+
+/** The sum of the counters whose key contains `part`. */
+const counted = (redis: ReturnType<typeof fakeRedis>, part: string) =>
+  [...redis.counts]
+    .filter(([name]) => name.includes(part))
+    .reduce((total, [, count]) => total + count, 0);
+
+describe("an unreachable Redis means no mail", () => {
+  test("the source and the mail budget refuse", async () => {
+    const deps = { client: fakeRedis(/./), now: NOW };
+
+    expect(await spendConfirmationSourceBudget("192.0.2.1", deps)).toBe(false);
+    expect(
+      await spendConfirmationMailBudget(TENANT, "mailbox", deps)
+    ).toBeNull();
+  });
+
+  test("a failure on the last counter gives the earlier charges back", async () => {
+    const client = fakeRedis(/:address:/);
+
+    expect(
+      await spendConfirmationMailBudget(TENANT, "mailbox", {
+        client,
+        now: NOW
+      })
+    ).toBeNull();
+    expect(counted(client, ":tenant:")).toBe(0);
+    expect(counted(client, ":deployment")).toBe(0);
+  });
+});
+
+describe("each limit", () => {
+  test("one source may ask five times an hour", async () => {
+    const deps = { client: fakeRedis(), now: NOW };
+    const answers: boolean[] = [];
+
+    for (let attempt = 0; attempt <= LIMITS.source.maxAttempts; attempt++) {
+      answers.push(await spendConfirmationSourceBudget("192.0.2.1", deps));
+    }
+
+    expect(answers).toEqual([true, true, true, true, true, false]);
+    expect(await spendConfirmationSourceBudget("192.0.2.2", deps)).toBe(true);
+  });
+
+  test("one mailbox gets three mails, and a refusal costs nobody else", async () => {
+    const client = fakeRedis();
+    const deps = { client, now: NOW };
+
+    for (let mail = 0; mail < LIMITS.mailbox.maxAttempts; mail++) {
+      expect(
+        await spendConfirmationMailBudget(TENANT, "mailbox", deps)
+      ).not.toBeNull();
+    }
+    expect(
+      await spendConfirmationMailBudget(TENANT, "mailbox", deps)
+    ).toBeNull();
+
+    expect(counted(client, ":tenant:")).toBe(3);
+    expect(counted(client, ":deployment")).toBe(3);
+  });
+
+  test("one tenant has a ceiling that does not stop another tenant", async () => {
+    const deps = { client: fakeRedis(), now: NOW };
+
+    for (let mail = 0; mail < LIMITS.tenant.maxAttempts; mail++) {
+      await spendConfirmationMailBudget(TENANT, `box-${mail}`, deps);
+    }
+
+    expect(await spendConfirmationMailBudget(TENANT, "next", deps)).toBeNull();
+    expect(
+      await spendConfirmationMailBudget(OTHER_TENANT, "next", deps)
+    ).not.toBeNull();
+  });
+
+  test("the deployment has a ceiling over all tenants", async () => {
+    const client = fakeRedis();
+    const deps = { client, now: NOW };
+
+    for (let mail = 0; mail < LIMITS.deployment.maxAttempts; mail++) {
+      const tenant = `tenant-${Math.floor(mail / LIMITS.tenant.maxAttempts)}`;
+      await spendConfirmationMailBudget(tenant, `box-${mail}`, deps);
+    }
+
+    expect(
+      await spendConfirmationMailBudget(OTHER_TENANT, "next", deps)
+    ).toBeNull();
+    expect(counted(client, OTHER_TENANT)).toBe(0);
+  });
+
+  test("without Redis the limits count in process", async () => {
+    const deps = { client: null, now: NOW };
+
+    for (let mail = 0; mail < LIMITS.mailbox.maxAttempts; mail++) {
+      await spendConfirmationMailBudget(TENANT, "mailbox", deps);
+    }
+
+    expect(
+      await spendConfirmationMailBudget(TENANT, "mailbox", deps)
+    ).toBeNull();
+  });
+});
+
+describe("a mail that is not queued is not charged", () => {
+  for (const [name, makeClient] of [
+    ["with Redis", () => fakeRedis()],
+    ["without Redis", () => null]
+  ] as const) {
+    test(`giving the charge back restores the mailbox ${name}`, async () => {
+      const deps = { client: makeClient(), now: NOW };
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const refund = await spendConfirmationMailBudget(
+          TENANT,
+          "mailbox",
+          deps
+        );
+
+        expect(refund).not.toBeNull();
+        await refund!();
+      }
+    });
+  }
+});

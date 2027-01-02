@@ -384,6 +384,9 @@ pg_class WHERE relrowsecurity` for FORCE.
      `support` withdrawal also sets the contact to `stopped`. Nothing is opted in or linked
      again;
 
+   - ended comment reply subscriptions (Issue #2592) are on the list too and are counted as
+     `stopped`: the replay ends the subscription again and removes its address;
+
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
      have under that id. That person was added after the backup, or the backup is older than
@@ -435,7 +438,7 @@ pg_class WHERE relrowsecurity` for FORCE.
 
    Step 7 repeats the newsletter stops and removals, the withdrawn WhatsApp marketing consents the
    processing restrictions, the e-mail and WhatsApp suppressions with a keyed hash, and the
-   Telegram opt-outs and ended bindings. The restore still
+   Telegram opt-outs and ended bindings, and ended comment reply subscriptions. The restore still
    brings back unkeyed e-mail suppressions, revoked Telegram bot endpoints, CRM follow-up stops,
    deactivations, removed group memberships and role permissions, other
    revoked access and used MFA recovery codes. The list of step 7 does not hold them. Where the database that is about to be overwritten can still be read, run these

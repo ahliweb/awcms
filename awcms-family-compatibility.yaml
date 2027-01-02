@@ -268,6 +268,10 @@ contracts:
     # (optional) by `data_lifecycle` (#2405): whether a notice about an automatic
     # erasure can go to an address.
     erasure_notice_mail: "1.0.0"
+    # direct_address_mail is owned (provided) by the base `email` module and
+    # consumed (optional) by `comments` (#2592): queue one templated mail to an
+    # address that has no account.
+    direct_address_mail: "1.0.0"
     # staff_availability is owned (provided) by the base `hr_workforce` module
     # (#946) and consumed (optional) by `booking` (#949): a resource that names the
     # people who serve it is narrowed by their rostered working time.

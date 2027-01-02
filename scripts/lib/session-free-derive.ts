@@ -95,6 +95,10 @@ export const SESSION_FREE_APPROVED_OPERATIONS: Readonly<
   submitPublicCommentReply: "POST /api/v1/comments/{id}/replies",
   reportPublicComment: "POST /api/v1/comments/{id}/report",
   requestPublicCommentDeletion: "POST /api/v1/comments/{id}/delete-request",
+  confirmCommentReplySubscription:
+    "POST /api/v1/comments/subscriptions/confirm",
+  unsubscribeCommentReplySubscription:
+    "POST /api/v1/comments/subscriptions/unsubscribe",
   emailReceiveMailketingWebhook:
     "POST /api/v1/email/webhooks/mailketing/{token}",
   newsletterSubscribe: "POST /api/v1/newsletter/subscribe",

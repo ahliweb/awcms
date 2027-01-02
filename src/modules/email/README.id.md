@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2cd2031ac48dc91ae2246dc7c200297461dad4a0b9e27b39e44b3bb0f9faf584 -->
+<!-- i18n-source-hash: sha256:d9cf84c46fce6fefb921ee91364c39625edc67d6b8679149b40500cf2b8ae3bb -->
 
 # Email
 
@@ -119,7 +119,12 @@ diizinkan, dan (#1044) tiga kategori
 `employeeName`, `correctionDate`; tak pernah alasan) yang dikirim `hr_workforce`
 lewat capability `workflow_notification` yang kini disediakan modul ini
 (`application/workflow-notification-port-adapter.ts`, subjek dirender dalam
-locale default tenant). Sebuah modul
+locale default tenant). `comments.reply_confirmation` (`confirmUrl`,
+`unsubscribeUrl`, `siteName`, #2592) adalah surel konfirmasi langganan balasan
+komentar, diantrekan untuk alamat tanpa akun lewat capability
+`direct_address_mail` (`application/direct-address-mail-adapter.ts`), yang juga
+membatalkan surel yang masih menunggu untuk satu alamat. Sebuah
+modul
 mendeklarasikan kategori `derived.<name>`-nya sendiri di descriptor
 (`emailTemplateCategories`, ADR-0164), di-resolve sesuai kebutuhan di setiap
 proses termasuk `email:dispatch`; kategori yang tak dideklarasikan ditolak saat

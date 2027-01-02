@@ -16834,3 +16834,63 @@ msgstr "Widget dengan rincian itu sudah ada."
 
 msgid "Could not save the theme. Please try again."
 msgstr "Tidak dapat menyimpan tema. Silakan coba lagi."
+
+msgctxt "comment_subscription"
+msgid "Reply notifications"
+msgstr "Notifikasi balasan"
+
+msgctxt "comment_subscription"
+msgid "You choose: nothing is sent to an address that did not confirm."
+msgstr "Anda yang menentukan: tidak ada yang dikirim ke alamat yang belum mengonfirmasi."
+
+msgctxt "comment_subscription"
+msgid "This link is not complete or not valid."
+msgstr "Tautan ini tidak lengkap atau tidak valid."
+
+msgctxt "comment_subscription"
+msgid "Confirm your subscription"
+msgstr "Konfirmasi langganan Anda"
+
+msgctxt "comment_subscription"
+msgid "Press the button to confirm that this address may get notifications about replies to your comment."
+msgstr "Tekan tombol untuk mengonfirmasi bahwa alamat ini boleh menerima notifikasi balasan atas komentar Anda."
+
+msgctxt "comment_subscription"
+msgid "Confirm subscription"
+msgstr "Konfirmasi langganan"
+
+msgctxt "comment_subscription"
+msgid "If the link was still valid, your subscription is confirmed."
+msgstr "Jika tautan masih berlaku, langganan Anda sudah terkonfirmasi."
+
+msgctxt "comment_subscription"
+msgid "Stop reply notifications"
+msgstr "Hentikan notifikasi balasan"
+
+msgctxt "comment_subscription"
+msgid "Press the button to end this subscription and remove your address from it."
+msgstr "Tekan tombol untuk mengakhiri langganan ini dan menghapus alamat Anda darinya."
+
+msgctxt "comment_subscription"
+msgid "Unsubscribe"
+msgstr "Berhenti berlangganan"
+
+msgctxt "comment_subscription"
+msgid "If the link was valid, the subscription has ended."
+msgstr "Jika tautannya valid, langganan sudah berakhir."
+
+msgctxt "comment_subscription"
+msgid "Please wait…"
+msgstr "Mohon tunggu…"
+
+msgctxt "comment_subscription"
+msgid "Too many attempts. Please wait a few minutes and try again."
+msgstr "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi."
+
+msgctxt "comment_subscription"
+msgid "The request did not go through. Please try again."
+msgstr "Permintaan tidak terkirim. Silakan coba lagi."
+
+msgctxt "comment_subscription"
+msgid "This page needs JavaScript."
+msgstr "Halaman ini memerlukan JavaScript."

@@ -10,6 +10,7 @@ import {
   rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../lib/security/rate-limit";
+import { pacedResponse } from "../../../../lib/security/paced-response";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -35,12 +36,27 @@ import { resolveOptionalRegisteredAuthor } from "../../../../modules/comments/ap
 import { resolvePublishedCommentableResource } from "../../../../modules/comments/application/commentable-resource-engine";
 import { submitComment } from "../../../../modules/comments/application/comment-service";
 import { getOrCreateThread } from "../../../../modules/comments/application/comment-thread-directory";
-import { createReplySubscription } from "../../../../modules/comments/application/reply-subscription";
+import {
+  confirmationRateLimitKey,
+  createReplySubscription
+} from "../../../../modules/comments/application/reply-subscription";
+import {
+  spendConfirmationMailBudget,
+  spendConfirmationSourceBudget
+} from "../../../../modules/comments/application/confirmation-mail-budget";
 import { withCommentsTenant } from "../../../../modules/comments/application/public-comments-tenant-resolution";
 import { listApprovedComments } from "../../../../modules/comments/application/comment-service";
 import { findThread } from "../../../../modules/comments/application/comment-thread-directory";
 import { hashRequestSignal } from "../../../../modules/comments/domain/request-hashing";
 import { verifyTimingToken } from "../../../../modules/comments/domain/timing-token";
+import {
+  buildSubscriptionLink,
+  COMMENT_REPLY_CONFIRMATION_TEMPLATE_KEY,
+  isDeliverableSubscriberAddress,
+  resolveTrustedLinkOrigin
+} from "../../../../modules/comments/domain/subscription-link";
+import { createDirectAddressMailAdapter } from "../../../../modules/email/application/direct-address-mail-adapter";
+import { fetchTenantModuleEntry } from "../../../../modules/module-management/application/tenant-module-lifecycle";
 
 /**
  * `POST /api/v1/comments` (submit) + `GET /api/v1/comments` (list) — the PUBLIC,
@@ -50,8 +66,42 @@ import { verifyTimingToken } from "../../../../modules/comments/domain/timing-to
  * PUBLISHED & PUBLIC. Every non-resolving/disabled/short outcome returns a neutral
  * response — never leak WHY. Submit is anti-abuse-gated (honeypot, timing floor,
  * blocked terms, duplicate, per-IP rate limit) and Idempotency-Key'd.
+ *
+ * `subscribeToReplies` asks for a confirmation mail (Issue #2592). Whether one
+ * is queued never changes the answer: a limit, a missing setting and an address
+ * that is already subscribed look the same.
  */
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+
+/** See `lib/security/paced-response.ts`. Only for a request that subscribes. */
+const SUBSCRIBE_ANSWER_STEP_MS = 500;
+
+/**
+ * What a subscription needs before the transaction opens: a deliverable
+ * address, a link base the operator declared (never a request header) and room
+ * in the limit of the source. `null`: no mail. The other mail limits are charged
+ * when a mail is about to be queued.
+ */
+async function resolveSubscriber(
+  rawAddress: string,
+  clientIp: string
+): Promise<{
+  address: string;
+  mailboxKey: string;
+  linkOrigin: string;
+} | null> {
+  const address = rawAddress.trim().toLowerCase();
+  const linkOrigin = resolveTrustedLinkOrigin();
+  const mailboxKey = confirmationRateLimitKey(address);
+
+  if (!linkOrigin || !mailboxKey || !isDeliverableSubscriberAddress(address)) {
+    return null;
+  }
+
+  if (!(await spendConfirmationSourceBudget(clientIp))) return null;
+
+  return { address, mailboxKey, linkOrigin };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -222,11 +272,16 @@ export const POST: APIRoute = async ({
       : null;
   const userAgent = request.headers.get("user-agent");
   const correlationId = locals.correlationId;
+  const subscribes =
+    body.subscribeToReplies === true &&
+    typeof body.authorEmail === "string" &&
+    body.authorEmail !== "";
+  const subscriber = subscribes
+    ? await resolveSubscriber(body.authorEmail as string, clientIp)
+    : null;
 
-  const outcome = await withCommentsTenant(
-    sql,
-    request,
-    async (tx, tenant, settings) => {
+  const submitInTenant = () =>
+    withCommentsTenant(sql, request, async (tx, tenant, settings) => {
       const effectiveLocale =
         typeof body.locale === "string" && body.locale
           ? body.locale
@@ -328,18 +383,64 @@ export const POST: APIRoute = async ({
         return { kind: "rejected" as const };
       }
 
-      // Opt-in reply subscription (double-opt-in; recipient minimized/encrypted).
+      // Opt-in reply subscription: double opt-in, mail through the queue.
       if (
         settings.notifyOnReply &&
-        body.subscribeToReplies === true &&
-        typeof body.authorEmail === "string" &&
-        body.authorEmail
+        subscriber &&
+        (await fetchTenantModuleEntry(tx, tenant.tenantId, "email"))
+          ?.tenantEnabled
       ) {
-        await createReplySubscription(tx, tenant.tenantId, {
-          threadId: thread.id,
-          commentId: null,
-          normalizedEmail: body.authorEmail.trim().toLowerCase()
-        });
+        const linkFor = (action: "confirm" | "unsubscribe", token: string) =>
+          buildSubscriptionLink(
+            subscriber.linkOrigin,
+            action,
+            tenant.tenantCode,
+            token
+          );
+
+        await createReplySubscription(
+          tx,
+          tenant.tenantId,
+          {
+            threadId: thread.id,
+            commentId: null,
+            normalizedEmail: subscriber.address
+          },
+          async (mail) => {
+            const refund = await spendConfirmationMailBudget(
+              tenant.tenantId,
+              subscriber.mailboxKey
+            );
+
+            if (!refund) return false;
+
+            const queued =
+              await createDirectAddressMailAdapter().enqueueDirectAddressMail(
+                tx,
+                {
+                  tenantId: tenant.tenantId,
+                  templateKey: COMMENT_REPLY_CONFIRMATION_TEMPLATE_KEY,
+                  recipientAddress: mail.toAddress,
+                  // No comment text and no author name: a stranger typed the
+                  // address.
+                  variables: {
+                    confirmUrl: linkFor("confirm", mail.confirmToken),
+                    unsubscribeUrl: linkFor(
+                      "unsubscribe",
+                      mail.unsubscribeToken
+                    ),
+                    siteName: tenant.tenantName
+                  },
+                  locale: resolved.locale,
+                  correlationId
+                }
+              );
+
+            if (!queued.enqueued) await refund();
+
+            return queued.enqueued;
+          }
+        );
       }
 
       // Oracle-free accept: a held-for-moderation (not publicly visible) comment
@@ -373,8 +474,13 @@ export const POST: APIRoute = async ({
         successBody
       );
       return { kind: "accepted" as const, bodyJson: successBody };
-    }
-  );
+    });
+
+  // Paced outside the transaction, so that the time to answer does not say
+  // whether a mail was queued.
+  const outcome = subscribes
+    ? await pacedResponse(SUBSCRIBE_ANSWER_STEP_MS, submitInTenant)
+    : await submitInTenant();
 
   // Unresolved host/resource/disabled OR held-for-moderation → neutral response.
   // A rejected submission also returns the SAME neutral shape so an anti-abuse

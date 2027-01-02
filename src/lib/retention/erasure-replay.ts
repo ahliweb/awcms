@@ -14,9 +14,12 @@
  * (ADR-0209): the old one is taken away. And of an opt-out or a processing
  * restriction (ADR-0210): `erased` then means stopped again. That includes an
  * entry of the e-mail or WhatsApp suppression list, put back under its hash, and
- * a Telegram opt-out or an ended staff chat binding, named by its record id.
+ * a Telegram opt-out or an ended staff chat binding, named by its record id, and
+ * an ended comment reply subscription (Issue #2592).
  */
 import { listModules } from "../../modules";
+import { replayReplySubscriptionEnd } from "../../modules/comments/application/reply-subscription-replay";
+import { createDirectAddressMailAdapter } from "../../modules/email/application/direct-address-mail-adapter";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
 import { replayCredentialChange } from "../../modules/identity-access/application/credential-change-replay";
 import { replayProcessingRestriction } from "../../modules/data-lifecycle/application/processing-restriction-replay";
@@ -487,6 +490,16 @@ async function replayStop(
     case "whatsapp_suppressed_all":
     case "whatsapp_suppressed_except_security":
       outcome = await replaySuppression(tx, entry, kind, actor, env);
+      break;
+    case "comment_reply_unsubscribed":
+      outcome = await replayReplySubscriptionEnd(
+        tx,
+        tenantId,
+        id,
+        entry.executedAt,
+        createDirectAddressMailAdapter(),
+        env
+      );
       break;
     case "newsletter_unsubscribed":
     case "newsletter_suppressed":

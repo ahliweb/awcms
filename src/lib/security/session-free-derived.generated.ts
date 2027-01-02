@@ -42,6 +42,16 @@ export const DERIVED_SESSION_FREE_BODY_ENDPOINTS: readonly SessionFreeBodyEndpoi
     },
     {
       method: "POST",
+      pattern: "/api/v1/comments/subscriptions/confirm",
+      reason: "Carries the token of a confirmation mail."
+    },
+    {
+      method: "POST",
+      pattern: "/api/v1/comments/subscriptions/unsubscribe",
+      reason: "Must work from a mail link, for a reader without an account."
+    },
+    {
+      method: "POST",
       pattern: "/api/v1/email/webhooks/mailketing/:token",
       reason:
         "Mailketing calls it, never a person, and documents no signature: the opaque per-account token in the path only locates the tenant and account, compared in constant time after a per-address bucket and a 32 KiB cap. Every event is quarantined as unauthenticated and changes no state (ADR-0151 section 5 strict); off (EMAIL_WEBHOOK_ENABLED unset) it is a 404."

@@ -14,6 +14,7 @@ import {
   COMMENT_SUBMITTED_EVENT_TYPE,
   REPLY_CREATED_EVENT_TYPE
 } from "./domain/comment-events";
+import { SUBSCRIPTION_PAGE_PATH } from "./domain/subscription-link";
 
 /** data_lifecycle registry keys for `comments`'s purgeable/held tables. */
 export const COMMENTS_ABUSE_EVENTS_LIFECYCLE_KEY = "comments.abuse_events";
@@ -52,7 +53,10 @@ export const COMMENTS_REPORTS_LIFECYCLE_KEY = "comments.reports";
  * existing module depends on `comments`, and its lifecycle `dependencies` are ONLY
  * the two Core modules, so the DAG is a clean inward leaf.
  *
- * ## Email is CONSUMED via events/outbox, not a hard dependency (ADR-0041 §4)
+ * ## Email is CONSUMED through ports, not a hard dependency (ADR-0041 §4)
+ *
+ * The public subscribe route queues the confirmation mail of a reply
+ * subscription through `direct_address_mail` (Issue #2592).
  *
  * Reply notifications are published as domain events (`domain_event_runtime`
  * outbox, same-commit, ADR-0006); an email dispatcher (documented follow-up
@@ -77,7 +81,7 @@ export const commentsModule = defineModule({
   version: "0.1.0",
   status: "active",
   description:
-    "Tenant-scoped, MODERATION-FIRST commenting over PUBLISHED, PUBLIC commentable resources (ADR-0041, ported from awcms-micro Issue #271). Owns threads, bounded-depth comments (sql/066 — RLS FORCE'd, privacy-minimized author fields: masked email only (no address hash, ADR-0179), hashed ip/ua, never raw), append-only moderation history + abuse reports, per-tenant settings, minimized anti-abuse telemetry, and minimized/encrypted double-opt-in reply-notify subscriptions (de-duplicated by a keyed HMAC, never an unkeyed hash; ADR-0179). It is the CONSUMER/aggregator of reviewed, pure-data `CommentableResourceDescriptor`s that content modules declare via `ModuleDescriptor.commentableResources` (declarative table/column mapping + declarative publication filter — never an executable extractor or tenant SQL); the generic engine reads them through `listModules()`, so any content module's resources can accept comments without this module knowing any specific one and without a content module depending on `comments`. A comment is only ever accepted or shown against a resource that satisfies its source's declarative publicationFilter, so a draft/private/deleted/scheduled resource never receives or exposes comments. Comment bodies are stored as raw plain text and HTML-escaped on render (no stored HTML → no stored XSS), permitting only safe http(s) autolinks with rel=\"nofollow ugc noopener noreferrer\". The public list returns approved-only rows and NEVER moderation metadata (reason codes/actor/hashes). Anti-abuse is server-side: honeypot, submit-timing floor, per-comment link/length bounds, configurable blocked terms, duplicate fingerprinting, and per-IP rate limits. `turnstileEnabled` is PERSISTED as a tenant setting but NOT yet enforced on the submit path — wiring it is a documented follow-up, and the verification call must run OUTSIDE any DB transaction when it lands (ADR-0006). The admin moderation API (queue, approve/reject/spam, archive/restore/delete, bulk, settings) is ABAC-guarded, audited with reason codes, idempotency-keyed on high-risk mutations, and observable. Reply notifications go through the domain-event outbox with address-free payloads; the email dispatcher resolves the encrypted recipient at send time. Soft delete + append-only history + a legal-hold-aware retention/anonymization sweep (`bun run comments:retention`) keep content coherent and privacy-minimized. The commenting surface is never an authorization source for the underlying resource.",
+    "Tenant-scoped, MODERATION-FIRST commenting over PUBLISHED, PUBLIC commentable resources (ADR-0041, ported from awcms-micro Issue #271). Owns threads, bounded-depth comments (sql/066 — RLS FORCE'd, privacy-minimized author fields: masked email only (no address hash, ADR-0179), hashed ip/ua, never raw), append-only moderation history + abuse reports, per-tenant settings, minimized anti-abuse telemetry, and minimized/encrypted double-opt-in reply-notify subscriptions (de-duplicated by a keyed HMAC, never an unkeyed hash; ADR-0179). It is the CONSUMER/aggregator of reviewed, pure-data `CommentableResourceDescriptor`s that content modules declare via `ModuleDescriptor.commentableResources` (declarative table/column mapping + declarative publication filter — never an executable extractor or tenant SQL); the generic engine reads them through `listModules()`, so any content module's resources can accept comments without this module knowing any specific one and without a content module depending on `comments`. A comment is only ever accepted or shown against a resource that satisfies its source's declarative publicationFilter, so a draft/private/deleted/scheduled resource never receives or exposes comments. Comment bodies are stored as raw plain text and HTML-escaped on render (no stored HTML → no stored XSS), permitting only safe http(s) autolinks with rel=\"nofollow ugc noopener noreferrer\". The public list returns approved-only rows and NEVER moderation metadata (reason codes/actor/hashes). Anti-abuse is server-side: honeypot, submit-timing floor, per-comment link/length bounds, configurable blocked terms, duplicate fingerprinting, and per-IP rate limits. `turnstileEnabled` is PERSISTED as a tenant setting but NOT yet enforced on the submit path — wiring it is a documented follow-up, and the verification call must run OUTSIDE any DB transaction when it lands (ADR-0006). The admin moderation API (queue, approve/reject/spam, archive/restore/delete, bulk, settings) is ABAC-guarded, audited with reason codes, idempotency-keyed on high-risk mutations, and observable. A reply subscription is double opt-in (Issue #2592): a confirmation mail in the `email` queue carries a link that confirms it and a link that ends it, and an ended one gets no mail again. Reply events go through the domain-event outbox with address-free payloads; no sender of reply notifications exists yet. Soft delete + append-only history + a legal-hold-aware retention/anonymization sweep (`bun run comments:retention`) keep content coherent and privacy-minimized. The commenting surface is never an authorization source for the underlying resource.",
   // Issue #1353: the public submit route sits behind the challenge seam.
   publicFormChallengeForms: [
     { formName: PUBLIC_FORM_NAMES.commentSubmit, routes: ["/api/v1/comments"] }
@@ -99,10 +103,27 @@ export const commentsModule = defineModule({
     "profile_identity",
     "domain_event_runtime"
   ],
+  // Issue #2592: the confirmation mail of a reply subscription. Optional: with
+  // `email` off nothing is queued and no subscription is stored.
+  capabilities: {
+    consumes: [
+      {
+        capability: "direct_address_mail",
+        providedBy: "email",
+        optional: true
+      }
+    ]
+  },
+  clientAssetAllowance: {
+    appBytes: 1_500,
+    reason:
+      "The script of the public /comment-subscription page: one button that confirms or ends a reply subscription with the token from the link (#2592)."
+  },
   type: "domain",
   api: {
     openApiPath: "openapi/modules/comments.openapi.yaml",
-    basePath: "/api/v1/comments"
+    basePath: "/api/v1/comments",
+    routes: ["/api/v1/comments", SUBSCRIPTION_PAGE_PATH]
   },
   events: {
     asyncApiPath: "asyncapi/awcms-domain-events.asyncapi.yaml",
@@ -300,11 +321,13 @@ export const commentsModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Reply notifications, addressed by an encrypted email and keyed by its hash rather than by an account — a subscriber need never have signed in. Unsubscribing is the in-band control for these rows and every notification carries the link; a per-tenant subject request has no id to match them on.",
+        "Reply notifications, addressed by an encrypted email and keyed by its hash rather than by an account — a subscriber need never have signed in. Unsubscribing is the in-band control for these rows and the confirmation mail carries the link; a per-tenant subject request has no id to match them on.",
       redactedColumns: [
         "subscriber_email_hash",
         "subscriber_email_encrypted",
-        "unsubscribe_token_hash"
+        "unsubscribe_token_hash",
+        "confirmation_token_hash",
+        "previous_unsubscribe_token_hashes"
       ]
     },
     {
@@ -414,9 +437,14 @@ export const commentsModule = defineModule({
       executionMode: "generic",
       purgeableRows: {
         rows: "all",
-        stateColumns: ["confirmed", "confirmed_at"],
+        stateColumns: [
+          "confirmed",
+          "confirmed_at",
+          "confirmation_expires_at",
+          "ended_at"
+        ],
         reason:
-          "A subscription covers the replies to one comment. It ends after the retention period, confirmed or not, so that an address does not stay for ever."
+          "A subscription covers the replies to one comment. It ends after the retention period, confirmed, ended or not, so that an address or its hash does not stay for ever."
       }
     },
     {

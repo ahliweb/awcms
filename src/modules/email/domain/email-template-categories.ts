@@ -48,6 +48,8 @@ export const BASE_EMAIL_TEMPLATE_CATEGORIES = [
   // #2358 (ADR-0205) — `channel_accounts` tells the owner of a channel account
   // that the provider ended its authorization.
   "channel.authorization_ended",
+  // #2592 — `comments` asks an address to confirm a reply subscription.
+  "comments.reply_confirmation",
   "derived.transactional"
 ] as const;
 
@@ -122,6 +124,9 @@ const BASE_CATEGORY_ALLOWLISTS: Readonly<Record<string, readonly string[]>> = {
   // The tenant's own name of the account and the provider's. NEVER a token, an
   // id of the provider or an address: there is deliberately no variable for it.
   "channel.authorization_ended": ["userName", "accountName", "providerName"],
+  // No `userName`, no comment text and no author name: the mail goes to an
+  // address somebody typed, so nothing a stranger writes may travel in it.
+  "comments.reply_confirmation": ["confirmUrl", "unsubscribeUrl", "siteName"],
   "derived.transactional": ["userName", "subject", "body", "actionUrl"]
 };
 

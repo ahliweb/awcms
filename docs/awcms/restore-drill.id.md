@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:7313203a5a29a0d6b7189d49d55c9b25fa9a3bf6213befa38fe97bc5a9fb3ce1 -->
+<!-- i18n-source-hash: sha256:2bdde25e90886fc8d92f0a8ae899249819fe5242fc2a3f69a9dfbe73d247e0cb -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -395,6 +395,9 @@ WHERE relrowsecurity` untuk FORCE.
      penarikan `support` yang diulang juga membuat kontak `stopped`. Tidak ada yang di-opt-in atau ditautkan
      lagi;
 
+   - langganan balasan komentar yang diakhiri (Issue #2592) juga ada di daftar dan dihitung
+     `stopped`: replay mengakhiri langganannya lagi dan menghapus alamatnya;
+
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
      `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil
      pemulihan dengan id itu. Orang itu ditambahkan sesudah backup, atau backup-nya lebih
@@ -449,7 +452,7 @@ WHERE relrowsecurity` untuk FORCE.
 
    Langkah 7 mengulang penghentian dan penyingkiran newsletter, persetujuan pemasaran WhatsApp yang ditarik,
    pembatasan pemrosesan, supresi surel dan WhatsApp yang ber-hash kunci, serta opt-out dan
-   tautan yang diakhiri di Telegram. Pemulihan masih
+   tautan yang diakhiri di Telegram, dan langganan balasan komentar yang diakhiri. Pemulihan masih
    mengembalikan supresi surel tanpa kunci, endpoint bot Telegram yang dicabut, penghentian tindak lanjut CRM,
    penonaktifan, keanggotaan grup dan permission peran yang dihapus, akses lain yang
    dicabut, serta kode pemulihan MFA yang sudah dipakai. Daftar

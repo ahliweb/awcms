@@ -222,10 +222,13 @@ describe("the surfaces read the resolver instead of hard-coding the name", () =>
   test("every auth page uses the resolver, not a literal wordmark", async () => {
     const pages = await authPages();
 
-    // The five known auth pages, so an emptied scan cannot pass vacuously.
+    // The known pages in the auth layout, so an emptied scan cannot pass
+    // vacuously.
     expect(pages.sort()).toEqual(
       [
         "accept-invitation.astro",
+        // Issue #2592: confirm and unsubscribe, for a reader without an account.
+        "comment-subscription.astro",
         "forgot-password.astro",
         "login.astro",
         "register.astro",
