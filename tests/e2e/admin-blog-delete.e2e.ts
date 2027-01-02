@@ -84,7 +84,10 @@ test.describe("deleting from the blog lists", () => {
 
       await page.goto(screen);
       const row = page.locator("tr", { hasText: title });
-      await row.locator("[data-row-menu-trigger]").click();
+      // The post list draws icons (ADR-0211); the page list still has a menu.
+      if (kind === "page") {
+        await row.locator("[data-row-menu-trigger]").click();
+      }
       await row.locator(`.${kind}-delete-btn`).click();
 
       const panel = page.locator("[data-reason-panel]");
@@ -123,19 +126,20 @@ test.describe("deleting from the blog lists", () => {
     });
   }
 
-  test("a cancelled delete keeps the row and returns focus to its menu button", async ({
+  test("a cancelled delete keeps the row and returns focus to its button", async ({
     page
   }) => {
     const title = `Batal hapus ${run}`;
     await createDraft(page, "/api/v1/blog/posts", title);
     await page.goto("/admin/blog");
     const row = page.locator("tr", { hasText: title });
-    const menuButton = row.locator("[data-row-menu-trigger]");
+    const deleteButton = row.getByRole("button", {
+      name: "Delete",
+      exact: true
+    });
 
-    // Keyboard only: Delete is the last item of a draft's menu.
-    await menuButton.focus();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("End");
+    // Keyboard only.
+    await deleteButton.focus();
     await page.keyboard.press("Enter");
 
     const reason = page.locator("[data-reason-panel-textarea]");
@@ -144,7 +148,7 @@ test.describe("deleting from the blog lists", () => {
 
     await page.keyboard.press("Escape");
     await expect(reason).toBeHidden();
-    await expect(menuButton).toBeFocused();
+    await expect(deleteButton).toBeFocused();
     await expect(row).toHaveCount(1);
   });
 });

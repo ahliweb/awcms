@@ -260,6 +260,8 @@ Four shared pieces keep the System screens (`/admin/*`) from drifting. Use them 
 
 **Field hints and section intros.** Help text under one control is `<p class="admin-field-hint" id="...">` and the control points at it with `aria-describedby`. An introduction under a section heading, outside a form, is `<p class="admin-card-hint">`. `CheckboxChoiceList` takes `describedby` (the id of one `.admin-field-hint` that explains the whole list) and puts it on the group. Never use `.form-hint` or a bare `<p>` for these.
 
+**`RowIconActions` and `RowIconAction`** (ADR-0211, client `src/lib/ui/row-icon-actions-client.ts`, started by `initRowActions()`) are the actions cell of an annotated content list: one glyph per action from `src/lib/ui/row-icon-paths.ts`, the words hidden from sight as the accessible name, one shared tooltip, text buttons without JavaScript. Every action has a glyph, destructive ones go last with `danger`, and `aria-describedby` points at the cell that names the row. An e2e test clicks the action itself.
+
 **`RowActions`** (`src/components/RowActions.astro`, client `src/lib/ui/row-actions-client.ts`) is the actions cell of a table row: one primary action and a "More" menu.
 
 - `primary` slot: one `<button class="btn-secondary admin-row-primary ...">` (or `<a class="btn btn-secondary admin-row-primary">` for a link). Omit it when no action is the obvious main one.
@@ -433,13 +435,13 @@ A screen is finished when all fourteen are true.
 7. **Four states:** loading (skeleton), empty (explanation plus action),
    no results (distinct from empty, with "Clear search"), and error (banner,
    retry, correlation id).
-8. **Row actions.** One secondary verb, the rest under "More". A destructive
-   action is last and opens a confirm dialog with a mandatory reason. No solid
-   red button inside a row.
-   > **Status note ([ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)):** the internal family
-   > row-action standard (DL-204: always-visible icons with tooltips) is a
-   > **target, not yet met**. This rule is unchanged and stays in force until an
-   > implementation ADR amending it is Accepted.
+8. **Row actions.** A content list annotated under [ADR-0211](../adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.md)
+   (today: the post list) draws every action as an always-visible icon button
+   with one shared tooltip. A list that is not annotated yet shows one secondary
+   verb and the rest under "More". In both, a destructive action is last and
+   opens a confirm dialog with a mandatory reason. No solid red button inside a
+   row. The family row-action standard is still a target, not met
+   ([ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)).
 9. **Risky actions go last, in a risky zone, and permission changes ask for
    step-up.** Anything that changes rights (roles, permissions, credentials)
    requires a fresh step-up.
@@ -495,7 +497,7 @@ on screen before fixing it.
 - [ ] No `page-description` inside a form; hints use `.admin-field-hint` with `aria-describedby`.
 - [ ] Every list has search and keyset paging (10/25/50).
 - [ ] Loading, empty, no-result and error states all exist.
-- [ ] Row actions: one secondary verb, destructive last, with a reason.
+- [ ] Row actions: icons on an annotated list, otherwise one secondary verb; destructive last, with a reason.
 - [ ] Risky zone is last; permission changes require step-up.
 - [ ] Read-only state is visible and names the permission.
 - [ ] Personal values are masked and labelled.

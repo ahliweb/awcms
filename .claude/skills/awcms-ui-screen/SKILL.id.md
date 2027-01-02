@@ -5,7 +5,7 @@ description: Implementasikan layar/komponen UI AWCMS sesuai design system. Gunak
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:20452bfa467c03efcff903ae64016f8c85e8aec7575d5f1d34df3f1e9e595d21 -->
+<!-- i18n-source-hash: sha256:c400b497377ac567e4bc76f1281f6d6b70ade09045ef8e355e83e98a96c0a585 -->
 
 # AWCMS — UI Screen / Component
 
@@ -68,7 +68,7 @@ Layout shell (admin/POS/portal) dan tabel route→persona→API ada di doc 14 §
 
 <!-- aspirational:mulai -->
 
-> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Standar aksi baris keluarga internal (DL-204: ikon selalu terlihat dengan tooltip) diadopsi hanya sebagai **target**; repo ini belum memenuhinya dan aturan 8 UX ("One secondary verb, the rest under More") **tetap berlaku** sampai ADR implementasi yang mengubah aturan 8 Diterima. Sampai saat itu ikuti aturan 8 dan `tests/admin-row-actions-contract.test.ts`. **Layar daftar baru tidak boleh menambah pola yang menjauh dari target** (tidak menambah baris aksi teks baru bila komponen RowActions bersama cocok; tanpa tooltip `title=` mentah, tanpa set ikon per layar). Jangan mengklaim kepatuhan DL-204 di PR atau dokumen.
+> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Standar aksi baris keluarga internal diadopsi hanya sebagai **target**. [ADR-0211](../../../docs/adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.id.md) mengubah aturan 8 UX: daftar konten yang dianotasi (hari ini daftar pos) memakai `RowIconActions` dan `RowIconAction` (setiap aksi sebuah glyph, aksi merusak paling akhir dengan `danger`, `aria-describedby` ke nama baris); daftar lain tetap memakai `RowActions` sampai dianotasi, dengan `tests/admin-row-actions-contract.test.ts` untuk keduanya. Tanpa tooltip `title=` mentah, tanpa set ikon per layar. Jangan mengklaim kepatuhan di PR atau dokumen.
 
 <!-- aspirational:selesai -->
 

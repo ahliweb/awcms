@@ -2156,6 +2156,100 @@ html {
   color: var(--color-danger-on-soft);
 }
 
+/* Icon row actions (ADR-0211). Without the script these are text buttons that
+   wrap; `is-icons` hides the words from sight, which keeps them as the
+   accessible name, and shows one glyph per action. */
+.row-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
+.row-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+}
+
+.row-action-icon {
+  display: none;
+}
+
+.row-icons.is-icons {
+  flex-wrap: nowrap;
+}
+
+.row-icons.is-icons .row-action {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+
+.row-icons.is-icons .row-action-icon {
+  display: block;
+}
+
+.row-icons.is-icons [data-row-label] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.row-action:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.row-action--danger {
+  color: var(--color-danger);
+}
+
+.row-action--danger:hover:not(:disabled) {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-on-soft);
+}
+
+.row-action[aria-busy="true"] .row-action-icon {
+  animation: row-action-busy 1s ease-in-out infinite alternate;
+}
+
+@keyframes row-action-busy {
+  to {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-action[aria-busy="true"] .row-action-icon {
+    animation: none;
+    opacity: 0.4;
+  }
+}
+
+/* The one tooltip of the icon actions, placed by the client from the button. */
+.row-tooltip {
+  position: fixed;
+  inset: auto;
+  max-width: 16rem;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--color-text);
+  color: var(--color-surface);
+  border: 1px solid var(--color-surface);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
 /* Form card (Issue #1726): a titled card with a footer for the action, and an
    optional aside that explains what the action does. One column until there is
    room for both. */

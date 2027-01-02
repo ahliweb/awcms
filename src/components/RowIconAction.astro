@@ -1,0 +1,65 @@
+---
+/**
+ * One action of a {@link ./RowIconActions.astro} row (ADR-0211).
+ *
+ * The visible words are the accessible name: they stay in the DOM and are only
+ * hidden from sight once the client has turned the row into icons, so no
+ * `title` or `aria-label` is added. `icon` is required: a row is drawn as icons
+ * only when every one of its actions has a glyph.
+ *
+ * With `href` it renders a link, otherwise a `type="button"` button. Every other
+ * attribute (`data-*`, `aria-describedby`, `target`, `rel`) is passed through,
+ * so the page's handlers keep working.
+ */
+import type { HTMLAttributes } from "astro/types";
+import { ROW_ICON_PATHS, type RowIconName } from "../lib/ui/row-icon-paths";
+
+type Props = Omit<HTMLAttributes<"a">, "type"> & {
+  icon: RowIconName;
+  label: string;
+  /** Destructive actions. They go last in the row. */
+  danger?: boolean;
+  [key: `data-${string}`]: string | boolean | undefined;
+};
+
+const {
+  icon,
+  label,
+  danger = false,
+  href,
+  class: className,
+  ...rest
+} = Astro.props;
+
+const Tag = href ? "a" : "button";
+---
+
+<Tag
+  {...rest}
+  {...(href ? { href } : { type: "button" })}
+  class:list={[
+    href && "btn",
+    "btn-secondary",
+    "row-action",
+    danger && "row-action--danger",
+    className
+  ]}
+  data-icon={icon}
+>
+  <svg
+    class="row-action-icon"
+    viewBox="0 0 24 24"
+    width="18"
+    height="18"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path d={ROW_ICON_PATHS[icon]}></path>
+  </svg>
+  <span data-row-label>{label}</span>
+</Tag>
