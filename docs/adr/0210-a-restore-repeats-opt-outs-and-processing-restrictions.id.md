@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0210-a-restore-repeats-opt-outs-and-processing-restrictions.md)
 
-<!-- i18n-source-hash: sha256:14cfd67d4321e9b0b73067cc13cc3961dafb8e861bb9e0969e874503f080d64b -->
+<!-- i18n-source-hash: sha256:2f123cc27951966289326a2dd89a629b18a6557c9b18d7316fb4b2890e562a22 -->
 
 # ADR-0210 — Pemulihan mengulang opt-out dan pembatasan pemrosesan
 
@@ -85,7 +85,7 @@ lagi.
    `support` yang diulang juga membuat kontak `started` menjadi `stopped`; selain
    itu kontak mempertahankan keadaan hasil pemulihannya, dan setiap pengiriman
    membaca buku persetujuan. Tautan atau opt-in baru tidak pernah didaftar.
-9. Langganan balasan komentar yang diakhiri (Issue #2592) dicatat oleh
+9. Langganan balasan komentar yang diakhiri (Issue #2592; diterima pemilik repositori pada 2027-01-02) dicatat oleh
    `sql/2100` sebagai `comment_reply_unsubscribed`, seperti setiap penghentian
    baru. Entrinya hanya menyebut baris langganan, tanpa alamat dan tanpa hash
    alamat. Replay mengakhiri baris itu lagi dan menghapus alamatnya; baris yang

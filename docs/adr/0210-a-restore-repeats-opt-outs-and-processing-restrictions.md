@@ -75,7 +75,7 @@ Mail and messages go out again, and processing that was restricted resumes.
    stopped. A replayed `support` withdrawal also sets a `started` contact to
    `stopped`; otherwise the contact keeps its restored state, and every send
    reads the consent ledger. A new link or opt-in is never listed.
-9. An ended comment reply subscription (Issue #2592) is recorded by `sql/2100`
+9. An ended comment reply subscription (Issue #2592; accepted by the repository owner on 2027-01-02) is recorded by `sql/2100`
    as `comment_reply_unsubscribed`, as every new stop
    is. The entry names the subscription row only, no address and no hash of
    one. The replay ends the row again and removes its address; a row that is not
