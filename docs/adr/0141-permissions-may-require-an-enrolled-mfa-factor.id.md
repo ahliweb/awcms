@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0141-permissions-may-require-an-enrolled-mfa-factor.md)
 
-<!-- i18n-source-hash: sha256:a4ae1e40fb18f8366defbdd9009169e7295bb9397316929eea62fd4554af25f3 -->
+<!-- i18n-source-hash: sha256:5e78449bf6f44e87d0128b2f3aa62803563e741b4460f9b37f62138d223c1048 -->
 
 # ADR-0141 — Sebuah izin dapat mewajibkan faktor MFA yang sudah terdaftar untuk dijalankan
 
@@ -144,3 +144,13 @@ Sengaja tidak ditandai: `calculate`, `lock`, `release`, dan keluarga `read`/`cre
 4. **Kompromi yang diterima.** Menghitung kata sandi salah ke kunci global memungkinkan pemegang sesi curian saja mengunci orang itu dari login selama masa kunci. Itu keterpaparan yang sama dengan login gagal; dibatasi pembatasan laju per sumber, dan pemulihan pemilik adalah email reset kata sandi, yang menghapus kunci.
 
 **Reset pada identitas yang belum tertaut (diperbaiki dalam perubahan yang sama).** `setPrincipalCredentialForIdentity` dulu menemukan principal hanya lewat tautan `principal_id` identitas, sehingga reset identitas yang tak pernah tertaut (kasus penulis-terlewat ADR-0085) hanya menulis salinan identitas: login tetap memverifikasi kredensial lama principal, epoch tak bergerak, dan kata sandi lama penyerang tetap bekerja di mana-mana. Kini ia menemukan principal lewat tautan ATAU alamat, persis seperti `login.ts` dan `verifyCurrentPassword`, mengganti kredensialnya, menghapus kunci dan menaikkan epoch. Ia juga MENAUTKAN identitas itu saat itu (tautan idempoten yang sama dengan yang dibuat `requirePrincipalIdForEnrollment` saat identitas seperti itu mendaftar): tanpa tautan, sesi identitas itu sendiri tak pernah ikut pemeriksaan epoch, sehingga reset tak dapat mengakhirinya. Login sendiri tidak menautkan; ia hanya mempromosikan kredensial. Sisa: sesi identitas yang belum tertaut di tenant LAIN tidak diakhiri oleh perubahan dari sini; mereka berakhir saat identitas itu berikutnya tertaut atau saat kedaluwarsa. Ganti kata sandi menemukan principal dengan cara yang sama tetapi tidak menautkan.
+
+## 9. Adendum (#961): tautan akun karyawan mewajibkan faktor terdaftar
+
+**Masalah.** `hr_workforce.employments.assign` menautkan login yang MERUPAKAN seorang karyawan. Tautan itu adalah dasar "karyawan melihat miliknya sendiri", termasuk slip gaji pada #961 (temuan PS-14: tautan kepemilikan adalah kunci slip gaji). Ia tidak meminta faktor kedua: tautan pertama tidak meminta apa pun, dan penautan ulang yang punya riwayat menerapkan step-up bersyarat bagian 4, yang dilewati pemegang tanpa faktor.
+
+**Keputusan (pemilik, 2027-01-02).** `hr_workforce.employments.assign` mendeklarasikan `requiresMfaEnrolment: true`. Pemegang tanpa faktor aktif mendapat `403 MFA_ENROLMENT_REQUIRED` untuk setiap penautan dan pelepasan tautan, dan kredensial mesin ditolak. `hr_payroll.payslips.export` membawa tanda yang sama; izin itu belum ada dan **datang bersama #961**.
+
+- Step-up bersyarat pada penautan ulang yang punya riwayat tetap ada. Setiap pemanggil yang kini mencapainya sudah terdaftar, sehingga nilai audit `stepUp: "not_enrolled"` hanya tersisa untuk faktor yang dicabut di antara dua pembacaan dalam satu permintaan. Baris yang ditulis sebelumnya tetap memuatnya.
+- Tidak ada izin `hr_workforce` lain yang ditandai, dan tidak perlu migrasi (bagian 1: tanda dideklarasikan di kode).
+- **Operator harus memastikan setiap pemegang sudah mendaftar sebelum ini di-deploy**, dan menjalankan dengan `AUTH_MFA_ENABLED=true`; kalau tidak, penautan ditolak. `bun run security:readiness` mencantumkan pemegang yang belum terdaftar (bagian 5). Peran `owner` tenant yang di-seed memegang izin ini.

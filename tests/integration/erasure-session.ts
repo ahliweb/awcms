@@ -78,3 +78,52 @@ export async function withMfaFeature<T>(fn: () => Promise<T>): Promise<T> {
     else process.env.AUTH_MFA_ENABLED = prior;
   }
 }
+
+/**
+ * Runs `fn` while the session's person holds an active factor, then removes it.
+ * For suites whose fixture caller merely USES an action that requires an
+ * enrolled factor (`hr_workforce.employments.assign`, ADR-0141 section 9):
+ * leaving the factor behind would also turn on every CONDITIONAL step-up the
+ * same caller passes elsewhere in the suite. The factor is removed only when
+ * this call created it. The identity-to-principal link made on the way is
+ * PERMANENT: it stays after `fn`.
+ */
+export async function withTemporaryFactor<T>(
+  token: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const sql = getHandlerAdminSql();
+  const rows = (await sql`
+    SELECT s.identity_id, i.login_identifier
+    FROM awcms_sessions s
+    JOIN awcms_identities i ON i.id = s.identity_id
+    WHERE s.token_hash = ${hashSessionToken(token)}
+  `) as { identity_id: string; login_identifier: string }[];
+
+  if (rows.length === 0) return fn();
+
+  const principalId = await linkIdentityToPrincipal(
+    sql,
+    rows[0]!.identity_id,
+    rows[0]!.login_identifier
+  );
+  const created = (await sql`
+    INSERT INTO awcms_principal_mfa_factors
+      (principal_id, factor_type, secret_ciphertext, status, last_used_step,
+       activated_at)
+    SELECT ${principalId}, 'totp', 'ciphertext-not-read', 'active', -1, now()
+    WHERE NOT EXISTS (
+      SELECT 1 FROM awcms_principal_mfa_factors
+      WHERE principal_id = ${principalId} AND status = 'active'
+    )
+    RETURNING id
+  `) as { id: string }[];
+
+  try {
+    return await fn();
+  } finally {
+    if (created[0]) {
+      await sql`DELETE FROM awcms_principal_mfa_factors WHERE id = ${created[0].id}`;
+    }
+  }
+}

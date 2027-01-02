@@ -285,7 +285,10 @@ export const hrWorkforceModule = defineModule({
       activityCode: "employments",
       action: "assign",
       description:
-        "Link or unlink the login that is the employee (the basis of self-service ownership) — audited, high-risk"
+        "Link or unlink the login that is the employee (the basis of self-service ownership) — audited, high-risk",
+      // ADR-0141 section 9 (owner decision 2027-01-02, #961): the link decides
+      // who reads an employee's own records, so its holder needs a factor.
+      requiresMfaEnrolment: true
     },
     {
       activityCode: "shifts",

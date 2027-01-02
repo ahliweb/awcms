@@ -34,6 +34,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { withTemporaryFactor } from "./erasure-session";
 import {
   generateSessionToken,
   hashSessionToken
@@ -878,16 +879,16 @@ suite("hr_workforce shifts HTTP surface (Issue #946)", () => {
     const mine = await hire("mine", employee.profileId);
     const theirs = await hire("theirs");
 
-    expect(
-      (
-        await call(assignAccount, {
-          method: "PUT",
-          path: `/api/v1/hr-workforce/employments/${mine}/account`,
-          params: { id: mine },
-          body: { tenantUserId: employee.tenantUserId }
-        })
-      ).status
-    ).toBe(200);
+    // The action requires an enrolled factor (ADR-0141 section 9).
+    const linked = await withTemporaryFactor(env.token, () =>
+      call(assignAccount, {
+        method: "PUT",
+        path: `/api/v1/hr-workforce/employments/${mine}/account`,
+        params: { id: mine },
+        body: { tenantUserId: employee.tenantUserId }
+      })
+    );
+    expect(linked.status).toBe(200);
 
     const published = (
       await newAssignment(
