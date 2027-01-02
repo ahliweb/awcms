@@ -13,6 +13,8 @@ import path from "node:path";
 
 import { parseErasureList } from "../../src/lib/retention/erasure-list";
 import { sweepConsentWithdrawals } from "../../src/modules/crm-follow-up/application/consent-withdrawal-sweep";
+import { createRule } from "../../src/modules/crm-follow-up/application/rule-directory";
+import type { RuleDefinition } from "../../src/modules/crm-follow-up/domain/rule-definition";
 import { replayFollowUpStop } from "../../src/modules/crm-follow-up/application/follow-up-stop-replay";
 import { recordStopSignal } from "../../src/modules/crm-follow-up/application/task-engine";
 import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/application/crm-lead-port-adapter";
@@ -42,6 +44,27 @@ const LIVE = "delivery_stop_replay_2437";
 const CIPHER = "v2:k1:aaaa:bbbb:cccc";
 const ENDPOINT = "https://push.example/invented-device";
 const BACKFILL = "2201_awcms_executed_erasures_push_crm_bot_backfill.sql";
+const RULE: RuleDefinition = {
+  trigger: {
+    kind: "lead_created",
+    pipelineId: null,
+    stageCategory: null,
+    stageKey: null
+  },
+  taskTitle: "Invented rule call",
+  dueAfterMinutes: 0,
+  escalation: null,
+  assignee: { mode: "lead_owner", tenantUserId: null },
+  notify: { onAssign: false, onDue: false },
+  maxOpenPerLead: 1,
+  calendar: {
+    timeZone: "UTC",
+    workingDays: [1, 2, 3, 4, 5, 6, 7],
+    workStartMinute: 0,
+    workEndMinute: 1440,
+    holidays: []
+  }
+};
 const fx = createCrmFixture("dl-stops-2437");
 const { admin } = fx;
 
@@ -151,25 +174,37 @@ async function setSubscription(
   `;
 }
 
-/** A task of a rule, without the rule: the foreign keys are not checked. */
-async function seedRuleTask(sql: Bun.SQL, leadId: string): Promise<string> {
-  return sql.begin(async (tx) => {
-    await tx`SET LOCAL session_replication_role = replica`;
+/** A real rule: a restore checks the foreign keys of its tasks. */
+async function seedRule(): Promise<void> {
+  await admin().begin(async (tx) => {
+    await tx`SELECT set_config('app.current_tenant_id', ${world.tenantId}, true)`;
 
-    const [row] = (await tx`
-      INSERT INTO awcms_crm_follow_up_tasks
-        (tenant_id, lead_id, source, rule_id, rule_revision_id,
-         source_event_id, source_event_sequence, trigger_kind, title,
-         assignee_mode, due_at)
-      VALUES (${world.tenantId}, ${leadId}, 'rule', ${crypto.randomUUID()},
-              ${crypto.randomUUID()}, ${crypto.randomUUID()}, 1,
-              'lead_created', 'Invented rule call', 'lead_owner',
-              now() + interval '1 day')
-      RETURNING id
-    `) as { id: string }[];
+    const result = await createRule(
+      tx,
+      world.tenantId,
+      world.owner.tenantUserId,
+      { code: "invented-rule", name: "Invented rule", definition: RULE }
+    );
 
-    return row!.id;
+    expect(result.outcome).toBe("created");
   });
+}
+
+async function seedRuleTask(sql: Bun.SQL, leadId: string): Promise<string> {
+  const [row] = (await sql`
+    INSERT INTO awcms_crm_follow_up_tasks
+      (tenant_id, lead_id, source, rule_id, rule_revision_id,
+       source_event_id, source_event_sequence, trigger_kind, title,
+       assignee_mode, due_at)
+    SELECT tenant_id, ${leadId}::uuid, 'rule', rule_id, id,
+           ${crypto.randomUUID()}::uuid, 1, 'lead_created',
+           'Invented rule call', 'lead_owner', now() + interval '1 day'
+    FROM awcms_crm_follow_up_rule_revisions
+    WHERE tenant_id = ${world.tenantId}
+    RETURNING id
+  `) as { id: string }[];
+
+  return row!.id;
 }
 
 async function seedStaffTask(leadId: string): Promise<string> {
@@ -334,6 +369,7 @@ suite("erasures:replay repeats delivery stops (Issue #2437)", () => {
     ids.repliedTask = await seedStaffTask(ids.replied);
     ids.eventReplied = await lead("invented-event-replied");
     ids.consented = await lead("invented-consented");
+    await seedRule();
     ids.eventRepliedTask = await seedRuleTask(admin(), ids.eventReplied);
     ids.removed = await register(world.owner.tenantUserId, ENDPOINT);
     ids.moved = await register(world.owner.tenantUserId, `${ENDPOINT}-2`);
