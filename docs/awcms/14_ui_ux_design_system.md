@@ -436,7 +436,7 @@ A screen is finished when all fourteen are true.
    no results (distinct from empty, with "Clear search"), and error (banner,
    retry, correlation id).
 8. **Row actions.** A content list annotated under [ADR-0211](../adr/0211-content-list-row-actions-may-be-icons-with-a-tooltip.md)
-   (today: the post, page and institution lists) draws every action as an always-visible icon button
+   (today: the post, page, institution, ad, homepage, taxonomy and presentation lists) draws every action as an always-visible icon button
    with one shared tooltip. A list that is not annotated yet shows one secondary
    verb and the rest under "More". In both, a destructive action is last and
    opens a confirm dialog with a mandatory reason. No solid red button inside a
