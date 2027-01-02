@@ -75,6 +75,27 @@ Mail and messages go out again, and processing that was restricted resumes.
    stopped. A replayed `support` withdrawal also sets a `started` contact to
    `stopped`; otherwise the contact keeps its restored state, and every send
    reads the consent ledger. A new link or opt-in is never listed.
+9. Delivery stops (the fourth part of #2437; accepted by the repository
+   owner on 2027-01-02). A push subscription that ended, a CRM
+   follow-up stop and a revoked Telegram bot endpoint are recorded by `sql/2200`
+   (what is stopped now, by `sql/2201`). This stays within section 1: the entry
+   names the subscription, the lead or the endpoint, and holds no address, token,
+   key or hash.
+   - A subscription ends when it is disabled, whoever did it, or moves to another
+     user. The replay disables it, destroys the stored address or token and
+     cancels what waits for it. A browser that is still wanted registers again.
+   - A follow-up stop is listed by how far it reaches: a reply stops the tasks of
+     rules, every other stop all tasks. The replay records it as the operator,
+     with the kind `reply_received` or `manual`, and it is permanent. A reply
+     read from an event before the lead had a task of a rule stops nothing and is
+     not listed. A consent withdrawal or a block that stopped a follow-up by
+     itself is not listed either: it applies only while the opt-out is in force,
+     and section 8 repeats the Telegram opt-out, whose event stops the follow-up
+     again.
+   - The replay revokes an endpoint and removes its secret, and cancels the
+     waiting messages of the bot. It asks Telegram for nothing, because the
+     webhook there may by now belong to an endpoint the restored database does
+     not have. The operator registers the bot again.
 
 ## Alternatives
 
@@ -101,7 +122,9 @@ Mail and messages go out again, and processing that was restricted resumes.
   legal hold. Exported lists are pruned with the backups, after 400 days at the
   latest; an off-site copy has to be expired there.
 - An unkeyed e-mail suppression added after a backup is not repeated.
-- Not repeated yet, still reviewed by hand (#2437): revoked Telegram bot
-  endpoints, removed push subscriptions, and the CRM follow-up stops.
+- A push subscription that the purge deleted before `sql/2201` ran, and one that
+  moved without its audit event, are not backfilled.
+- A consent ledger that a derived module adds is not covered: its opt-out has to
+  be recorded by that module's own change.
 - A comment reply subscription has no unsubscribe action yet, so there is none to
   repeat. The change that adds one has to record it in the ledger.

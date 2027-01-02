@@ -209,7 +209,11 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
   test("the recorders match the readiness pin, and a disabled one is found", async () => {
     if (!world) return;
 
-    expect((await checkErasureRecorders()).status).toBe("pass");
+    // The whole result, so that a failure names the trigger that differs.
+    expect(await checkErasureRecorders()).toMatchObject({
+      evidence: "Recorders match.",
+      status: "pass"
+    });
 
     await admin()`ALTER TABLE awcms_subject_requests DISABLE TRIGGER awcms_subject_requests_record_erasure`;
 

@@ -107,6 +107,43 @@ describe("parseErasureList", () => {
     }
   });
 
+  test("reads a delivery stop only by its record id, without a hash", () => {
+    const entry = (kind: string, extra: object = {}) => ({
+      ...lead,
+      kind,
+      ...extra
+    });
+    const good = [
+      entry("push_subscription_removed"),
+      entry("crm_follow_up_stopped"),
+      entry("crm_follow_up_reply_stopped"),
+      entry("telegram_bot_endpoint_revoked")
+    ];
+
+    expect(
+      parseErasureList(
+        list(header, ...good, { count: 4, manual_repeat: 0 })
+      ).entries.map((parsed) => parsed.kind as string)
+    ).toEqual(good.map((row) => row.kind));
+
+    for (const wrong of [
+      entry("push_subscription_removed", {
+        id: "https://push.example/invented"
+      }),
+      entry("push_subscription_removed", {
+        recipient_hashes: `k1:${"a".repeat(64)}`
+      }),
+      entry("crm_follow_up_stopped", { id: null }),
+      entry("telegram_bot_endpoint_revoked", { scope: "full" }),
+      // Only a stop is listed.
+      entry("push_subscription_registered")
+    ]) {
+      expect(() => parseErasureList(list(header, wrong, trailer))).toThrow(
+        "is not an entry"
+      );
+    }
+  });
+
   test("reads a Telegram stop only by its record id, without a hash", () => {
     const entry = (kind: string, extra: object = {}) => ({
       ...lead,
