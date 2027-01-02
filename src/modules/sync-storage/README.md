@@ -99,7 +99,7 @@ against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s).
 
 `application/sync-request.ts` is the only check. A key per node is decided in
 [ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md).
-**Nothing issues a key yet (slice 3)**, so a running deployment notices nothing.
+An administrator issues the keys (slice 3, see "Admin surfaces").
 
 - A node signs with the shared secret (v2, or v1 while allowed) or with its own
   key (v2 or v3). Version 3 signs the method, path, key id, timestamp, nonce and
@@ -120,8 +120,12 @@ against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s).
   no shared secret is accepted.
 - `awcms_app` cannot select `ciphertext`; it calls
   `awcms_sync_node_keys_live(tenant, node_code)` (`sql/1560`).
-- **Not yet enforced:** a newly registered node can be activated without its own
-  key. The owner moved that rule to slice 3 (2027-01-02).
+- A node that registers itself is activated only once it has its own key (`409
+SYNC_NODE_HAS_NO_KEY`), and activating it moves it to `node-v2`, so the
+  shared secret stops working for it at once. Nodes from before slice 3 are not
+  affected. **Activating a newly registered node needs all of:** the key ring,
+  `AUTH_MFA_ENABLED=true`, an enrolled MFA factor for the person who issues the
+  key, and the permissions backfill (see "Admin surfaces").
 
 ### Signature versions (security advisory GHSA-c972-3q5p-g3h4)
 
@@ -160,7 +164,20 @@ takes effect immediately across push/pull/status/objects.
 
 - `GET /api/v1/sync/nodes` + `PATCH /api/v1/sync/nodes/{id}` — list nodes and
   activate/deactivate/rename (guarded by `sync_storage.node_management.*`,
-  audited).
+  audited). `nodeCode` changes only for a code that cannot sign version 3.
+- `POST /api/v1/sync/nodes` — create a node that is active and signs only with
+  its own key (`node_management.create`, `Idempotency-Key`).
+- `GET|POST /api/v1/sync/nodes/{id}/keys`,
+  `POST .../keys/{keyId}/revoke` — list, issue and revoke keys. Issue
+  (`node_keys.create`, MFA enrolment, step-up) shows the key once and takes no
+  `Idempotency-Key`; at most two keys live, `overlapDays` 0 to 30 (default 7).
+  Revoke (`node_keys.revoke`, `Idempotency-Key`) works at once.
+- `POST /api/v1/sync/nodes/{id}/shared-scheme` — set a node that registered
+  itself, or is older, back to the shared secret (`node_keys.create`, step-up,
+  reason).
+- After the upgrade, run `bun run identity-access:permissions:backfill` to give
+  the three new permissions to existing owner roles. The screen follows in
+  slice 4.
 - `GET /api/v1/sync/object-queue` (filter `?status=`, keyset pagination
   `?cursor=`/`nextCursor`) — tenant-wide, all-nodes admin view, distinct from
   the node-scoped HMAC `GET /sync/objects/status`. Guarded by
@@ -176,7 +193,8 @@ takes effect immediately across push/pull/status/objects.
 `src/pages/admin/sync.astro` (ADR-0051) — the operator console for the three
 surfaces above: the node list with activate/deactivate, the conflict list with
 the three resolutions, and the object queue with retry on `failed` entries.
-All six of this module's permissions are driven from this one page. Reads go
+The six permissions from before node keys are driven from this one page; the
+three of ADR-0200 are API only until its slice 4. Reads go
 through `application/sync-directory.ts` inside one `withTenantOrThrow` — the
 "future `/admin/sync` SSR page" that file's own header comment has always
 named.

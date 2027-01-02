@@ -4,6 +4,8 @@
  * `identity-access/domain/user-management.ts`'s update validators — no I/O
  * here.
  */
+import { SYNC_NODE_CODE_PATTERN } from "./node-keys";
+
 export type ValidationError = {
   field: string;
   message: string;
@@ -12,6 +14,8 @@ export type ValidationError = {
 export type UpdateSyncNodeInput = {
   status?: "active" | "inactive";
   nodeName?: string;
+  /** Accepted only for a node whose current code cannot sign version 3. */
+  nodeCode?: string;
 };
 
 type Result<T> =
@@ -54,14 +58,30 @@ export function validateUpdateSyncNodeInput(
     }
   }
 
+  if (record.nodeCode !== undefined) {
+    if (
+      typeof record.nodeCode !== "string" ||
+      !SYNC_NODE_CODE_PATTERN.test(record.nodeCode)
+    ) {
+      errors.push({
+        field: "nodeCode",
+        message:
+          "nodeCode must be 1 to 128 printable ASCII characters without a space at either end."
+      });
+    } else {
+      value.nodeCode = record.nodeCode;
+    }
+  }
+
   if (
     errors.length === 0 &&
     value.status === undefined &&
-    value.nodeName === undefined
+    value.nodeName === undefined &&
+    value.nodeCode === undefined
   ) {
     errors.push({
       field: "body",
-      message: "Provide at least one of status or nodeName."
+      message: "Provide at least one of status, nodeName or nodeCode."
     });
   }
 

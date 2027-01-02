@@ -395,12 +395,13 @@ that path.
 
 ### Sync & node
 
-| Var                       | Required | Default | Sensitive | Purpose                                                                                                                                                                              |
-| ------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AWCMS_SYNC_ENABLED`      | –        | `false` | –         | Enable hybrid sync (offline-first outbox)                                                                                                                                            |
-| `AWCMS_SYNC_HMAC_SECRET`  | if sync  | –       | Yes       | HMAC signature; optional when `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` is set                                                                                                               |
-| `AWCMS_SYNC_MAX_SKEW_SEC` | –        | `300`   | –         | Anti-replay tolerance in seconds, 1 to 600. The runtime caps a larger value at 600 and reads a non-number as 300                                                                     |
-| `SYNC_HMAC_ALLOW_LEGACY`  | –        | `false` | –         | Accept v1 signatures, which are not bound to a tenant or node. Refused by default; `true` only while older nodes move to v2. `security:readiness` fails in production while it is on |
+| Var                               | Required  | Default | Sensitive | Purpose                                                                                                                                                                                          |
+| --------------------------------- | --------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AWCMS_SYNC_ENABLED`              | –         | `false` | –         | Enable hybrid sync (offline-first outbox)                                                                                                                                                        |
+| `AWCMS_SYNC_HMAC_SECRET`          | if sync   | –       | Yes       | HMAC signature; optional when `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` is set                                                                                                                           |
+| `AWCMS_SYNC_NODE_ENCRYPTION_KEYS` | node keys | –       | Yes       | Key ring for the per-node sync keys (ADR-0200): `keyId:base64`, 32 random bytes each, used nowhere else. Without it no key is issued or accepted and a newly registered node cannot be activated |
+| `AWCMS_SYNC_MAX_SKEW_SEC`         | –         | `300`   | –         | Anti-replay tolerance in seconds, 1 to 600. The runtime caps a larger value at 600 and reads a non-number as 300                                                                                 |
+| `SYNC_HMAC_ALLOW_LEGACY`          | –         | `false` | –         | Accept v1 signatures, which are not bound to a tenant or node. Refused by default; `true` only while older nodes move to v2. `security:readiness` fails in production while it is on             |
 
 Node identity is planned to come from the `awcms_sync_nodes` table (DB),
 registered automatically through the header/HMAC on the first sync request —

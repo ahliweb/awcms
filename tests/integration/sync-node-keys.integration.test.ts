@@ -133,7 +133,7 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
     node = await seedNode(TENANT_A, "node-a");
     await seedNode(TENANT_B, "node-a");
     keyId = crypto.randomUUID();
-    // Seeded as the owner: the web role has no INSERT until keys are issued.
+    // Seeded as the owner.
     await insertKey(getAdminSql(), node, 1, keyId);
   });
 
@@ -185,14 +185,30 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
     }
   });
 
-  test("the web role inserts and deletes nothing", async () => {
+  test("the web role inserts only the columns of a new key and deletes nothing", async () => {
+    // Its own node, so that the key it adds is not a second key of node-a.
+    const other = await seedNode(TENANT_A, "node-insert");
+
     expect(
       await sqlState(() =>
         asApp(TENANT_A, async (tx) => {
-          await insertKey(tx, node, 2);
+          await tx`
+            INSERT INTO awcms_sync_node_keys
+              (id, tenant_id, node_id, slot, ciphertext, ring_key_id,
+               created_by, retire_at)
+            VALUES (${crypto.randomUUID()}, ${TENANT_A}, ${other}, 1,
+                    ${CIPHERTEXT}, 'n1', ${actor}, now())
+          `;
         })
       )
     ).toBe("42501");
+    expect(
+      await sqlState(() =>
+        asApp(TENANT_A, async (tx) => {
+          await insertKey(tx, other, 1);
+        })
+      )
+    ).toBeNull();
     expect(
       await sqlState(() =>
         asApp(TENANT_A, (tx) => tx`DELETE FROM awcms_sync_node_keys`)
@@ -382,6 +398,20 @@ suite("ADR-0200 slice 1: the sync node key store", () => {
           `
       )
     ).toBe("23514");
+  });
+
+  test("security:readiness reports a lost default of the registration", async () => {
+    const admin = getAdminSql();
+
+    await admin`ALTER TABLE awcms_sync_nodes ALTER COLUMN registration SET DEFAULT 'legacy'`;
+
+    try {
+      expect((await findSyncNodeKeyAccessFindings(admin)).join(" ")).toContain(
+        "awcms_sync_nodes.registration"
+      );
+    } finally {
+      await admin`ALTER TABLE awcms_sync_nodes ALTER COLUMN registration SET DEFAULT 'self'`;
+    }
   });
 
   test("security:readiness accepts the migrated rights and reports a wider one", async () => {

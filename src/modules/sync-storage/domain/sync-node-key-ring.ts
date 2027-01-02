@@ -3,7 +3,7 @@
  * `keyId:base64` pairs, the first key writes, every key reads, exactly 32 random
  * bytes each, no default. It is for the web process and the later re-encryption
  * job only. Without a ring no node key is issued or accepted, and the shared
- * secret works as before. No route reads it yet.
+ * secret works as before.
  */
 import {
   resolveKeyRing,

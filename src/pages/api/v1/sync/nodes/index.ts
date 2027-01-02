@@ -9,6 +9,17 @@ import {
   resolveAuthInputs
 } from "../../../../../modules/identity-access/application/access-guard";
 import { fetchSyncNodes } from "../../../../../modules/sync-storage/application/sync-directory";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import {
+  createSyncNode,
+  runSyncNodeIdempotent,
+  syncNodeCodeTaken
+} from "../../../../../modules/sync-storage/application/sync-node-admin";
+import {
+  readSyncAdminBody,
+  readSyncIdempotencyKey
+} from "../../../../../modules/sync-storage/application/sync-node-admin-request";
+import { validateCreateSyncNodeInput } from "../../../../../modules/sync-storage/domain/node-keys";
 
 const READ_GUARD = {
   moduleKey: "sync_storage",
@@ -54,3 +65,52 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     return ok({ nodes });
   });
 };
+
+/**
+ * `POST /api/v1/sync/nodes` (ADR-0200 section 1): a node that starts active on
+ * `node-v2` and signs only with a key issued for it.
+ */
+export const POST = defineTenantRoute<{
+  idempotencyKey: string;
+  input: { nodeCode: string; nodeName: string };
+}>({
+  rateLimit: { class: "sensitive_write" },
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const idempotencyKey = readSyncIdempotencyKey(request);
+
+    if (idempotencyKey instanceof Response) return idempotencyKey;
+
+    const body = await readSyncAdminBody(request, validateCreateSyncNodeInput);
+
+    return body instanceof Response
+      ? body
+      : { idempotencyKey, input: body.value };
+  },
+  authorize: {
+    moduleKey: "sync_storage",
+    activityCode: "node_management",
+    action: "create"
+  },
+  handler: async ({ tx, tenantId, auth, locals, prepared }) => {
+    const actor = {
+      tenantId,
+      tenantUserId: auth.context.tenantUserId,
+      correlationId: locals.correlationId
+    };
+
+    return runSyncNodeIdempotent(
+      tx,
+      actor,
+      "sync_node_create",
+      prepared.idempotencyKey,
+      prepared.input,
+      async () => {
+        const node = await createSyncNode(tx, actor, prepared.input);
+
+        return node ? { status: 201, data: node } : syncNodeCodeTaken();
+      }
+    );
+  }
+});
